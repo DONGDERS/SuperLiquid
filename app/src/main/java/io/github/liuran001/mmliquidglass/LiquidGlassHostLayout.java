@@ -310,7 +310,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         mBar = bar;
         mTouchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         mDensity = context.getResources().getDisplayMetrics().density;
-        Boolean detected = detectDarkFromText(bar);
+        Boolean detected = readThemeSignal(bar);
         mDarkMode = resolveDark(context, detected);
         setTag(GLASS_TAG);
         setWillNotDraw(false);
@@ -345,6 +345,11 @@ final class LiquidGlassHostLayout extends FrameLayout {
                 ? "text-color" : "uiMode";
     }
 
+    private static Boolean readThemeSignal(ViewGroup bar) {
+        HostApp app = LiquidGlassModule.app();
+        if (app == HostApp.ALIPAY) return AlipayHomeBar.detectDarkTheme(bar);
+        return app != null && app.preferTextColorProbe ? detectDarkFromText(bar) : null;
+    }
     /** The live theme the glass is currently painted for (see probeTheme). */
     boolean isDark() {
         return mDarkMode;
@@ -631,14 +636,18 @@ final class LiquidGlassHostLayout extends FrameLayout {
         }
     }
 
+    @Override
+    protected void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (LiquidGlassModule.app() == HostApp.ALIPAY && !mExternalTheme) {
+            mThemeProbe.request();
+        }
+    }
+
     /** Reads dark/light through the same signal {@link #resolveDark} picked at install. */
     private void probeTheme() {
         if (mExternalTheme) return;
-        // Only walk the labels for the apps that are decided by them; for the
-        // rest this stays the config read it always was.
-        HostApp app = LiquidGlassModule.app();
-        Boolean probe = app != null && app.preferTextColorProbe
-                ? detectDarkFromText(mBar) : null;
+        Boolean probe = readThemeSignal(mBar);
         boolean detected = resolveDark(getContext(), probe);
         if (!mThemeProbed) {
             mThemeProbed = true;

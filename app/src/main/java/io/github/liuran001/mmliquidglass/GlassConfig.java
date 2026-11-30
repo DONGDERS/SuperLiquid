@@ -148,6 +148,7 @@ public final class GlassConfig {
     private static String prefixFor(String pkg) {
         if (HostApp.BILIBILI.pkg.equals(pkg)) return "bili";
         if (HostApp.XHS.pkg.equals(pkg)) return "xhs";
+        if (HostApp.STEAM.pkg.equals(pkg)) return "steam";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";

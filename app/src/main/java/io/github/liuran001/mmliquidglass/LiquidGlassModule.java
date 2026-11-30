@@ -130,6 +130,10 @@ public class LiquidGlassModule extends XposedModule {
                                         log(android.util.Log.ERROR,
                                                 "home activity onResume #" + sResumeHits);
                                     }
+                                    if (app == HostApp.STEAM) {
+                                        SteamHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
                                     if (app == HostApp.XHS) {
                                         XhsHomeBar.onHomeResume(activity);
                                         return result;
@@ -220,7 +224,7 @@ public class LiquidGlassModule extends XposedModule {
                 logErr("heybox install threw", t);
             }
         } else if (app != HostApp.KUGOU && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
-                && app != HostApp.RAILWAY && app != HostApp.XHS) {
+                && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.STEAM) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }
     }

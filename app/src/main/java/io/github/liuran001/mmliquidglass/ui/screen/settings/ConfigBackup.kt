@@ -37,6 +37,7 @@ object ConfigBackup {
         }
         root.put("mm", appCfg(Config.mm))
         root.put("qq", appCfg(Config.qq))
+        root.put("steam", appCfg(Config.steam))
         root.put("xhs", appCfg(Config.xhs).apply {
             writePlus(Config.xhsPlus)
         })
@@ -53,7 +54,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "steam")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -89,6 +90,7 @@ object ConfigBackup {
                 "heybox" -> Config.heybox; "bili" -> Config.bili.base
                 "kugou" -> Config.kugou
                 "xhs" -> Config.xhs
+                "steam" -> Config.steam
                 "railway" -> Config.railway
                 else -> return null
             }
@@ -105,6 +107,7 @@ object ConfigBackup {
         }
         app("mm")?.let { Config.setApp("mm", it); applied++ }
         app("qq")?.let { Config.setApp("qq", it); applied++ }
+        app("steam")?.let { Config.setApp("steam", it); applied++ }
         app("xhs")?.let {
             Config.setApp("xhs", it)
             Config.setXhsPlus(root.getJSONObject("xhs").readPlus(Config.xhsPlus))
@@ -151,7 +154,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "steam")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")

@@ -80,6 +80,7 @@ internal class GlasmioPanel(
     private var selected by mutableStateOf<View?>(null)
     private var accent by mutableStateOf<Int?>(null)
     private var contentColor by mutableStateOf<Int?>(null)
+    private var biliIconRevision = -1
     private val contentRevision = androidx.compose.runtime.mutableIntStateOf(0)
 
     private fun refreshTabContent() { contentRevision.intValue++ }
@@ -105,9 +106,11 @@ internal class GlasmioPanel(
         clipToPadding = false
     }
     fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?) {
+        val iconRevision = if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.iconRevision() else -1
         if (items != tabs || selected !== key || dark != night || this.accent != accent ||
-            contentColor != content || tabs.any { it.key.isDirty }
+            contentColor != content || biliIconRevision != iconRevision || tabs.any { it.key.isDirty }
         ) refreshTabContent()
+        biliIconRevision = iconRevision
         blur = configuredBlur()
         items = tabs
         selected = key

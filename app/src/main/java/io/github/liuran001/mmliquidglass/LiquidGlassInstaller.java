@@ -52,6 +52,10 @@ final class LiquidGlassInstaller {
         applyRuntimeGeometry(host);
     }
     static void refreshConfig() {
+        if (LiquidGlassModule.app() == HostApp.STEAM) {
+            SteamHomeBar.refreshConfig();
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.XHS) {
             XhsHomeBar.refreshConfig();
             return;
@@ -528,7 +532,8 @@ final class LiquidGlassInstaller {
         // The shadow is drawn inside the host's own padding — setElevation never
         // renders anything in this view tree — so the host is inflated by that
         // much and pulled back down by the same amount.
-        setupStandardHost(host, density, isNight(ctx));
+        setupStandardHost(host, density, LiquidGlassModule.app() == HostApp.ALIPAY
+                ? host.isDark() : isNight(ctx));
         int shadowPad = host.shadowPad();
 
         TabGeometrySnapshot geometry = new TabGeometrySnapshot(tabView, tabRow);
@@ -2999,7 +3004,7 @@ final class LiquidGlassInstaller {
             return;
         }
         try {
-            boolean night = isNight(ctx);
+            boolean night = LiquidGlassModule.app() == HostApp.ALIPAY ? host.isDark() : isNight(ctx);
 
             // The glass surface is a direct port of KernelSU's effect stack,
             // see LiquidGlassPanel.

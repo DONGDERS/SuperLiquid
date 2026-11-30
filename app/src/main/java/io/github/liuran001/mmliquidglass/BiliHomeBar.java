@@ -109,6 +109,11 @@ final class BiliHomeBar {
     private static final java.util.WeakHashMap<ImageView, android.graphics.drawable.Drawable.ConstantState>
             sCopiedIcons = new java.util.WeakHashMap<>();
     private static long sLastCatalogRead;
+    private static final long[] ICON_SETTLE_DELAYS_MS = {32, 80, 160, 320, 640};
+    private static int sIconSyncGeneration;
+    private static int sIconRevision;
+
+    static int iconRevision() { return sIconRevision; }
     private static int sNativeCount;
 
     private static final long POLL_MS = 150;
@@ -517,7 +522,10 @@ final class BiliHomeBar {
                 sPublishHost = new WeakReference<>(publish);
             }
 
-            applySelection(row, 0);
+            sLastIndex = -1;
+            int initial = mGetItem == null ? -1 : appToSlot(readIndex(real));
+            if (initial >= 0) syncSelection(row, initial);
+            else applySelection(row, 0);
             startPolling();
             LiquidGlassModule.log(android.util.Log.INFO,
                     "bili: two-pill install complete, publish="
@@ -755,6 +763,7 @@ final class BiliHomeBar {
 
     private static void poll() {
         if (!sInstalled) {
+            sIconSyncGeneration++;
             sPolling = false;
             return;
         }
@@ -769,6 +778,7 @@ final class BiliHomeBar {
                 sInstalled = false;
                 sPolling = false;
                 sLastIndex = -1;
+                sIconSyncGeneration++;
                 sRow = null;
                 sPublishHost = new WeakReference<>(null);
                 sProbes = 0;
@@ -803,8 +813,7 @@ final class BiliHomeBar {
             if (real != null && mGetItem != null) {
                 int slot = appToSlot(readIndex(real));
                 if (slot >= 0) {
-                    sLastIndex = slot;
-                    applySelection(row, slot);
+                    syncSelection(row, slot);
                 }
             }
         } catch (Throwable t) {
@@ -855,6 +864,27 @@ final class BiliHomeBar {
             }
         }
         return -1; // A native action or unknown index keeps the last selection.
+    }
+
+    private static void syncSelection(LinearLayout row, int index) {
+        boolean changed = sLastIndex != index;
+        sLastIndex = index;
+        applySelection(row, index);
+        if (!changed) return;
+        int generation = ++sIconSyncGeneration;
+        syncRowIcons(row);
+        // The native tab index can update before the skin binds the new drawable.
+        for (long delay : ICON_SETTLE_DELAYS_MS) {
+            sMain.postDelayed(() -> {
+                if (!sInstalled || sRow != row || !row.isAttachedToWindow()
+                        || generation != sIconSyncGeneration) return;
+                View real = sRealBar.get();
+                if (real != null && mGetItem != null && appToSlot(readIndex(real)) == index) {
+                    syncRowIcons(row);
+                }
+            }, delay);
+        }
+        LiquidGlassInstaller.requestSelectionSync();
     }
 
     private static void applySelection(LinearLayout row, int index) {
@@ -938,8 +968,11 @@ final class BiliHomeBar {
         if (view.getVisibility() != View.VISIBLE
                 || (navigation && RuntimeTabCatalog.isBiliPublishResource(view))) return null;
         if (view instanceof ImageView image && image.getDrawable() != null) {
-            var state = image.getDrawable().getConstantState();
-            return state != excluded ? state : null;
+            var drawable = image.getDrawable();
+            // Freeze the source selector's current child, not its default state in our ImageView.
+            var current = drawable.getCurrent();
+            var state = (current != null ? current : drawable).getConstantState();
+            if (state != null && state != excluded) return state;
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -952,6 +985,7 @@ final class BiliHomeBar {
     }
 
     private static void syncRowIcons(LinearLayout row) {
+        int previousRevision = sIconRevision;
         var publish = sPublishCell == null ? null : iconState(sPublishCell, null, false);
         for (int i = 0; i < row.getChildCount(); i++) {
             View cell = row.getChildAt(i);
@@ -960,10 +994,15 @@ final class BiliHomeBar {
                     || !(tab.getChildAt(0) instanceof ImageView icon)) continue;
             View nativeCell = sNativeCells.get(slot);
             var state = iconState(nativeCell, publish, true);
-            if (sCopiedIcons.get(icon) == state) continue;
-            if (state == null) sCopiedIcons.remove(icon);
-            else sCopiedIcons.put(icon, state);
-            icon.setImageDrawable(state == null ? null : state.newDrawable(nativeCell.getResources()).mutate());
+            // Native rebinding can temporarily leave the cell without a drawable.
+            if (state == null || sCopiedIcons.get(icon) == state) continue;
+            icon.setImageDrawable(state.newDrawable(nativeCell.getResources()).mutate());
+            sCopiedIcons.put(icon, state);
+            sIconRevision++;
+        }
+        if (sIconRevision != previousRevision && row == sRow) {
+            // The Android row is not drawn in extreme mode; wake the glass host itself.
+            LiquidGlassInstaller.requestSelectionSync();
         }
     }
     // ---------------------------------------------------------------- building
@@ -1080,8 +1119,7 @@ final class BiliHomeBar {
                 // A requested switch can fail or be redirected by the host.
                 int confirmed = real == null ? -1 : appToSlot(readIndex(real));
                 if (confirmed >= 0) {
-                    sLastIndex = confirmed;
-                    applySelection(sRow != null ? sRow : row, confirmed);
+                    syncSelection(sRow != null ? sRow : row, confirmed);
                 }
                 LiquidGlassInstaller.requestSelectionSync();
             });

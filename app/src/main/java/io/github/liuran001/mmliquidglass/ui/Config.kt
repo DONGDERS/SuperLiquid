@@ -122,6 +122,8 @@ object Config {
     val alipay: AppCfg get() = _alipay.value
     private val _xhs = mutableStateOf(AppCfg(widthScale = 0.7f))
     val xhs: AppCfg get() = _xhs.value
+    private val _steam = mutableStateOf(AppCfg())
+    val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
     val railway: AppCfg get() = _railway.value
     private val _railwayNoticeLiftDp = mutableStateOf(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
@@ -142,6 +144,7 @@ object Config {
         "kugou" to TabLayout(),
         "pinduoduo" to TabLayout(),
         "railway" to TabLayout(),
+        "steam" to TabLayout(),
         "alipay" to TabLayout(), "taobao" to TabLayout(),
     ))
     fun tabLayout(key: String): TabLayout = _tabs.value[key] ?: TabLayout()
@@ -237,6 +240,7 @@ object Config {
             "alipay" -> _alipay.value = cfg
             "railway" -> _railway.value = cfg
             "xhs" -> _xhs.value = cfg
+            "steam" -> _steam.value = cfg
             "bili" -> _bili.value = _bili.value.copy(base = cfg)
         }
         write(key, cfg)
@@ -291,10 +295,11 @@ object Config {
         setApp("alipay", AppCfg())
         setApp("xhs", AppCfg(widthScale = 0.7f))
         setXhsPlus(PlusCfg())
+        setApp("steam", AppCfg())
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
-        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "pinduoduo", "taobao", "alipay", "railway")) {
+        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
             setTabLayout(key, TabLayout())
         }
     }
@@ -361,6 +366,7 @@ object Config {
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
         _xhs.value = app("xhs", AppCfg(widthScale = 0.7f))
+        _steam.value = app("steam", AppCfg())
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
         _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
@@ -372,6 +378,7 @@ object Config {
             "kugou" to readTabLayout(p, "kugou"),
             "pinduoduo" to readTabLayout(p, "pinduoduo"),
             "railway" to readTabLayout(p, "railway"),
+            "steam" to readTabLayout(p, "steam"),
             "alipay" to readTabLayout(p, "alipay"), "taobao" to readTabLayout(p, "taobao"),
         )
         _bili.value = BiliCfg(

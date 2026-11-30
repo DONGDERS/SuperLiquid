@@ -15,6 +15,7 @@ public final class TabCatalogRules {
         PACKAGES.put("qq", "com.tencent.mobileqq");
         PACKAGES.put("bili", "tv.danmaku.bili");
         PACKAGES.put("xhs", "com.xingin.xhs");
+        PACKAGES.put("steam", "com.valvesoftware.android.steam.community");
         PACKAGES.put("heybox", "com.max.xiaoheihe");
         PACKAGES.put("kugou", "com.kugou.android");
         PACKAGES.put("pinduoduo", "com.xunmeng.pinduoduo");

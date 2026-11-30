@@ -63,6 +63,31 @@ final class AlipayHomeBar {
         return null;
     }
 
+    /** Use visible, unselected native labels; the accent and badges are not theme signals. */
+    static Boolean detectDarkTheme(ViewGroup bar) {
+        if (bar == null) return null;
+        View view = bar.findViewById(android.R.id.tabs);
+        if (!(view instanceof TabWidget tabs) || tabs.getVisibility() != View.VISIBLE) return null;
+        int lightLabels = 0;
+        int darkLabels = 0;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            View cell = tabs.getChildAt(i);
+            if (cell.getVisibility() != View.VISIBLE || cell.isSelected()) continue;
+            TextView label = childWithRole(cell, "tab_description", TextView.class);
+            if (label == null || label.getVisibility() != View.VISIBLE || label.getAlpha() <= 0f
+                    || TextUtils.isEmpty(label.getText())) continue;
+            int color = label.getCurrentTextColor();
+            if (android.graphics.Color.alpha(color) < 128) continue;
+            float brightness = (0.299f * android.graphics.Color.red(color)
+                    + 0.587f * android.graphics.Color.green(color)
+                    + 0.114f * android.graphics.Color.blue(color)) / 255f;
+            if (brightness >= 0.6f) lightLabels++;
+            else if (brightness <= 0.4f) darkLabels++;
+        }
+        if (lightLabels == darkLabels) return null;
+        return lightLabels > darkLabels;
+    }
+
     /** Do not use measured cell width: the native home animation rewrites it. */
     static int stableColumnContentWidth(ViewGroup row) {
         int width = 0;

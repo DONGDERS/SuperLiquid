@@ -81,6 +81,7 @@ private val TARGETS = listOf(
     Target("taobao", "淘宝", "com.taobao.taobao"),
     Target("alipay", "支付宝", "com.eg.android.AlipayGphone"),
     Target("railway", "铁路 12306", "com.MobileTicket"),
+    Target("steam", "Steam", "com.valvesoftware.android.steam.community"),
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
@@ -160,6 +161,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 "taobao" -> Config.taobao
                 "alipay" -> Config.alipay
                 "railway" -> Config.railway
+                "steam" -> Config.steam
                 else -> Config.bili.base
             }
             val tabs = RuntimeTabs.snapshot(t.key)
