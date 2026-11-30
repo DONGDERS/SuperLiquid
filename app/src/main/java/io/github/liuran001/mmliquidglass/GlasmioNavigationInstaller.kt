@@ -74,7 +74,7 @@ internal class GlasmioNavigationInstaller(
         try {
             val view = panel ?: GlasmioPanel(container.context, page, night, { cell ->
                 if (cell.parent === row && cell.visibility == View.VISIBLE && cell.isEnabled) {
-                    cell.performClick()
+                    NativeTabClick.forward(cell)
                     LiquidGlassInstaller.requestSelectionSync()
                 }
             }, ::fail)

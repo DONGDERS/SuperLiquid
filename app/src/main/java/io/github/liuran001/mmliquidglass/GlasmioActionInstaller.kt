@@ -9,7 +9,10 @@ import android.widget.FrameLayout
 internal object GlasmioActionInstaller {
     @JvmStatic
     @JvmOverloads
-    fun install(host: LiquidGlassHostLayout, page: ViewGroup, standard: View, iconColor: Int? = null) {
+    fun install(
+        host: LiquidGlassHostLayout, page: ViewGroup, standard: View,
+        iconColor: Int? = null, actionDrawOutsetPx: Int = 0,
+    ) {
         var ancestor: View? = host
         while (ancestor != null) {
             if (ancestor === page) return
@@ -27,6 +30,7 @@ internal object GlasmioActionInstaller {
         fun fail(error: Throwable) {
             if (failed) return
             failed = true
+            host.setExtremeActionFailed(true)
             LiquidGlassModule.logErr("Glasmio publish button failed", error)
             host.post { if (failed) clear() }
             host.invalidate()
@@ -35,12 +39,16 @@ internal object GlasmioActionInstaller {
             if (!GlassConfig.enabled || !GlassConfig.extremePerformance) {
                 clear()
                 failed = false
+                host.setExtremeActionFailed(false)
             } else if (!failed && host.isShown && page.isShown && host.width > 0 && host.height > 0) {
                 try {
                     val button = panel ?: GlasmioPanel(host.context, page, host.isDark(), {}, ::fail,
-                        Runnable { standard.performClick() }, iconColor).also {
+                        Runnable { standard.performClick() }, iconColor, actionDrawOutsetPx).also {
                         panel = it
-                        host.addView(it, FrameLayout.LayoutParams(-1, -1))
+                        host.addView(it, FrameLayout.LayoutParams(-1, -1, android.view.Gravity.TOP or android.view.Gravity.LEFT).apply {
+                            val margin = -actionDrawOutsetPx
+                            setMargins(margin, margin, margin, margin)
+                        })
                     }
                     button.updateButton(host.isDark())
                     if (!failed && button.isLaidOut && button.width > 0 && button.height > 0) {

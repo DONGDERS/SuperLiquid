@@ -23,12 +23,10 @@ import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -154,11 +152,6 @@ internal fun LiquidSwitchPreference(title: String, checked: Boolean, onCheckedCh
     if (isLiquidTheme()) LiquidSwitchPreference(title, checked, onCheckedChange, summary, startAction)
     else SwitchPreference(title = title, checked = checked, onCheckedChange = onCheckedChange,
         summary = summary, startAction = { startAction?.invoke() })
-}
-
-@Composable internal fun ManagerIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    if (isLiquidTheme()) GlasmioIconButton(onClick = onClick) { content() }
-    else IconButton(onClick = onClick) { content() }
 }
 
 @Composable internal fun ManagerSegments(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit) {

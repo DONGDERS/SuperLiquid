@@ -71,8 +71,6 @@ final class BiliHomeBar {
             new WeakReference<>(null);
     private static volatile WeakReference<LiquidGlassHostLayout> sLeftHost =
             new WeakReference<>(null);
-    private static volatile WeakReference<LiquidGlassPanel> sPublishPanel =
-            new WeakReference<>(null);
     private static volatile View sComposeBar;
     private static volatile boolean sInstalled;
     private static volatile boolean sProbing;
@@ -100,7 +98,6 @@ final class BiliHomeBar {
     private static final String ROUTER_CLASS = "com.bilibili.lib.blrouter.BLRouter";
     private static final String ROUTE_REQ_KT = "com.bilibili.lib.blrouter.RouteRequestKt";
     private static final String HOST_PKG = "tv.danmaku.bili";
-    private static final String MODULE_PKG = BuildConfig.APPLICATION_ID;
     private static final String PUBLISH_FALLBACK = "bilibili://uper/center_plus";
 
     private static final int GRAY = 0xFF61666D;
@@ -109,6 +106,8 @@ final class BiliHomeBar {
     private static String[] KEYS = new String[0];
     private static java.util.List<View> sNativeCells = java.util.Collections.emptyList();
     private static View sPublishCell;
+    private static final java.util.WeakHashMap<ImageView, android.graphics.drawable.Drawable.ConstantState>
+            sCopiedIcons = new java.util.WeakHashMap<>();
     private static long sLastCatalogRead;
     private static int sNativeCount;
 
@@ -592,64 +591,23 @@ final class BiliHomeBar {
             }
             Context ctx = act;
             float d = ctx.getResources().getDisplayMetrics().density;
-            boolean night = isNight(ctx);
+            LiquidGlassHostLayout leftHost = sLeftHost.get();
+            boolean night = leftHost != null ? leftHost.isDark() : isNight(ctx);
             // Manager-side pill tuning: overall scale + bottom/right offsets.
             float ps = GlassConfig.pubScale;
             if (ps < 0.5f) ps = 0.5f;
             if (ps > 2f) ps = 2f;
 
-            LiquidGlassHostLayout host = new LiquidGlassHostLayout(ctx, backdrop, null);
-            host.setupShadow(d, night);
+            PublishGlassButton button = PublishGlassButton.create(ctx, backdrop, night, ps,
+                    PINK, BiliHomeBar::openPublish);
+            if (button == null) return null;
+            LiquidGlassHostLayout host = button.host();
+            if (leftHost != null) leftHost.syncThemeTo(host);
             int shadowPad = host.shadowPad();
 
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER);
-            int pad = Math.round(15 * d);
-            row.setPadding(pad, Math.round(13 * d), pad, Math.round(13 * d));
-
-            android.graphics.drawable.Drawable glyph = moduleDrawable(ctx, "tab_publish");
-            if (glyph == null) {
-                LiquidGlassModule.log(android.util.Log.WARN,
-                        "bili: plus glyph missing, publish pill skipped");
-                return null;
-            }
-            ImageView icon = new ImageView(ctx);
-            icon.setImageDrawable(glyph);
-            icon.setColorFilter(PINK, PorterDuff.Mode.SRC_ATOP);
-            int side = Math.round(26 * d * ps);
-            row.addView(icon, new LinearLayout.LayoutParams(side, side));
-            row.setOnClickListener(v -> openPublish(v));
-
-            host.addView(row, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER));
-
-            if (android.os.Build.VERSION.SDK_INT >= LiquidGlassPanel.MIN_SDK) {
-                LiquidGlassPanel glass = new LiquidGlassPanel(ctx, backdrop, d, night);
-                glass.useAppTuning();
-                sPublishPanel = new WeakReference<>(glass);
-                host.addView(glass, 0, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-                host.setGlassTuner(new LiquidGlassHostLayout.GlassTuner() {
-                    @Override
-                    public void onSize(int w, int h, float cornerRadius) {
-                        glass.invalidate();
-                    }
-
-                    @Override
-                    public void onTheme(boolean dark) {
-                        glass.setTheme(dark);
-                    }
-                });
-            }
-            host.setClipChildren(false);
-            host.setClipToPadding(false);
-
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    Math.round(56 * d * ps) + shadowPad * 2,
-                    Math.round(52 * d * ps) + shadowPad * 2,
+                    PublishGlassButton.width(d, ps, shadowPad),
+                    PublishGlassButton.height(d, ps, shadowPad),
                     Gravity.BOTTOM | Gravity.END);
             lp.bottomMargin = Math.round(GlassConfig.pubBottomDp * d) - shadowPad + navInset(act);
             lp.rightMargin = Math.round(GlassConfig.pubSideDp * d);
@@ -684,7 +642,6 @@ final class BiliHomeBar {
                 ((ViewGroup.MarginLayoutParams) glp).rightMargin = lp.rightMargin;
             }
             parent.addView(host, glp);
-            GlasmioActionInstaller.install(host, backdrop, row, PINK);
             return host;
         } catch (Throwable t) {
             LiquidGlassModule.logErr("bili: publish pill failed", t);
@@ -699,8 +656,8 @@ final class BiliHomeBar {
         float d = host.getResources().getDisplayMetrics().density;
         float scale = Math.max(0.5f, Math.min(2f, GlassConfig.pubScale));
         ViewGroup.LayoutParams raw = host.getLayoutParams();
-        raw.width = Math.round(56 * d * scale) + host.shadowPad() * 2;
-        raw.height = Math.round(52 * d * scale) + host.shadowPad() * 2;
+        raw.width = PublishGlassButton.width(d, scale, host.shadowPad());
+        raw.height = PublishGlassButton.height(d, scale, host.shadowPad());
         if (raw instanceof ViewGroup.MarginLayoutParams lp) {
             lp.bottomMargin = Math.round(GlassConfig.pubBottomDp * d) - host.shadowPad() + navInset(activity);
             lp.rightMargin = Math.round(GlassConfig.pubSideDp * d);
@@ -711,8 +668,8 @@ final class BiliHomeBar {
             if (child instanceof LinearLayout row && row.getChildCount() > 0) {
                 View icon = row.getChildAt(0);
                 ViewGroup.LayoutParams iconLp = icon.getLayoutParams();
-                iconLp.width = Math.round(26 * d * scale);
-                iconLp.height = Math.round(26 * d * scale);
+                iconLp.width = PublishGlassButton.glyphSize(d, scale);
+                iconLp.height = PublishGlassButton.glyphSize(d, scale);
                 icon.setLayoutParams(iconLp);
             }
             child.invalidate();
@@ -821,15 +778,6 @@ final class BiliHomeBar {
             // Keep the native bar out of the way unless the manager asks to
             // keep it (a skin/theme pass may re-show it).
             applyNativeBarVisibility();
-            // The publish pill follows the left pill's live theme — its own
-            // one-shot isNight() read at build time goes stale when the app
-            // flips its skin later, and an inverted glass reads way off.
-            LiquidGlassHostLayout leftHost = sLeftHost.get();
-            LiquidGlassPanel panel = sPublishPanel.get();
-            if (leftHost != null && leftHost.isAttachedToWindow()
-                    && panel != null) {
-                panel.setTheme(leftHost.isDark());
-            }
             // Follow the app's own page state (back navigation, deep links).
             View real = sRealBar.get();
             long now = SystemClock.uptimeMillis();
@@ -849,6 +797,7 @@ final class BiliHomeBar {
                         row.addView(cell);
                     }
                 }
+                syncRowIcons(row);
                 syncPublishPill();
             }
             if (real != null && mGetItem != null) {
@@ -955,7 +904,6 @@ final class BiliHomeBar {
         if (nativeRow == null) return false;
         ArrayList<View> cells = new ArrayList<>();
         ArrayList<Integer> indices = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
         View publish = null;
         int n = nativeRow.getChildCount();
         for (int i = 0; i < n; i++) {
@@ -969,9 +917,10 @@ final class BiliHomeBar {
                 publish = cell;
                 continue;
             }
+            // A blank startup slot could be the publish action before its metadata binds.
+            if (label.isEmpty()) return false;
             cells.add(cell);
             indices.add(i);
-            labels.add(label);
         }
         if (cells.size() < 2) return false;
         sNativeCells = cells;
@@ -984,19 +933,38 @@ final class BiliHomeBar {
         sPublishCell = publish;
         return true;
     }
-    private static android.graphics.drawable.Drawable nativeIcon(View view) {
+    private static android.graphics.drawable.Drawable.ConstantState iconState(
+            View view, android.graphics.drawable.Drawable.ConstantState excluded, boolean navigation) {
+        if (view.getVisibility() != View.VISIBLE
+                || (navigation && RuntimeTabCatalog.isBiliPublishResource(view))) return null;
         if (view instanceof ImageView image && image.getDrawable() != null) {
-            android.graphics.drawable.Drawable original = image.getDrawable();
-            android.graphics.drawable.Drawable.ConstantState state = original.getConstantState();
-            return state == null ? null : state.newDrawable(view.getResources()).mutate();
+            var state = image.getDrawable().getConstantState();
+            return state != excluded ? state : null;
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
-                android.graphics.drawable.Drawable icon = nativeIcon(group.getChildAt(i));
-                if (icon != null) return icon;
+                View child = group.getChildAt(i);
+                var state = iconState(child, excluded, navigation);
+                if (state != null) return state;
             }
         }
         return null;
+    }
+
+    private static void syncRowIcons(LinearLayout row) {
+        var publish = sPublishCell == null ? null : iconState(sPublishCell, null, false);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View cell = row.getChildAt(i);
+            if (!(cell instanceof ViewGroup tab) || !(cell.getTag() instanceof Integer slot)
+                    || slot < 0 || slot >= sNativeCells.size()
+                    || !(tab.getChildAt(0) instanceof ImageView icon)) continue;
+            View nativeCell = sNativeCells.get(slot);
+            var state = iconState(nativeCell, publish, true);
+            if (sCopiedIcons.get(icon) == state) continue;
+            if (state == null) sCopiedIcons.remove(icon);
+            else sCopiedIcons.put(icon, state);
+            icon.setImageDrawable(state == null ? null : state.newDrawable(nativeCell.getResources()).mutate());
+        }
     }
     // ---------------------------------------------------------------- building
 
@@ -1076,10 +1044,6 @@ final class BiliHomeBar {
             tab.setTag(index);
 
             ImageView icon = new ImageView(ctx);
-            android.graphics.drawable.Drawable glyph = nativeIcon(sNativeCells.get(index));
-            if (glyph != null) {
-                icon.setImageDrawable(glyph);
-            }
             icon.setColorFilter(GRAY, PorterDuff.Mode.SRC_ATOP);
             int side = Math.round(19 * d);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(side, side);
@@ -1123,41 +1087,8 @@ final class BiliHomeBar {
             });
             row.addView(tab);
         }
+        syncRowIcons(row);
         return row;
-    }
-
-    /** Decoded publish glyph cache. */
-    private static final java.util.HashMap<String, android.graphics.drawable.Drawable>
-            sGlyphs = new java.util.HashMap<>();
-    private static Context sModuleCtx;
-
-    private static android.graphics.drawable.Drawable moduleDrawable(Context ctx, String name) {
-        android.graphics.drawable.Drawable cached = sGlyphs.get(name);
-        if (cached != null) {
-            return cached;
-        }
-        try {
-            Context moduleCtx = sModuleCtx;
-            if (moduleCtx == null) {
-                moduleCtx = ctx.createPackageContext(MODULE_PKG,
-                        Context.CONTEXT_IGNORE_SECURITY);
-                sModuleCtx = moduleCtx;
-            }
-            java.io.InputStream is = moduleCtx.getAssets().open(name + ".png");
-            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(is);
-            is.close();
-            if (bmp == null) {
-                return null;
-            }
-            android.graphics.drawable.Drawable d =
-                    new android.graphics.drawable.BitmapDrawable(
-                            moduleCtx.getResources(), bmp);
-            sGlyphs.put(name, d);
-            return d;
-        } catch (Throwable t) {
-            LiquidGlassModule.logErr("bili: glyph " + name + " load failed", t);
-            return null;
-        }
     }
 
     // ---------------------------------------------------------------- service

@@ -74,6 +74,7 @@ private val TARGETS = listOf(
     Target("mm", "微信", "com.tencent.mm"),
     Target("qq", "QQ", "com.tencent.mobileqq"),
     Target("bili", "哔哩哔哩", "tv.danmaku.bili"),
+    Target("xhs", "小红书", "com.xingin.xhs"),
     Target("heybox", "小黑盒", "com.max.xiaoheihe"),
     Target("kugou", "酷狗音乐", "com.kugou.android"),
     Target("pinduoduo", "拼多多", "com.xunmeng.pinduoduo"),
@@ -154,6 +155,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 "qq" -> Config.qq
                 "heybox" -> Config.heybox
                 "kugou" -> Config.kugou
+                "xhs" -> Config.xhs
                 "pinduoduo" -> Config.pinduoduo
                 "taobao" -> Config.taobao
                 "alipay" -> Config.alipay
@@ -179,23 +181,29 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                     tabDialogKey = t.key
                     tabDialogVisible = true
                 },
-            )
-            when (t.key) {
-                "railway" -> LSliderRow(
-                    stringResourceCompat(R.string.apps_railway_notice_lift),
-                    Config.railwayNoticeLiftDp.toFloat(),
-                    0f..48f,
-                    steps = 47,
-                ) { Config.setRailwayNoticeLiftDp(it.toInt()) }
-                "kugou" -> LSliderRow(
-                    stringResourceCompat(R.string.apps_kugou_player_lift),
-                    Config.kugouPlayerLiftDp.toFloat(),
-                    0f..48f,
-                    steps = 47,
-                ) { Config.setKugouPlayerLiftDp(it.toInt()) }
-                "bili" -> PlusParams(Config.bili.plus) { Config.setBili(Config.bili.copy(plus = it)) }
-                "heybox" -> PlusParams(Config.heyboxPlus, Config::setHeyboxPlus)
-                else -> Unit
+            ) { grouped ->
+                when (t.key) {
+                    "railway" -> LSliderRow(
+                        stringResourceCompat(R.string.apps_railway_notice_lift),
+                        Config.railwayNoticeLiftDp.toFloat(),
+                        0f..48f,
+                        steps = 47, grouped = grouped,
+                    ) { Config.setRailwayNoticeLiftDp(it.toInt()) }
+                    "kugou" -> LSliderRow(
+                        stringResourceCompat(R.string.apps_kugou_player_lift),
+                        Config.kugouPlayerLiftDp.toFloat(),
+                        0f..48f,
+                        steps = 47, grouped = grouped,
+                    ) { Config.setKugouPlayerLiftDp(it.toInt()) }
+                    "bili", "xhs" -> PlusParams(
+                        if (t.key == "bili") Config.bili.plus else Config.xhsPlus, grouped,
+                    ) {
+                        if (t.key == "bili") Config.setBili(Config.bili.copy(plus = it))
+                        else Config.setXhsPlus(it)
+                    }
+                    "heybox" -> PlusParams(Config.heyboxPlus, grouped, set = Config::setHeyboxPlus)
+                    else -> Unit
+                }
             }
         }
         }
@@ -351,79 +359,103 @@ private fun AppParams(
     cfg: Config.AppCfg,
     set: (Config.AppCfg) -> Unit,
     widthRange: ClosedFloatingPointRange<Float>,
-    onEditTabs: (() -> Unit)? = null
+    onEditTabs: (() -> Unit)? = null,
+    publishOnly: Boolean = false,
+    showMaterialTuning: Boolean = true,
+    extraSliders: @Composable (Boolean) -> Unit,
 ) {
-    val liquid = LocalUiMode.current == UiMode.LiquidGlass
-    Column(verticalArrangement = Arrangement.spacedBy(if (liquid) 12.dp else 0.dp)) {
-        // No per-app enable switch: LSPosed's own toggle already gates the
-        // module; a second switch here was redundant state.
-        run {
-            // Tab layout editor leads the panel on every host.
-            if (!liquid && onEditTabs != null) {
-                LActionRow(stringResourceCompat(R.string.apps_tab_layout),
-                    stringResourceCompat(R.string.apps_tab_layout_summary), onEditTabs)
-            }
-            val modes = listOf("follow", "standard", "extreme")
-            val items = listOf(stringResourceCompat(R.string.performance_follow),
-                stringResourceCompat(R.string.performance_standard), stringResourceCompat(R.string.performance_extreme))
-            val title = stringResourceCompat(R.string.performance_title)
-            val summary = stringResourceCompat(R.string.performance_summary)
-            val index = modes.indexOf(cfg.performance).coerceAtLeast(0)
-            val select: (Int) -> Unit = { set(cfg.copy(performance = modes[it])) }
-            when (LocalUiMode.current) {
-                UiMode.Material -> io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
-                    title = title, summary = summary, items = items, selectedIndex = index, onItemSelected = select,
-                )
-                UiMode.LiquidGlass -> GlasmioGroupedList {
-                    if (onEditTabs != null) LiquidPreference(
-                        title = stringResourceCompat(R.string.apps_tab_layout),
-                        summary = stringResourceCompat(R.string.apps_tab_layout_summary),
-                        showTopSeparator = false,
-                        onClick = onEditTabs,
-                    )
-                    io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
-                        title = title, summary = summary, items = items,
-                        selectedIndex = index, onSelectedIndexChange = select,
-                    )
-                }
-                UiMode.Miuix -> io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
-                    title = title, summary = summary, items = items, selectedIndex = index, onSelectedIndexChange = select,
-                )
-            }
-            LSliderRow(stringResourceCompat(R.string.apps_width_scale), cfg.widthScale, widthRange) {
+    val mode = LocalUiMode.current
+    val modes = listOf("follow", "standard", "extreme")
+    val items = listOf(stringResourceCompat(R.string.performance_follow),
+        stringResourceCompat(R.string.performance_standard), stringResourceCompat(R.string.performance_extreme))
+    val title = stringResourceCompat(R.string.performance_title)
+    val summary = stringResourceCompat(R.string.performance_summary)
+    val index = modes.indexOf(cfg.performance).coerceAtLeast(0)
+    val select: (Int) -> Unit = { set(cfg.copy(performance = modes[it])) }
+    val editTitle = stringResourceCompat(R.string.apps_tab_layout)
+    val editSummary = stringResourceCompat(R.string.apps_tab_layout_summary)
+    val performance: @Composable () -> Unit = {
+        if (mode == UiMode.Material) {
+            io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
+                title = title, summary = summary, items = items, selectedIndex = index, onItemSelected = select,
+            )
+        } else {
+            io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
+                title = title, summary = summary, items = items, selectedIndex = index, onSelectedIndexChange = select,
+            )
+        }
+    }
+    val sliders: @Composable (Boolean) -> Unit = { grouped ->
+        if (!publishOnly) {
+            LSliderRow(stringResourceCompat(R.string.apps_width_scale), cfg.widthScale, widthRange, grouped = grouped) {
                 set(cfg.copy(widthScale = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_pill_scale), cfg.pillScale, 0.1f..3f) {
+            LSliderRow(stringResourceCompat(R.string.apps_pill_scale), cfg.pillScale, 0.1f..3f, grouped = grouped) {
                 set(cfg.copy(pillScale = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_bar_offset), cfg.offsetDp.toFloat(), 0f..24f, steps = 23) {
+            LSliderRow(stringResourceCompat(R.string.apps_bar_offset), cfg.offsetDp.toFloat(), 0f..24f, steps = 23, grouped = grouped) {
                 set(cfg.copy(offsetDp = it.toInt()))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_bar_offset_x), cfg.offsetXdp.toFloat(), -120f..120f) {
+            LSliderRow(stringResourceCompat(R.string.apps_bar_offset_x), cfg.offsetXdp.toFloat(), -120f..120f, grouped = grouped) {
                 set(cfg.copy(offsetXdp = it.toInt()))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_blur), cfg.blur.toFloat(), 1f..8f, steps = 6) {
+        }
+        if (showMaterialTuning) {
+            LSliderRow(stringResourceCompat(R.string.apps_blur), cfg.blur.toFloat(), 1f..8f, steps = 6, grouped = grouped) {
                 set(cfg.copy(blur = it.toInt()))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_tint), cfg.tint, 0.2f..2f) {
+            LSliderRow(stringResourceCompat(R.string.apps_tint), cfg.tint, 0.2f..2f, grouped = grouped) {
                 set(cfg.copy(tint = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_saturation), cfg.saturation, 1.0f..1.3f) {
+            LSliderRow(stringResourceCompat(R.string.apps_saturation), cfg.saturation, 1.0f..1.3f, grouped = grouped) {
                 set(cfg.copy(saturation = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_gloss), cfg.gloss, 0f..2f) {
+            LSliderRow(stringResourceCompat(R.string.apps_gloss), cfg.gloss, 0f..2f, grouped = grouped) {
                 set(cfg.copy(gloss = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_border), cfg.border, 0.5f..2f) {
+            LSliderRow(stringResourceCompat(R.string.apps_border), cfg.border, 0.5f..2f, grouped = grouped) {
                 set(cfg.copy(border = (it * 100).toInt() / 100f))
             }
+        }
+        extraSliders(grouped)
+    }
+    if (mode == UiMode.LiquidGlass) {
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlasmioGroupedList {
+                if (onEditTabs != null) LiquidPreference(editTitle, editSummary,
+                    showTopSeparator = false, onClick = onEditTabs)
+                performance()
+            }
+            GlasmioGroupedList {
+                LiquidPreference(
+                    stringResourceCompat(R.string.apps_glass_params),
+                    onClick = { expanded = !expanded }, showTopSeparator = false,
+                    trailing = { Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
+                )
+                AnimatedVisibility(visible = expanded) {
+                    Column { sliders(true) }
+                }
+            }
+        }
+    } else {
+        Column {
+            if (onEditTabs != null) LActionRow(editTitle, editSummary, onEditTabs)
+            performance()
+            sliders(false)
         }
     }
 }
 
 @Composable
-private fun PlusParams(cfg: Config.PlusCfg, set: (Config.PlusCfg) -> Unit) {
-    Column(
+private fun PlusParams(
+    cfg: Config.PlusCfg,
+    grouped: Boolean,
+    set: (Config.PlusCfg) -> Unit,
+) {
+    if (grouped) {
+        LiquidPreference(stringResourceCompat(R.string.apps_plus_section))
+    } else Column(
         Modifier.fillMaxWidth().padding(
             top = 12.dp,
             start = if (LocalUiMode.current == UiMode.Miuix) 12.dp else 0.dp,
@@ -431,13 +463,13 @@ private fun PlusParams(cfg: Config.PlusCfg, set: (Config.PlusCfg) -> Unit) {
     ) {
         LText(stringResourceCompat(R.string.apps_plus_section), subtitle = true)
     }
-    LSliderRow(stringResourceCompat(R.string.apps_plus_scale), cfg.scale, 0.5f..2f) {
+    LSliderRow(stringResourceCompat(R.string.apps_plus_scale), cfg.scale, 0.5f..2f, grouped = grouped) {
         set(cfg.copy(scale = (it * 100).toInt() / 100f))
     }
-    LSliderRow(stringResourceCompat(R.string.apps_plus_bottom), cfg.bottomDp.toFloat(), 0f..48f, steps = 47) {
+    LSliderRow(stringResourceCompat(R.string.apps_plus_bottom), cfg.bottomDp.toFloat(), 0f..48f, steps = 47, grouped = grouped) {
         set(cfg.copy(bottomDp = it.toInt()))
     }
-    LSliderRow(stringResourceCompat(R.string.apps_plus_side), cfg.sideDp.toFloat(), 0f..64f, steps = 63) {
+    LSliderRow(stringResourceCompat(R.string.apps_plus_side), cfg.sideDp.toFloat(), 0f..64f, steps = 63, grouped = grouped) {
         set(cfg.copy(sideDp = it.toInt()))
     }
 }

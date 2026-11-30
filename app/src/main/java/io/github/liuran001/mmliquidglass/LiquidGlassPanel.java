@@ -248,6 +248,14 @@ final class LiquidGlassPanel extends View {
         invalidate();
     }
 
+    boolean isRenderingSupported() {
+        return mSupported;
+    }
+
+    boolean hasDrawnGlass() {
+        return mSupported && mNode.hasDisplayList();
+    }
+
     boolean hasLens() {
         return mLens != null;
     }

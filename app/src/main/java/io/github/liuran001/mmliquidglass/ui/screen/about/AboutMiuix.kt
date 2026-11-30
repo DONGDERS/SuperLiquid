@@ -50,6 +50,9 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.liuran001.mmliquidglass.ui.component.LiquidPreference
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -66,7 +69,8 @@ import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.liuran001.mmliquidglass.ui.component.ManagerIconButton
+import top.yukonga.miuix.kmp.basic.IconButton
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -92,6 +96,41 @@ fun AboutScreenMiuix(
     state: AboutUiState,
     actions: AboutScreenActions,
 ) {
+    if (io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()) {
+        val isDark = isInDarkTheme()
+        GlasmioPinnedListPage(
+            title = state.title,
+            onNavigateBack = actions.onBack,
+            navigateBackContentDescription = stringResource(R.string.navigate_back),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
+        ) {
+            item(key = "about-content") {
+                Column(Modifier.fillParentMaxHeight().fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Image(
+                            painterResource(if (isDark) R.drawable.ic_logo_light else R.drawable.ic_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(245.dp),
+                            colorFilter = ColorFilter.tint(colorScheme.onBackground),
+                        )
+                        Text(state.appName, fontSize = 35.sp, fontWeight = FontWeight.Bold,
+                            color = colorScheme.onBackground)
+                        Text(state.versionName, fontSize = 14.sp, color = colorScheme.onSurfaceVariantSummary)
+                    }
+                    GlasmioGroupedList {
+                        state.links.forEachIndexed { index, link ->
+                            LiquidPreference(link.fullText, showTopSeparator = index > 0,
+                                onClick = { actions.onOpenLink(link.url) })
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     val topAppBarScrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
     var logoHeightPx by remember { mutableIntStateOf(0) }
@@ -130,7 +169,7 @@ fun AboutScreenMiuix(
                         alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
                     ),
                     navigationIcon = {
-                        ManagerIconButton(
+                        IconButton(
                             onClick = actions.onBack
                         ) {
                             val layoutDirection = LocalLayoutDirection.current

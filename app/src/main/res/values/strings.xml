@@ -55,6 +55,9 @@
     <string name="settings_color_light">浅色</string>
     <string name="settings_color_dark">深色</string>
     <string name="settings_reset">恢复默认参数</string>
+    <string name="settings_reset_confirm_title">是否要恢复默认参数？</string>
+    <string name="settings_reset_warning">这将清除所有应用的自定义底栏参数和布局，并将全局性能模式恢复为「标准」。此操作无法撤销。</string>
+    <string name="settings_reset_confirm">确认重置</string>
     <string name="settings_reset_summary">清除所有 Tab 栏玻璃参数，回到内置默认值</string>
     <string name="settings_backup_export">导出配置</string>
     <string name="settings_backup_export_summary">把全部设置保存为 JSON 文件</string>
@@ -63,6 +66,8 @@
     <string name="settings_backup_done">配置已导出</string>
     <string name="settings_backup_imported">已导入 %1$d 项配置</string>
     <string name="settings_backup_fail">导入失败：文件无法读取</string>
+    <string name="navigate_back">返回</string>
+    <string name="apps_glass_params">底栏外观参数</string>
     <string name="apps_tab_layout">底栏项目</string>
     <string name="apps_tab_layout_summary">调整悬浮底栏的顺序或隐藏次要项目</string>
     <string name="settings_ui_mode_summary">选择应用的界面风格</string>

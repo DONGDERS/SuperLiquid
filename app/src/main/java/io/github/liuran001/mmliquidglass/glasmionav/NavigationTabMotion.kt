@@ -32,6 +32,7 @@ internal class NavigationTabMotion(
     initialCenterPx: Float,
     initialWidthPx: Float,
     private val heightPx: Float,
+    private val liftGrowthDp: Float,
     private val dragCoordinateSpace: () -> LayoutCoordinates?,
     private val onDragStarted: NavigationTabMotion.(position: Offset) -> Unit,
     private val onDragStopped: NavigationTabMotion.(position: Offset, tap: Boolean) -> Unit,
@@ -247,8 +248,9 @@ internal class NavigationTabMotion(
         filteredVelocity = nextVelocity
         movementPending = !center.isSettled || abs(filteredPosition - position) > .01f ||
             abs(filteredVelocity) > .1f || abs(filteredAcceleration) > 2f
-        val liveWidth = (width.value / density + 16f * lift.value).coerceAtLeast(1f)
-        val liveHeight = heightPx / density + 16f * lift.value
+        val growth = liftGrowthDp * lift.value
+        val liveWidth = (width.value / density + growth).coerceAtLeast(1f)
+        val liveHeight = heightPx / density + growth
         val sizeFraction = ((minOf(liveWidth, liveHeight) - 37f) / 33f).coerceIn(0f, 1f)
         if (sizeFraction != flexSizeFraction) {
             flexSizeFraction = sizeFraction

@@ -54,6 +54,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
 
     private WeakReference<View> mPillRef = new WeakReference<>(null);
     private WeakReference<View> mHostRef = new WeakReference<>(null);
+    private boolean mUseLayoutScale;
     private int mFrameCount = 0;
     private final WeakReference<View> mDropletRef;
     private WeakReference<ViewGroup> mTabRowRef;
@@ -98,6 +99,11 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     void setHost(View host) {
         mHostRef = new WeakReference<>(host);
     }
+
+    /** The positioned host already includes the base scale in its layout size. */
+    void useLayoutScale() { mUseLayoutScale = true; }
+
+    void refreshPosition() { apply(); }
 
     DropletDragController(View droplet, ViewGroup tabRow, float density, boolean night) {
         mDropletRef = new WeakReference<>(droplet);
@@ -256,7 +262,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 View tab = TabBarBridge.tabAt(tabRow, index);
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP
                         && tab != null && !tab.isSelected()) {
-                    tab.performClick();
+                    NativeTabClick.forward(tab);
                 }
                 // Re-read the confirmed selection even if its index did not
                 // change while the drag temporarily owned the spring.
@@ -411,7 +417,11 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         float p = mPress.value();
         if (droplet instanceof DropletPanel) {
             DropletPanel panel = (DropletPanel) droplet;
-            panel.setProgress(p);
+            // Keep sampling the tab strip until the positioned capsule has
+            // returned to its resting position and size.
+            boolean inMotion = mUseLayoutScale && (mDragging || mReleasePending
+                    || mValue.isRunning() || mScaleX.isRunning() || mScaleY.isRunning());
+            panel.setProgress(p, inMotion);
             // The droplet slides via translationX, which does not redraw it —
             // re-capture every frame so the refraction tracks what it passes over.
             panel.refresh();
@@ -425,7 +435,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
             View grown = host != null ? host : pill;
             // Base pill-scale must ride on EVERY frame — a bare grow reset the
             // user's "whole tab bar size" transform on first touch.
-            float base = GlassConfig.pillScale;
+            float base = mUseLayoutScale ? 1f : GlassConfig.pillScale;
             grown.setScaleX(base * grow);
             grown.setScaleY(base * grow);
             if (mFrameCount < 3) {

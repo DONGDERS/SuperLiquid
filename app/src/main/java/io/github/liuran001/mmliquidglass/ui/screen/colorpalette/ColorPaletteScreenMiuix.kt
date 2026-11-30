@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,7 +70,8 @@ import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.liuran001.mmliquidglass.ui.component.ManagerCard
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.liuran001.mmliquidglass.ui.component.ManagerIconButton
+import top.yukonga.miuix.kmp.basic.IconButton
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
@@ -114,15 +116,277 @@ fun ColorPaletteScreenMiuix(
     val currentColorMode = state.currentColorMode
     val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
 
+    val settingsContent: LazyListScope.() -> Unit = {
+    item {
+        Spacer(modifier = Modifier.height(32.dp))
+        ThemePreviewCardMiuix(
+            keyColor = uiState.keyColor,
+            isDark = isDark,
+            miuixMonet = uiState.miuixMonet,
+            enableFloatingBottomBar = uiState.enableFloatingBottomBar,
+            enableFloatingBottomBarBlur = uiState.enableFloatingBottomBarBlur,
+            paletteStyle = state.currentPaletteStyle,
+            colorSpec = state.currentColorSpec,
+        )
+        Spacer(modifier = Modifier.height(72.dp))
+
+        val themeItems = listOf(
+            stringResource(id = R.string.settings_theme_mode_system),
+            stringResource(id = R.string.settings_theme_mode_light),
+            stringResource(id = R.string.settings_theme_mode_dark),
+        )
+        ManagerSegments(
+            tabs = themeItems,
+            selectedTabIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
+            onTabSelected = { index ->
+                actions.onSetThemeMode(index)
+            },
+        )
+
+        ManagerCard(
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth(),
+        ) {
+            ManagerSwitch(
+                title = stringResource(id = R.string.settings_monet),
+                startAction = {
+                    Icon(
+                        Icons.Filled.Wallpaper,
+                        modifier = Modifier.padding(end = 6.dp),
+                        contentDescription = stringResource(id = R.string.settings_monet),
+                        tint = colorScheme.onBackground
+                    )
+                },
+                checked = uiState.miuixMonet,
+                onCheckedChange = {
+                    actions.onSetMiuixMonet(it)
+                }
+            )
+
+            AnimatedVisibility(
+                visible = uiState.miuixMonet
+            ) {
+                Column {
+                    val colorItems = listOf(
+                        stringResource(id = R.string.settings_key_color_default),
+                        stringResource(id = R.string.color_red),
+                        stringResource(id = R.string.color_pink),
+                        stringResource(id = R.string.color_purple),
+                        stringResource(id = R.string.color_deep_purple),
+                        stringResource(id = R.string.color_indigo),
+                        stringResource(id = R.string.color_blue),
+                        stringResource(id = R.string.color_cyan),
+                        stringResource(id = R.string.color_teal),
+                        stringResource(id = R.string.color_green),
+                        stringResource(id = R.string.color_yellow),
+                        stringResource(id = R.string.color_amber),
+                        stringResource(id = R.string.color_orange),
+                        stringResource(id = R.string.color_brown),
+                        stringResource(id = R.string.color_blue_grey),
+                        stringResource(id = R.string.color_sakura),
+                    )
+                    val colorValues = listOf(0) + keyColorOptions
+                    ManagerDropdown(
+                        title = stringResource(id = R.string.settings_key_color),
+                        items = colorItems,
+                        startAction = {
+                            Icon(
+                                Icons.Filled.Colorize,
+                                modifier = Modifier.padding(end = 6.dp),
+                                contentDescription = stringResource(id = R.string.settings_key_color),
+                                tint = colorScheme.onBackground
+                            )
+                        },
+                        selectedIndex = colorValues.indexOf(uiState.keyColor).takeIf { it >= 0 } ?: 0,
+                        onSelectedIndexChange = { index ->
+                            actions.onSetKeyColor(colorValues[index])
+                        }
+                    )
+
+                    AnimatedVisibility(
+                        visible = uiState.keyColor != 0
+                    ) {
+                        Column {
+                            val styles = PaletteStyle.entries
+                            ManagerDropdown(
+                                title = stringResource(R.string.settings_color_style),
+                                startAction = {
+                                    Icon(
+                                        Icons.Filled.Style,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        contentDescription = stringResource(id = R.string.settings_color_style),
+                                        tint = colorScheme.onBackground
+                                    )
+                                },
+                                items = styles.map { it.name },
+                                selectedIndex = styles.indexOfFirst { it.name == uiState.colorStyle }.coerceAtLeast(0),
+                                onSelectedIndexChange = { index ->
+                                    actions.onSetColorStyle(styles[index].name)
+                                }
+                            )
+
+                            val specs = ColorSpec.SpecVersion.entries
+                            ManagerDropdown(
+                                title = stringResource(R.string.settings_color_spec),
+                                startAction = {
+                                    Icon(
+                                        Icons.Filled.DesignServices,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        contentDescription = stringResource(id = R.string.settings_color_spec),
+                                        tint = colorScheme.onBackground
+                                    )
+                                },
+                                items = specs.map { it.name },
+                                selectedIndex = specs.indexOfFirst { it.name == uiState.colorSpec }.coerceAtLeast(0),
+                                onSelectedIndexChange = { index ->
+                                    actions.onSetColorSpec(specs[index].name)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        ManagerCard(
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth(),
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ManagerSwitch(
+                    title = stringResource(id = R.string.settings_enable_blur),
+                    summary = stringResource(id = R.string.settings_enable_blur_summary),
+                    startAction = {
+                        Icon(
+                            Icons.Filled.BlurOn,
+                            modifier = Modifier.padding(end = 6.dp),
+                            contentDescription = stringResource(id = R.string.settings_enable_blur),
+                            tint = colorScheme.onBackground,
+                        )
+                    },
+                    checked = uiState.enableBlur,
+                    onCheckedChange = actions.onSetEnableBlur,
+                )
+            }
+            if (!liquid) {
+                ManagerSwitch(
+                    title = stringResource(id = R.string.settings_floating_bottom_bar),
+                    summary = stringResource(id = R.string.settings_floating_bottom_bar_summary),
+                    startAction = {
+                        Icon(
+                            Icons.Filled.ViewCarousel,
+                            modifier = Modifier.padding(end = 6.dp),
+                            contentDescription = stringResource(id = R.string.settings_floating_bottom_bar),
+                            tint = colorScheme.onBackground,
+                        )
+                    },
+                    checked = uiState.enableFloatingBottomBar,
+                    onCheckedChange = actions.onSetEnableFloatingBottomBar,
+                )
+                AnimatedVisibility(visible = uiState.enableFloatingBottomBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ManagerSwitch(
+                        title = stringResource(id = R.string.settings_enable_glass),
+                        summary = stringResource(id = R.string.settings_enable_glass_summary),
+                        startAction = {
+                            Icon(
+                                Icons.Filled.Colorize,
+                                modifier = Modifier.padding(end = 6.dp),
+                                contentDescription = stringResource(id = R.string.settings_enable_glass),
+                                tint = colorScheme.onBackground,
+                            )
+                        },
+                        checked = uiState.enableFloatingBottomBarBlur,
+                        onCheckedChange = actions.onSetEnableFloatingBottomBarBlur,
+                    )
+                }
+            }
+
+        }
+
+        ManagerCard(
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth(),
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                ManagerSwitch(
+                    title = stringResource(id = R.string.settings_global_shader_bg),
+                    summary = stringResource(id = R.string.settings_global_shader_bg_summary),
+                    startAction = {
+                        Icon(
+                            Icons.Filled.BlurOn,
+                            modifier = Modifier.padding(end = 6.dp),
+                            contentDescription = stringResource(id = R.string.settings_global_shader_bg),
+                            tint = colorScheme.onBackground,
+                        )
+                    },
+                    checked = uiState.enableGlobalShaderBg,
+                    onCheckedChange = actions.onSetEnableGlobalShaderBg,
+                )
+            }
+            ManagerSwitch(
+                title = stringResource(id = R.string.settings_app_expand_limit),
+                summary = stringResource(id = R.string.settings_app_expand_limit_summary),
+                startAction = {
+                    Icon(
+                        Icons.Filled.ViewCarousel,
+                        modifier = Modifier.padding(end = 6.dp),
+                        contentDescription = stringResource(id = R.string.settings_app_expand_limit),
+                        tint = colorScheme.onBackground,
+                    )
+                },
+                checked = uiState.enableAppExpandLimit,
+                onCheckedChange = actions.onSetEnableAppExpandLimit,
+            )
+            AnimatedVisibility(visible = uiState.enableAppExpandLimit) {
+                val counts = (1..10).toList()
+                ManagerDropdown(
+                    title = stringResource(id = R.string.settings_app_expand_limit_count),
+                    items = counts.map { it.toString() },
+                    selectedIndex = (uiState.appExpandLimit - 1).coerceIn(0, counts.lastIndex),
+                    onSelectedIndexChange = { index -> actions.onSetAppExpandLimit(counts[index]) },
+                )
+            }
+            ManagerSwitch(
+                title = stringResource(id = R.string.settings_predictive_back),
+                summary = stringResource(id = R.string.settings_predictive_back_summary),
+                startAction = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        modifier = Modifier.padding(end = 6.dp),
+                        contentDescription = stringResource(id = R.string.settings_predictive_back),
+                        tint = colorScheme.onBackground,
+                    )
+                },
+                checked = uiState.enablePredictiveBack,
+                onCheckedChange = actions.onSetEnablePredictiveBack,
+            )
+
+        }
+
+    }
+    }
+    if (liquid) {
+        GlasmioPinnedListPage(
+            title = stringResource(R.string.settings_theme),
+            onNavigateBack = actions.onBack,
+            navigateBackContentDescription = stringResource(R.string.navigate_back),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
+            content = settingsContent,
+        )
+        return
+    }
     Scaffold(
-        containerColor = if (liquid) Color.Transparent else colorScheme.surface,
+        containerColor = colorScheme.surface,
         topBar = {
             BlurredBar(backdrop) {
                 TopAppBar(
                     color = barColor,
                     title = stringResource(R.string.settings_theme),
                     navigationIcon = {
-                        ManagerIconButton(
+                        IconButton(
                             onClick = actions.onBack
                         ) {
                             val layoutDirection = LocalLayoutDirection.current
@@ -154,256 +418,7 @@ fun ColorPaletteScreenMiuix(
                 contentPadding = innerPadding,
                 overscrollEffect = null,
             ) {
-                item {
-                    Spacer(modifier = Modifier.height(32.dp))
-                    ThemePreviewCardMiuix(
-                        keyColor = uiState.keyColor,
-                        isDark = isDark,
-                        miuixMonet = uiState.miuixMonet,
-                        enableFloatingBottomBar = uiState.enableFloatingBottomBar,
-                        enableFloatingBottomBarBlur = uiState.enableFloatingBottomBarBlur,
-                        paletteStyle = state.currentPaletteStyle,
-                        colorSpec = state.currentColorSpec,
-                    )
-                    Spacer(modifier = Modifier.height(72.dp))
-
-                    val themeItems = listOf(
-                        stringResource(id = R.string.settings_theme_mode_system),
-                        stringResource(id = R.string.settings_theme_mode_light),
-                        stringResource(id = R.string.settings_theme_mode_dark),
-                    )
-                    ManagerSegments(
-                        tabs = themeItems,
-                        selectedTabIndex = (if (uiState.themeMode >= 3) uiState.themeMode - 3 else uiState.themeMode).coerceIn(0, 2),
-                        onTabSelected = { index ->
-                            actions.onSetThemeMode(index)
-                        },
-                    )
-
-                    ManagerCard(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        ManagerSwitch(
-                            title = stringResource(id = R.string.settings_monet),
-                            startAction = {
-                                Icon(
-                                    Icons.Filled.Wallpaper,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_monet),
-                                    tint = colorScheme.onBackground
-                                )
-                            },
-                            checked = uiState.miuixMonet,
-                            onCheckedChange = {
-                                actions.onSetMiuixMonet(it)
-                            }
-                        )
-
-                        AnimatedVisibility(
-                            visible = uiState.miuixMonet
-                        ) {
-                            Column {
-                                val colorItems = listOf(
-                                    stringResource(id = R.string.settings_key_color_default),
-                                    stringResource(id = R.string.color_red),
-                                    stringResource(id = R.string.color_pink),
-                                    stringResource(id = R.string.color_purple),
-                                    stringResource(id = R.string.color_deep_purple),
-                                    stringResource(id = R.string.color_indigo),
-                                    stringResource(id = R.string.color_blue),
-                                    stringResource(id = R.string.color_cyan),
-                                    stringResource(id = R.string.color_teal),
-                                    stringResource(id = R.string.color_green),
-                                    stringResource(id = R.string.color_yellow),
-                                    stringResource(id = R.string.color_amber),
-                                    stringResource(id = R.string.color_orange),
-                                    stringResource(id = R.string.color_brown),
-                                    stringResource(id = R.string.color_blue_grey),
-                                    stringResource(id = R.string.color_sakura),
-                                )
-                                val colorValues = listOf(0) + keyColorOptions
-                                ManagerDropdown(
-                                    title = stringResource(id = R.string.settings_key_color),
-                                    items = colorItems,
-                                    startAction = {
-                                        Icon(
-                                            Icons.Filled.Colorize,
-                                            modifier = Modifier.padding(end = 6.dp),
-                                            contentDescription = stringResource(id = R.string.settings_key_color),
-                                            tint = colorScheme.onBackground
-                                        )
-                                    },
-                                    selectedIndex = colorValues.indexOf(uiState.keyColor).takeIf { it >= 0 } ?: 0,
-                                    onSelectedIndexChange = { index ->
-                                        actions.onSetKeyColor(colorValues[index])
-                                    }
-                                )
-
-                                AnimatedVisibility(
-                                    visible = uiState.keyColor != 0
-                                ) {
-                                    Column {
-                                        val styles = PaletteStyle.entries
-                                        ManagerDropdown(
-                                            title = stringResource(R.string.settings_color_style),
-                                            startAction = {
-                                                Icon(
-                                                    Icons.Filled.Style,
-                                                    modifier = Modifier.padding(end = 6.dp),
-                                                    contentDescription = stringResource(id = R.string.settings_color_style),
-                                                    tint = colorScheme.onBackground
-                                                )
-                                            },
-                                            items = styles.map { it.name },
-                                            selectedIndex = styles.indexOfFirst { it.name == uiState.colorStyle }.coerceAtLeast(0),
-                                            onSelectedIndexChange = { index ->
-                                                actions.onSetColorStyle(styles[index].name)
-                                            }
-                                        )
-
-                                        val specs = ColorSpec.SpecVersion.entries
-                                        ManagerDropdown(
-                                            title = stringResource(R.string.settings_color_spec),
-                                            startAction = {
-                                                Icon(
-                                                    Icons.Filled.DesignServices,
-                                                    modifier = Modifier.padding(end = 6.dp),
-                                                    contentDescription = stringResource(id = R.string.settings_color_spec),
-                                                    tint = colorScheme.onBackground
-                                                )
-                                            },
-                                            items = specs.map { it.name },
-                                            selectedIndex = specs.indexOfFirst { it.name == uiState.colorSpec }.coerceAtLeast(0),
-                                            onSelectedIndexChange = { index ->
-                                                actions.onSetColorSpec(specs[index].name)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    ManagerCard(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            ManagerSwitch(
-                                title = stringResource(id = R.string.settings_enable_blur),
-                                summary = stringResource(id = R.string.settings_enable_blur_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Filled.BlurOn,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_enable_blur),
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableBlur,
-                                onCheckedChange = actions.onSetEnableBlur,
-                            )
-                        }
-                        if (!liquid) {
-                            ManagerSwitch(
-                                title = stringResource(id = R.string.settings_floating_bottom_bar),
-                                summary = stringResource(id = R.string.settings_floating_bottom_bar_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Filled.ViewCarousel,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_floating_bottom_bar),
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableFloatingBottomBar,
-                                onCheckedChange = actions.onSetEnableFloatingBottomBar,
-                            )
-                            AnimatedVisibility(visible = uiState.enableFloatingBottomBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                ManagerSwitch(
-                                    title = stringResource(id = R.string.settings_enable_glass),
-                                    summary = stringResource(id = R.string.settings_enable_glass_summary),
-                                    startAction = {
-                                        Icon(
-                                            Icons.Filled.Colorize,
-                                            modifier = Modifier.padding(end = 6.dp),
-                                            contentDescription = stringResource(id = R.string.settings_enable_glass),
-                                            tint = colorScheme.onBackground,
-                                        )
-                                    },
-                                    checked = uiState.enableFloatingBottomBarBlur,
-                                    onCheckedChange = actions.onSetEnableFloatingBottomBarBlur,
-                                )
-                            }
-                        }
-
-                    }
-
-                    ManagerCard(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                            ManagerSwitch(
-                                title = stringResource(id = R.string.settings_global_shader_bg),
-                                summary = stringResource(id = R.string.settings_global_shader_bg_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Filled.BlurOn,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_global_shader_bg),
-                                        tint = colorScheme.onBackground,
-                                    )
-                                },
-                                checked = uiState.enableGlobalShaderBg,
-                                onCheckedChange = actions.onSetEnableGlobalShaderBg,
-                            )
-                        }
-                        ManagerSwitch(
-                            title = stringResource(id = R.string.settings_app_expand_limit),
-                            summary = stringResource(id = R.string.settings_app_expand_limit_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.Filled.ViewCarousel,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_app_expand_limit),
-                                    tint = colorScheme.onBackground,
-                                )
-                            },
-                            checked = uiState.enableAppExpandLimit,
-                            onCheckedChange = actions.onSetEnableAppExpandLimit,
-                        )
-                        AnimatedVisibility(visible = uiState.enableAppExpandLimit) {
-                            val counts = (1..10).toList()
-                            ManagerDropdown(
-                                title = stringResource(id = R.string.settings_app_expand_limit_count),
-                                items = counts.map { it.toString() },
-                                selectedIndex = (uiState.appExpandLimit - 1).coerceIn(0, counts.lastIndex),
-                                onSelectedIndexChange = { index -> actions.onSetAppExpandLimit(counts[index]) },
-                            )
-                        }
-                        ManagerSwitch(
-                            title = stringResource(id = R.string.settings_predictive_back),
-                            summary = stringResource(id = R.string.settings_predictive_back_summary),
-                            startAction = {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                    contentDescription = stringResource(id = R.string.settings_predictive_back),
-                                    tint = colorScheme.onBackground,
-                                )
-                            },
-                            checked = uiState.enablePredictiveBack,
-                            onCheckedChange = actions.onSetEnablePredictiveBack,
-                        )
-
-                    }
-
-                }
+                settingsContent()
                 item {
                     Spacer(
                         Modifier.height(

@@ -5,14 +5,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import io.github.neoruaa.glasmio.core.IosTypography
-import io.github.neoruaa.glasmio.core.LocalGlassColors
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,31 +50,7 @@ internal fun MainTabScaffold(
     }
     val backdrop = rememberBlurBackdrop(LocalEnableBlur.current && !globalShader && mode != UiMode.LiquidGlass, surface)
     when (mode) {
-        UiMode.LiquidGlass -> {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent,
-                topBar = {
-                    Column {
-                        Row(
-                            Modifier.fillMaxWidth().statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                title, Modifier.weight(1f),
-                                color = LocalGlassColors.current.content,
-                                style = IosTypography.largeTitle,
-                            )
-                            actions()
-                        }
-                        belowTopBar()
-                    }
-                },
-                contentWindowInsets = insets,
-            ) { bars ->
-                content(Modifier.fillMaxSize(), PaddingValues(top = bars.calculateTopPadding() + 8.dp))
-            }
-        }
+        UiMode.LiquidGlass -> error("LiquidGlass pages use GlasmioPinnedListPage")
         UiMode.Material -> {
             val scroll = TopAppBarDefaults.pinnedScrollBehavior()
             Scaffold(

@@ -54,9 +54,11 @@ public final class GlassConfig {
     static volatile float borderWidthScale = 1f;
     /** Whether the real Bilibili bottom bar is kept hidden under the glass. */
     /** Publish-pill size multiplier and bottom/right margins, dp. */
+    static final int DEFAULT_PUB_BOTTOM_DP = 12;
+    static final int DEFAULT_PUB_SIDE_DP = 16;
     static volatile float pubScale = 1f;
-    static volatile int pubBottomDp = 12;
-    static volatile int pubSideDp = 16;
+    static volatile int pubBottomDp = DEFAULT_PUB_BOTTOM_DP;
+    static volatile int pubSideDp = DEFAULT_PUB_SIDE_DP;
     /** Fallback route when no live publish route was learned. */
     static volatile String biliPublishFallback = "bilibili://uper/center_plus";
 
@@ -145,6 +147,7 @@ public final class GlassConfig {
     /** App key for a package, or "" when unknown. */
     private static String prefixFor(String pkg) {
         if (HostApp.BILIBILI.pkg.equals(pkg)) return "bili";
+        if (HostApp.XHS.pkg.equals(pkg)) return "xhs";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";
@@ -222,7 +225,7 @@ public final class GlassConfig {
         // alone covered bilibili; heybox rode the same 0.7 shrink but got
         // reset to 1f — the hug then hit its screen cap and the bar went
         // full-width (tabWidth=246/total=1008 in the capture).
-        widthScale = "bili".equals(keyPrefix) ? 0.7f
+        widthScale = ("bili".equals(keyPrefix) || "xhs".equals(keyPrefix)) ? 0.7f
                 : "heybox".equals(keyPrefix) ? 0.5f : 1f;
         blurRadius = 3;
         tintStrength = 1f;
@@ -238,8 +241,8 @@ public final class GlassConfig {
         tabCatalogToken = "";
         tabLabels = new org.json.JSONObject();
         pubScale = 1f;
-        pubBottomDp = 12;
-        pubSideDp = 16;
+        pubBottomDp = DEFAULT_PUB_BOTTOM_DP;
+        pubSideDp = DEFAULT_PUB_SIDE_DP;
         biliPublishFallback = "bilibili://uper/center_plus";
         moduleLayerRead = false;
 
@@ -290,7 +293,7 @@ public final class GlassConfig {
         if ("kugou".equals(keyPrefix)) {
             kugouPlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_KUGOU_PLAYER_LIFT_DP)));
         }
-        if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix)) {
+        if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)) {
             pubScale = p.getFloat(k("pub_scale"), pubScale);
             pubBottomDp = p.getInt(k("pub_bottom_dp"), pubBottomDp);
             pubSideDp = p.getInt(k("pub_side_dp"), pubSideDp);

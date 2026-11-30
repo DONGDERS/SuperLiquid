@@ -13,6 +13,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -44,6 +47,18 @@ fun SettingsPage(
     onOpenTheme: () -> Unit,
     onResetDefaults: () -> Unit,
 ) {
+    var showResetConfirmation by rememberSaveable { mutableStateOf(false) }
+    val requestReset: () -> Unit = { showResetConfirmation = true }
+    ResetDefaultsDialog(
+        visible = showResetConfirmation,
+        onDismiss = { showResetConfirmation = false },
+        onConfirm = {
+            if (showResetConfirmation) {
+                showResetConfirmation = false
+                onResetDefaults()
+            }
+        },
+    )
     LScreen(title = stringResource(R.string.settings_title), bottomOverlay = bottomOverlay) {
         val uiState by SettingsState.flow.collectAsStateWithLifecycle()
         val selectedIndex = UiMode.entries.indexOf(UiMode.fromValue(uiState.uiMode))
@@ -92,7 +107,7 @@ fun SettingsPage(
                 }))
                 Spacer(Modifier.height(16.dp))
                 MaterialSectionTitle(configuration)
-                ConfigBackupRows(onResetDefaults, onDone = { SettingsState.refresh() })
+                ConfigBackupRows(requestReset, onDone = { SettingsState.refresh() })
             }
             UiMode.Miuix, UiMode.LiquidGlass -> {
                 SmallTitle(text = appearance, insideMargin = PaddingValues(16.dp, 8.dp))
@@ -122,7 +137,7 @@ fun SettingsPage(
                 }
                 Spacer(Modifier.height(12.dp))
                 SmallTitle(text = configuration, insideMargin = PaddingValues(16.dp, 8.dp))
-                ConfigBackupCard(onResetDefaults, onDone = { SettingsState.refresh() })
+                ConfigBackupCard(requestReset, onDone = { SettingsState.refresh() })
             }
         }
     }

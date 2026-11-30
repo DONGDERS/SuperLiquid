@@ -185,8 +185,21 @@ final class RuntimeTabCatalog {
         for (TextReading reading : readings(cell)) {
             if (TabCatalogRules.isBiliPublishActionLabel(reading.candidate.text())) return true;
         }
-        String resource = resourceName(source(cell)).toLowerCase(java.util.Locale.ROOT);
+        return hasBiliPublishResource(source(cell), 0);
+    }
+    static boolean isBiliPublishResource(View view) {
+        String resource = resourceName(view).toLowerCase(java.util.Locale.ROOT);
         return resource.contains("center_plus") || resource.contains("tab_publish");
+    }
+    private static boolean hasBiliPublishResource(View view, int depth) {
+        if (isBiliPublishResource(view)) return true;
+        if (depth < 5 && view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child.getVisibility() == View.VISIBLE && hasBiliPublishResource(child, depth + 1)) return true;
+            }
+        }
+        return false;
     }
     static String layoutKey(String appKey, View cell) {
         return CELL_KEYS.getOrDefault(cell, CELL_KEYS.getOrDefault(source(cell), ""));

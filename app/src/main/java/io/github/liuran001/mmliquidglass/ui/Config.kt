@@ -120,6 +120,8 @@ object Config {
     private val _alipay = mutableStateOf(AppCfg())
     val taobao: AppCfg get() = _taobao.value
     val alipay: AppCfg get() = _alipay.value
+    private val _xhs = mutableStateOf(AppCfg(widthScale = 0.7f))
+    val xhs: AppCfg get() = _xhs.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
     val railway: AppCfg get() = _railway.value
     private val _railwayNoticeLiftDp = mutableStateOf(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
@@ -129,12 +131,14 @@ object Config {
     private val _heybox = mutableStateOf(AppCfg(widthScale = 0.5f))
     val heybox: AppCfg get() = _heybox.value
 
+    private val _xhsPlus = mutableStateOf(PlusCfg())
+    val xhsPlus: PlusCfg get() = _xhsPlus.value
     private val _heyboxPlus = mutableStateOf(PlusCfg())
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
 
     private val _tabs = mutableStateOf(mapOf(
         "mm" to TabLayout(), "qq" to TabLayout(),
-        "bili" to TabLayout(), "heybox" to TabLayout(),
+        "bili" to TabLayout(), "xhs" to TabLayout(), "heybox" to TabLayout(),
         "kugou" to TabLayout(),
         "pinduoduo" to TabLayout(),
         "railway" to TabLayout(),
@@ -232,6 +236,7 @@ object Config {
             "taobao" -> _taobao.value = cfg
             "alipay" -> _alipay.value = cfg
             "railway" -> _railway.value = cfg
+            "xhs" -> _xhs.value = cfg
             "bili" -> _bili.value = _bili.value.copy(base = cfg)
         }
         write(key, cfg)
@@ -258,6 +263,10 @@ object Config {
         hookPrefs?.edit()?.putInt("kugou_player_lift_dp", dp)?.apply()
     }
 
+    fun setXhsPlus(cfg: PlusCfg) {
+        _xhsPlus.value = cfg
+        writePlus("xhs", cfg)
+    }
     fun setHeyboxPlus(cfg: PlusCfg) {
         _heyboxPlus.value = cfg
         writePlus("heybox", cfg)
@@ -280,10 +289,12 @@ object Config {
         setApp("pinduoduo", AppCfg())
         setApp("taobao", AppCfg())
         setApp("alipay", AppCfg())
+        setApp("xhs", AppCfg(widthScale = 0.7f))
+        setXhsPlus(PlusCfg())
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
-        for (key in listOf("mm", "qq", "bili", "heybox", "kugou", "pinduoduo", "taobao", "alipay", "railway")) {
+        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "pinduoduo", "taobao", "alipay", "railway")) {
             setTabLayout(key, TabLayout())
         }
     }
@@ -349,13 +360,15 @@ object Config {
         _pinduoduo.value = app("pinduoduo", AppCfg())
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
+        _xhs.value = app("xhs", AppCfg(widthScale = 0.7f))
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
         _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
+        _xhsPlus.value = readPlus(p, "xhs")
         _heyboxPlus.value = readPlus(p, "heybox")
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
-            "bili" to readTabLayout(p, "bili"), "heybox" to readTabLayout(p, "heybox"),
+            "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
             "kugou" to readTabLayout(p, "kugou"),
             "pinduoduo" to readTabLayout(p, "pinduoduo"),
             "railway" to readTabLayout(p, "railway"),

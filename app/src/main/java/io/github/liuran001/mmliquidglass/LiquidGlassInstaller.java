@@ -52,6 +52,10 @@ final class LiquidGlassInstaller {
         applyRuntimeGeometry(host);
     }
     static void refreshConfig() {
+        if (LiquidGlassModule.app() == HostApp.XHS) {
+            XhsHomeBar.refreshConfig();
+            return;
+        }
         LiquidGlassHostLayout host = sHostRef.get();
         if (host == null || !host.isAttachedToWindow()) return;
         try {
@@ -272,6 +276,7 @@ final class LiquidGlassInstaller {
             restoreTaobaoCartReserve();
             Backdrop.setMaterialOnly(sPagerRef.get(), false);
         }
+        sPositionedTabs = null;
         sHostRef = new WeakReference<>(null);
         sTabViewRef = new WeakReference<>(null);
         sGlassRef = new WeakReference<>(null);
@@ -329,6 +334,131 @@ final class LiquidGlassInstaller {
     static GlasmioNavigationInstaller installGlasmio(FrameLayout mount, ViewGroup page,
                                                     ViewGroup row) {
         return new GlasmioNavigationInstaller(mount, page, row);
+    }
+
+    static int standardTabSideInset(float density) {
+        return Math.round(density * 4f);
+    }
+
+    /** Standard renderer for a host-positioned row; the host owns page and bar layout. */
+    static StandardTabBinding installStandardTabs(FrameLayout parent, ViewGroup row, ViewGroup page) {
+        if (Build.VERSION.SDK_INT < LiquidGlassPanel.MIN_SDK || row.getParent() != null
+                || !parent.isAttachedToWindow()) return null;
+        for (View v = parent; v != null; v = v.getParent() instanceof View next ? next : null) {
+            if (v == page) return null;
+        }
+        LiquidGlassHostLayout previous = sHostRef.get();
+        if (previous != null && previous.isAttachedToWindow()) return null;
+        resetState();
+        Context ctx = parent.getContext();
+        float density = ctx.getResources().getDisplayMetrics().density;
+        LiquidGlassHostLayout host = new LiquidGlassHostLayout(ctx, page, row);
+        setupStandardHost(host, density, isNight(ctx));
+        int sideInset = standardTabSideInset(density);
+        row.setPadding(sideInset, 0, sideInset, 0);
+        host.addView(row, new FrameLayout.LayoutParams(-1, -1));
+        sHostRef = new WeakReference<>(host);
+        sTabViewRef = new WeakReference<>(row);
+        sTabRowRef = new WeakReference<>(row);
+        StandardTabBinding binding = new StandardTabBinding(parent, host, row);
+        sPositionedTabs = binding;
+        attachRenderer(ctx, host, page, density);
+        if (binding.isFailed()) {
+            binding.close();
+            return null;
+        }
+        return binding;
+    }
+
+    private static StandardTabBinding sPositionedTabs;
+
+    static final class StandardTabBinding {
+        private final FrameLayout parent;
+        private final LiquidGlassHostLayout host;
+        private final ViewGroup row;
+        private ViewTreeObserver.OnPreDrawListener selectionWatcher;
+        private boolean failed;
+        private ViewTreeObserver observer;
+
+        private StandardTabBinding(FrameLayout parent, LiquidGlassHostLayout host, ViewGroup row) {
+            this.parent = parent;
+            this.host = host;
+            this.row = row;
+        }
+
+        void layout(int left, int top, int width, int height, boolean night) {
+            host.syncExternalTheme(night);
+            int pad = host.shadowPad();
+            int w = width + 2 * pad, h = height + 2 * pad;
+            int x = left - pad, y = top - pad;
+            if (host.getLayoutParams() instanceof FrameLayout.LayoutParams lp && lp.width == w
+                    && lp.height == h && lp.leftMargin == x && lp.topMargin == y) return;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h,
+                    android.view.Gravity.TOP | android.view.Gravity.LEFT);
+            lp.leftMargin = x;
+            lp.topMargin = y;
+            if (host.getParent() == null) {
+                parent.addView(host, lp);
+                host.attach(false);
+                observer = host.getViewTreeObserver();
+                selectionWatcher = () -> {
+                    if (!failed && host == sHostRef.get() && host.isAttachedToWindow()) {
+                        try {
+                            reconcileSelection(host);
+                        } catch (Throwable error) {
+                            failed = true;
+                            LiquidGlassModule.logErr("positioned tab selection failed", error);
+                            parent.postInvalidateOnAnimation();
+                        }
+                    }
+                    return true;
+                };
+                observer.addOnPreDrawListener(selectionWatcher);
+            } else host.setLayoutParams(lp);
+        }
+
+        void onTabsChanged() {
+            if (this != sPositionedTabs) return;
+            sLastIndex = -1;
+            if (sDropletRef.get() instanceof DropletPanel droplet) {
+                droplet.setTabRow(row);
+                droplet.setVisibility(View.INVISIBLE);
+            }
+            if (sDrag != null) sDrag.setTabRow(row);
+        }
+
+        boolean isFailed() {
+            return failed || this != sPositionedTabs || !(sGlassRef.get() instanceof LiquidGlassPanel glass)
+                    || !glass.isRenderingSupported() || sDropletRef.get() == null || sDrag == null;
+        }
+
+        boolean hasDrawn() {
+            return !isFailed() && sGlassRef.get() instanceof LiquidGlassPanel glass && glass.hasDrawnGlass()
+                    && sDropletRef.get() instanceof DropletPanel droplet && droplet.hasDrawnCapsule();
+        }
+
+        void refresh() {
+            View glass = sGlassRef.get();
+            if (this == sPositionedTabs && glass != null) glass.invalidate();
+        }
+
+        void close() {
+            if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(selectionWatcher);
+            host.detach();
+            parent.removeView(host);
+            if (this == sPositionedTabs) {
+                if (sDrag != null) sDrag.setTabRow(null);
+                resetState();
+            }
+        }
+    }
+
+    private static void setupStandardHost(LiquidGlassHostLayout host, float density, boolean night) {
+        host.setupShadow(density, night);
+        host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            host.setPivotX((r - l) / 2f);
+            host.setPivotY(b - t - host.shadowPad());
+        });
     }
 
     // Kugou's page is not a sibling of the tab view: its sibling is the player.
@@ -398,7 +528,7 @@ final class LiquidGlassInstaller {
         // The shadow is drawn inside the host's own padding — setElevation never
         // renders anything in this view tree — so the host is inflated by that
         // much and pulled back down by the same amount.
-        host.setupShadow(density, isNight(ctx));
+        setupStandardHost(host, density, isNight(ctx));
         int shadowPad = host.shadowPad();
 
         TabGeometrySnapshot geometry = new TabGeometrySnapshot(tabView, tabRow);
@@ -524,10 +654,6 @@ final class LiquidGlassInstaller {
 
         sConfigBottomReserve = insetCounts ? navigationInset : 0;
         applyRuntimeGeometry(host);
-        host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            host.setPivotX((r - l) / 2f);
-            host.setPivotY(b - t - host.shadowPad());
-        });
         // Open up clipping all the way to the content root: the droplet grows
         // past the pill while dragging, and any ancestor still clipping its
         // children would shear that overflow off.
@@ -1421,7 +1547,7 @@ final class LiquidGlassInstaller {
         // gives a cramped 46%-wide bar. Matching KernelSU's proportions means
         // giving each column the same generous breathing room it uses (~32dp per
         // side), then capping so the pill still clears the screen edges.
-        int pad = Math.round(density * 4f);
+        int pad = standardTabSideInset(density);
         int tabWidth = widest + Math.round(density * 32f);
         // Per-app column scale (bilibili 0.7) is applied before the screen
         // cap, so the cap still guards against overflow.
@@ -1909,12 +2035,13 @@ final class LiquidGlassInstaller {
     private static void reconcileSelection(LiquidGlassHostLayout host) {
         if (host != sHostRef.get() || !host.isAttachedToWindow()) return;
         ViewGroup tabRow = sTabRowRef.get();
-        if (tabRow == null || scheduleTabStructureRefreshIfNeeded(host)) return;
+        boolean positioned = sPositionedTabs != null;
+        if (tabRow == null || (!positioned && scheduleTabStructureRefreshIfNeeded(host))) return;
         TabBarBridge.tracePagerState(sPagerRef.get());
         int sel = visibleTabSelection(tabRow);
         traceSelection(host, tabRow, sel);
         if (sel < 0 || sDrag == null) {
-            if (sel < 0 && NativeTabLayout.hasOrder(tabRow)) {
+            if (sel < 0 && (positioned || NativeTabLayout.hasOrder(tabRow))) {
                 sLastIndex = -1;
                 View droplet = sDropletRef.get();
                 if (droplet != null) droplet.setVisibility(View.INVISIBLE);
@@ -1922,7 +2049,7 @@ final class LiquidGlassInstaller {
             return;
         }
         boolean firstSelection = sLastIndex < 0;
-        if (firstSelection && LiquidGlassModule.app() == HostApp.KUGOU) {
+        if (firstSelection && (positioned || LiquidGlassModule.app() == HostApp.KUGOU)) {
             View tab = TabBarBridge.tabAt(tabRow, sel);
             if (tab == null || host.isLayoutRequested() || tabRow.isLayoutRequested()
                     || tab.isLayoutRequested()) return;
@@ -1934,7 +2061,10 @@ final class LiquidGlassInstaller {
         if (!sDrag.animateToIndex(sel, firstSelection)) return;
         boolean changed = sel != sLastIndex;
         sLastIndex = sel;
-        syncDropletSize(sel);
+        int oldGeometry = sDropletGeometryKey;
+        if (syncDropletSize(sel) && positioned && oldGeometry != sDropletGeometryKey) {
+            sDrag.refreshPosition();
+        }
         View droplet = sDropletRef.get();
         if (droplet instanceof DropletPanel) {
             ((DropletPanel) droplet).setConfirmedIndex(sel);
@@ -2165,7 +2295,8 @@ final class LiquidGlassInstaller {
      */
     private static int visibleTabSelection(ViewGroup tabRow) {
         int selected = TabBarBridge.selectedIndex(tabRow);
-        if (LiquidGlassModule.app() == HostApp.PINDUODUO || LiquidGlassModule.app() == HostApp.RAILWAY) return selected;
+        if (sPositionedTabs != null || LiquidGlassModule.app() == HostApp.PINDUODUO
+                || LiquidGlassModule.app() == HostApp.RAILWAY) return selected;
         int page = TabBarBridge.pageSlot(sPagerRef.get(), tabRow);
         LiquidGlassHostLayout host = sHostRef.get();
         if (page < 0 || page == selected) {
@@ -2915,6 +3046,7 @@ final class LiquidGlassInstaller {
                 sDrag = new DropletDragController(droplet, tabRow, density, night);
                 sDrag.setPill(glass);
                 sDrag.setHost(host);
+                if (sPositionedTabs != null) sDrag.useLayoutScale();
                 host.setDragHandler(sDrag);
             }
 

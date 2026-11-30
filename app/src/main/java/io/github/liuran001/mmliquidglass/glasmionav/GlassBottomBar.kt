@@ -118,6 +118,7 @@ private data class NavigationSurfaceGeometry(
 
 internal val LocalLiquidTabScale = staticCompositionLocalOf { { 1f } }
 // Shared by the visible row, moving selection and lens source.
+internal val LocalNavigationTextOnly = staticCompositionLocalOf { false }
 internal val LocalNavigationViewContent = staticCompositionLocalOf<(@Composable (Any?) -> Unit)?> { null }
 
 /** Shared compact icon endpoint for the bottom navigation and its adjacent search control. */
@@ -274,10 +275,13 @@ fun <T> GlasmioNavigationBar(
     onItemIconBoundsChanged: ((T, Rect) -> Unit)? = null,
     blurRadius: Dp = Dp.Unspecified,
     surfaceHeight: Dp = NavigationBarSurfaceHeight,
-    preserveCapsuleAspect: Boolean = false,
+    fitCapsuleToSurface: Boolean = false,
 ) {
     require(items.isNotEmpty())
-    val indicatorHeight = (surfaceHeight - 8.dp).coerceAtLeast(1.dp)
+    // Keep the default Glasmio inset and lift in proportion on host-sized bars.
+    val capsuleScale = if (fitCapsuleToSurface) surfaceHeight / NavigationBarSurfaceHeight else 1f
+    val indicatorHeight = (surfaceHeight - 8.dp * capsuleScale).coerceAtLeast(1.dp)
+    val indicatorLift = 16.dp * capsuleScale
     val compactState = remember(compactProgress) {
         derivedStateOf { compactProgress.value.coerceIn(0f, 1f) }
     }
@@ -294,7 +298,8 @@ fun <T> GlasmioNavigationBar(
     val stableItems = remember(items) { StableGlassTabItems(items) }
     val tabItems = stableItems.values
     val hasViewContent = LocalNavigationViewContent.current != null
-    val nativeShortItems = !hasViewContent && hasNativeShortTabs(tabItems)
+    val textOnly = LocalNavigationTextOnly.current
+    val nativeShortItems = !hasViewContent && !textOnly && hasNativeShortTabs(tabItems)
     val selectedItemIndex = tabItems.indexOfFirst { it.key == selectedKey }
     val hasSelection = selectedItemIndex >= 0
     val selectedIndex = selectedItemIndex.coerceAtLeast(0)
@@ -414,7 +419,9 @@ fun <T> GlasmioNavigationBar(
                 .fastRoundToInt().fastCoerceIn(0, tabItemsState.value.lastIndex)
         }
 
-        val selectionMotion = remember(animationScope, tabItems.size, isLtr, density.density, indicatorHeightPx) {
+        val selectionMotion = remember(
+            animationScope, tabItems.size, isLtr, density.density, indicatorHeightPx, indicatorLift,
+        ) {
             var touchAnchor = 0f
             fun settlePlatter() {
                 animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
@@ -426,6 +433,7 @@ fun <T> GlasmioNavigationBar(
                 initialCenterPx = expandedTabs.center(selectedIndex.toFloat()),
                 initialWidthPx = expandedTabWidthPx,
                 heightPx = indicatorHeightPx,
+                liftGrowthDp = indicatorLift.value,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
                 onDragStarted = { position ->
                     selectionPressOrigin.value = compactState.value < 0.05f
@@ -537,13 +545,13 @@ fun <T> GlasmioNavigationBar(
                 },
             )
         }
-        val commonTransform = remember(surfaceGeometry, fullWidthPx, isLtr, preserveCapsuleAspect, compactProgress) {
+        val commonTransform = remember(surfaceGeometry, fullWidthPx, isLtr, fitCapsuleToSurface, compactProgress) {
             Modifier.graphicsLayer {
                 val geometry = surfaceGeometry.value
                 val fraction = (offsetAnimation.value / fullWidthPx).fastCoerceIn(-1f, 1f)
                 translationX = geometry.compactInset * if (isLtr) 1f else -1f
                 translationX += paddingPx * fraction.sign * EaseOut.transform(abs(fraction))
-                val useMeasuredBounds = preserveCapsuleAspect && compactProgress.value == 0f
+                val useMeasuredBounds = fitCapsuleToSurface && compactProgress.value == 0f
                 scaleX = if (useMeasuredBounds) 1f else geometry.visualSize.width / size.width.coerceAtLeast(1f)
                 scaleY = if (useMeasuredBounds) 1f else geometry.visualSize.height / size.height.coerceAtLeast(1f)
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
@@ -807,13 +815,15 @@ fun <T> GlasmioNavigationBar(
             selectionFeedbackEnabled,
             panelPressScale,
             isLtr,
-            preserveCapsuleAspect,
+            fitCapsuleToSurface,
         ) {
             {
                 val flex = selectionFeedbackEnabled.value
                 scaleX = panelPressScale.value * if (flex) selectionMotion.scaleX else 1f
-                scaleY = if (preserveCapsuleAspect) scaleX else
-                    panelPressScale.value * if (flex) selectionMotion.scaleY else 1f
+                // The host-sized capsule follows the platter vertically. Drag flex
+                // still stretches it horizontally without changing its height.
+                scaleY = panelPressScale.value *
+                    if (flex && !fitCapsuleToSurface) selectionMotion.scaleY else 1f
                 translationX = if (flex && isLtr) selectionMotion.flexOffsetPx
                     else if (flex) -selectionMotion.flexOffsetPx else 0f
                 // drawBackdrop installs this block on the backdrop layer itself. Keep the
@@ -992,7 +1002,7 @@ fun <T> GlasmioNavigationBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .then(if (hasViewContent) Modifier else lensSourceAccentModifier),
+                            .then(if (hasViewContent || textOnly) Modifier else lensSourceAccentModifier),
                     ) {
                         FullTabContent(
                             items = stableItems,
@@ -1038,6 +1048,7 @@ fun <T> GlasmioNavigationBar(
                 Box(
                     Modifier.fillMaxSize()
                         .tabIndicatorGeometry(
+                            liftGrowth = indicatorLift,
                             horizontalProgress = {
                                 if (appearance.usesRefraction) selectionPressProgressState.value else 0f
                             },
@@ -1224,43 +1235,48 @@ private fun <T> NavigationTabContent(
         return
     }
     val colors = LocalGlassColors.current
-    SfIcon(
-        symbol = item.symbol,
-        contentDescription = item.contentDescription,
-        tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
-        size = ExpandedNavigationIconSize,
-        fontSize = 18.sp,
-        weight = FontWeight.Medium,
-        fontFeatureSettings = "'ss16' 1",
-        fitGlyphToBounds = false,
-        modifier = Modifier
-            .then(
-                if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
-                else Modifier.padding(top = 3.dp),
-            )
-            .then(
-                if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
-                    onIconBoundsChanged(it.boundsInWindow())
-                } else Modifier,
-            )
-            .then(
-                if (iconAlpha != null) Modifier.graphicsLayer { alpha = iconAlpha() } else Modifier,
-            )
-            .then(
-                if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {
-                    Modifier.graphicsLayer {
-                        colorFilter = selectedColorFilter?.value
-                        if (rasterizeBeforeScale) compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                } else {
-                    Modifier
-                },
-            ),
-    )
+    val textOnly = LocalNavigationTextOnly.current
+    if (!textOnly) {
+        SfIcon(
+            symbol = item.symbol,
+            contentDescription = item.contentDescription,
+            tint = if (selected) selectedIconTint ?: colors.accent else colors.content,
+            size = ExpandedNavigationIconSize,
+            fontSize = 18.sp,
+            weight = FontWeight.Medium,
+            fontFeatureSettings = "'ss16' 1",
+            fitGlyphToBounds = false,
+            modifier = Modifier
+                .then(
+                    if (labelAlpha != null) Modifier.navigationTabIconPadding(labelAlpha)
+                    else Modifier.padding(top = 3.dp),
+                )
+                .then(
+                    if (onIconBoundsChanged != null) Modifier.onGloballyPositioned {
+                        onIconBoundsChanged(it.boundsInWindow())
+                    } else Modifier,
+                )
+                .then(
+                    if (iconAlpha != null) Modifier.graphicsLayer { alpha = iconAlpha() } else Modifier,
+                )
+                .then(
+                    if (selected && (selectedColorFilter != null || rasterizeBeforeScale)) {
+                        Modifier.graphicsLayer {
+                            colorFilter = selectedColorFilter?.value
+                            if (rasterizeBeforeScale) compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+    }
     Text(
         text = item.label,
-        color = colors.content,
-        style = NavigationLabelStyle,
+        color = if (textOnly && selected) colors.accent else colors.content,
+        // XHS v141: the 10sp caption measured 28px of ink vs 49px native.
+        style = if (textOnly) NavigationLabelStyle.copy(fontSize = 17.5.sp, lineHeight = 21.sp)
+        else NavigationLabelStyle,
         fontWeight = if (selectedContentSource) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -1273,14 +1289,14 @@ private fun <T> NavigationTabContent(
                     Modifier
                 },
             )
-            .padding(top = 1.dp, bottom = 4.dp)
+            .then(if (textOnly) Modifier else Modifier.padding(top = 1.dp, bottom = 4.dp))
             .then(
-                if (labelAlpha != null || (selected && selectedColorFilter != null) || rasterizeBeforeScale) {
+                if (labelAlpha != null || (!textOnly && selected && selectedColorFilter != null) || rasterizeBeforeScale) {
                     Modifier.graphicsLayer {
                         if (labelAlpha != null) {
                             alpha = labelAlpha().coerceIn(0f, 1f)
                         }
-                        if (selected) {
+                        if (!textOnly && selected) {
                             selectedColorFilter?.let { colorFilter = it.value }
                         }
                         if (rasterizeBeforeScale) compositingStrategy = CompositingStrategy.Offscreen
@@ -1427,9 +1443,9 @@ internal fun <T> BoxScope.MorphingSelectedNavigationItem(
 }
 
 // Tab indicator geometry from Glasmio 0.1.4 GlassControls.kt.
-private fun Modifier.tabIndicatorGeometry(horizontalProgress: () -> Float): Modifier =
+private fun Modifier.tabIndicatorGeometry(liftGrowth: Dp, horizontalProgress: () -> Float): Modifier =
     layout { measurable, constraints ->
-        val growth = 16.dp.toPx() * horizontalProgress()
+        val growth = liftGrowth.toPx() * horizontalProgress()
         val width = (constraints.maxWidth + growth).fastRoundToInt().coerceAtLeast(1)
         val height = (constraints.maxHeight + growth).fastRoundToInt().coerceAtLeast(1)
         val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width, height))

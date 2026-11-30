@@ -41,6 +41,8 @@ final class LiquidGlassHostLayout extends FrameLayout {
      */
     private final ClockThrottle mThemeProbe = new ClockThrottle(300L, this::probeTheme);
     private boolean mThemeProbed;
+    private boolean mExternalTheme;
+    private java.lang.ref.WeakReference<LiquidGlassHostLayout> mThemeCompanion;
 
     /** Hooks for the GPU glass (LiquidGlassPanel). Null = the software frost here. */
     interface GlassTuner {
@@ -83,16 +85,23 @@ final class LiquidGlassHostLayout extends FrameLayout {
 
     /** KernelSU: dropShadow(radius = 10.dp, alpha = dark ? 0.2f : 0.1f). */
     void setupShadow(float density, boolean night) {
-        mShadowPad = Math.round(density * 14f);
+        setupShadow(density, night, 0);
+    }
+    void setupShadow(float density, boolean night, int drawPad) {
+        mShadowPad = Math.max(Math.round(density * 14f), drawPad);
         setPadding(mShadowPad, mShadowPad, mShadowPad, mShadowPad);
-        mShadowPaint.setColor(0xFF000000);
-        mShadowPaint.setShadowLayer(density * 10f, 0f, density * 2f,
-                night ? 0x33000000 : 0x1A000000);
+        updateShadowTheme(density, night);
         // No setLayerType here: promoting the host to its own layer renders the
         // whole padded box as one texture, which shows up as a rectangular patch
         // clipping the list separators behind it. drawRoundRect's shadow layer is
         // hardware-accelerated on its own since API 28.
         invalidate();
+    }
+
+    private void updateShadowTheme(float density, boolean night) {
+        mShadowPaint.setColor(0xFF000000);
+        mShadowPaint.setShadowLayer(density * 10f, 0f, density * 2f,
+                night ? 0x33000000 : 0x1A000000);
     }
 
     int shadowPad() {
@@ -161,6 +170,13 @@ final class LiquidGlassHostLayout extends FrameLayout {
 
     boolean usesExtremePanel() {
         return extremeOwnsBar;
+    }
+
+    private boolean extremeActionFailed;
+    void setExtremeActionFailed(boolean failed) { extremeActionFailed = failed; }
+    boolean hasFailedExtremeAction() { return extremeActionFailed; }
+    boolean hasDrawnExtremeAction() {
+        return extremeOwnsBar && extremePanel instanceof GlasmioPanel panel && panel.getHasDrawnAction();
     }
 
     /**
@@ -334,6 +350,29 @@ final class LiquidGlassHostLayout extends FrameLayout {
         return mDarkMode;
     }
 
+    /** This pill is driven by the same live theme as its companion. */
+    void syncExternalTheme(boolean dark) {
+        mExternalTheme = true;
+        applyTheme(dark);
+    }
+
+    void syncThemeTo(LiquidGlassHostLayout companion) {
+        mThemeCompanion = new java.lang.ref.WeakReference<>(companion);
+        companion.syncExternalTheme(isDark());
+    }
+
+    private void applyTheme(boolean dark) {
+        if (mDarkMode == dark) return;
+        mDarkMode = dark;
+        if (mShadowPad > 0) updateShadowTheme(mDensity, dark);
+        mCapturedLastFrame = false;
+        if (mTuner != null) mTuner.onTheme(dark);
+        LiquidGlassHostLayout companion = mThemeCompanion == null ? null : mThemeCompanion.get();
+        if (companion != null) companion.syncExternalTheme(dark);
+        setupPaints();
+        invalidate();
+    }
+
     /** Hands drawing to the GPU glass; the software frost stops for good. */
     void setGlassTuner(GlassTuner tuner) {
         mTuner = tuner;
@@ -363,12 +402,16 @@ final class LiquidGlassHostLayout extends FrameLayout {
      * badge and the single selected label can never win the vote.
      */
     static Boolean detectDarkFromText(ViewGroup bar) {
+        return detectDarkFromText(bar, false);
+    }
+
+    static Boolean detectDarkFromText(ViewGroup bar, boolean includeHiddenBar) {
         if (bar == null) {
             return null;
         }
         try {
             java.util.HashMap<Integer, Integer> votes = new java.util.HashMap<>();
-            collectTextColors(bar, votes);
+            collectTextColors(bar, votes, includeHiddenBar);
             int best = 0;
             int bestCount = 0;
             for (java.util.Map.Entry<Integer, Integer> e : votes.entrySet()) {
@@ -389,8 +432,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
         return null;
     }
 
-    private static void collectTextColors(View v, java.util.Map<Integer, Integer> votes) {
-        if (v.getVisibility() != VISIBLE) {
+    private static void collectTextColors(View v, java.util.Map<Integer, Integer> votes,
+                                          boolean includeHiddenBar) {
+        if (v.getVisibility() != VISIBLE && !includeHiddenBar) {
             return;
         }
         if (v instanceof android.widget.TextView) {
@@ -410,7 +454,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
-                collectTextColors(vg.getChildAt(i), votes);
+                collectTextColors(vg.getChildAt(i), votes, false);
             }
         }
     }
@@ -508,7 +552,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private void capture() {
         try {
             mCapturing = true;
-            mThemeProbe.request();
+            if (!mExternalTheme) mThemeProbe.request();
             if (usesExtremePanel() || mTuner != null) {
                 // The active panel records the pages itself; no bitmaps needed.
                 return;
@@ -589,6 +633,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
 
     /** Reads dark/light through the same signal {@link #resolveDark} picked at install. */
     private void probeTheme() {
+        if (mExternalTheme) return;
         // Only walk the labels for the apps that are decided by them; for the
         // rest this stays the config read it always was.
         HostApp app = LiquidGlassModule.app();
@@ -602,12 +647,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
                             + " current=" + mDarkMode);
         }
         if (detected != mDarkMode) {
-            mDarkMode = detected;
-            if (mTuner != null) {
-                mTuner.onTheme(mDarkMode);
-            }
-            setupPaints();
-            invalidate();
+            applyTheme(detected);
             LiquidGlassModule.log(android.util.Log.INFO,
                     "theme switched: dark=" + mDarkMode);
         }

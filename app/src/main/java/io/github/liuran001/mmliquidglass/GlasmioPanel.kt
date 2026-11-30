@@ -10,6 +10,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.Alignment
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
@@ -22,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 
 import android.widget.FrameLayout
@@ -32,6 +35,7 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.liuran001.mmliquidglass.glasmionav.GlasmioNavigationBar
 import io.github.liuran001.mmliquidglass.glasmionav.GlasmioTabItem
 import io.github.liuran001.mmliquidglass.glasmionav.LocalNavigationViewContent
+import io.github.liuran001.mmliquidglass.glasmionav.LocalNavigationTextOnly
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import android.view.View
@@ -49,13 +53,29 @@ internal class GlasmioPanel(
     private val failed: (Throwable) -> Unit,
     private val onAdd: Runnable? = null,
     private val actionIconColor: Int? = null,
+    private val actionDrawOutsetPx: Int = 0,
+    private val navigationTextOnly: Boolean = false,
+
 ) : FrameLayout(context) {
+    var hasDrawnAction = false
+        private set
+    var hasDrawnNavigation = false
+        private set
     private var dark by mutableStateOf(night)
     private var blur by mutableStateOf(configuredBlur())
     private var surfaceHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
+    private var navigationOutsetPx by androidx.compose.runtime.mutableIntStateOf(0)
     fun updateSurfaceHeight(px: Int) { surfaceHeightPx = px }
+    fun updateNavigationGeometry(height: Int, outset: Int) {
+        updateSurfaceHeight(height)
+        navigationOutsetPx = outset
+    }
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
-    fun updateButton(night: Boolean) { dark = night }
+    fun updateButton(night: Boolean) {
+        if (dark == night) return
+        dark = night
+        source.refresh()
+    }
     private var items by mutableStateOf(emptyList<GlasmioTabItem<View>>())
     private var selected by mutableStateOf<View?>(null)
     private var accent by mutableStateOf<Int?>(null)
@@ -93,8 +113,7 @@ internal class GlasmioPanel(
         selected = key
         this.accent = accent
         contentColor = content
-        if (dark != night) source.refresh()
-        dark = night
+        updateButton(night)
     }
     private val moduleContext = GlasmioResourceContext(
         context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
@@ -105,6 +124,8 @@ internal class GlasmioPanel(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         removeAllViews()
+        hasDrawnAction = false
+        hasDrawnNavigation = false
         val local = GlasmioOwner().also { owner = it }
         setViewTreeLifecycleOwner(local)
         setViewTreeSavedStateRegistryOwner(local)
@@ -118,10 +139,19 @@ internal class GlasmioPanel(
                 if (onAdd != null) {
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark)) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val buttonSize = minOf(maxWidth, maxHeight)
+                            val outset = with(LocalDensity.current) { actionDrawOutsetPx.toDp() }
+                            val buttonSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)
                             val glyphSize = minOf(36.dp, buttonSize * 0.69f)
                             GlasmioIconButton(onClick = { onAdd.run() }, backdrop = source,
-                                size = buttonSize) {
+                                size = buttonSize, modifier = Modifier.drawWithContent {
+                                    drawContent()
+                                    if (firstDraw && size.width > 0f && size.height > 0f) {
+                                        firstDraw = false
+                                        hasDrawnAction = true
+                                        postInvalidateOnAnimation()
+                                        LiquidGlassModule.log(android.util.Log.INFO, "Glasmio publish first draw")
+                                    }
+                                }) {
                                 if (actionIconColor != null) {
                                     SfIcon("plus", "发布", tint = Color(actionIconColor), size = glyphSize)
                                 } else {
@@ -135,7 +165,10 @@ internal class GlasmioPanel(
                 if (tabs.isEmpty()) return@setContent
                 val scheme = accent?.let { glasmioColorScheme(dark, Color(it)) } ?: glasmioColorScheme(dark)
                 val defaults = defaultGlassColors(dark, scheme.primary)
-                val colors = defaults.copy(content = contentColor?.let { Color(it) } ?: defaults.content)
+                val colors = defaults.copy(
+                    content = contentColor?.let { Color(it) } ?: defaults.content,
+                    accent = if (navigationTextOnly) accent?.let { Color(it) } ?: defaults.accent else defaults.accent,
+                )
                 GlasmioTheme(isDark = dark, colorScheme = scheme, colors = colors) {
                     val drawCell: @androidx.compose.runtime.Composable (Any?) -> Unit = { key ->
                         if (key is View) ComposeCanvas(Modifier.fillMaxSize()) {
@@ -164,29 +197,37 @@ internal class GlasmioPanel(
                             }
                         }
                     }
-                    CompositionLocalProvider(LocalNavigationViewContent provides drawCell) {
-                        GlasmioNavigationBar(
-                            items = tabs,
-                            selectedKey = selected,
-                            onSelected = onSelected,
-                            onExpand = {},
-                            compactProgress = expanded,
-                            compactSize = 44.dp,
-                            modifier = Modifier.fillMaxWidth().drawWithContent {
-                                drawContent()
-                                if (firstDraw && size.width > 0f && size.height > 0f) {
-                                    firstDraw = false
-                                    LiquidGlassModule.log(android.util.Log.INFO, "Glasmio navigation first draw")
-                                }
-                            },
-                            backdrop = source,
-                            blurRadius = blur,
-                            preserveCapsuleAspect = LiquidGlassModule.app() == HostApp.QQ,
-                            surfaceHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                surfaceHeightPx.takeIf { it > 0 }?.toDp()
-                                    ?: io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
-                            },
-                        )
+                    CompositionLocalProvider(
+                        LocalNavigationViewContent provides if (navigationTextOnly) null else drawCell,
+                        LocalNavigationTextOnly provides navigationTextOnly,
+                    ) {
+                        val outset = with(LocalDensity.current) { navigationOutsetPx.toDp() }
+                        Box(Modifier.fillMaxSize().padding(outset), contentAlignment = Alignment.TopCenter) {
+                            GlasmioNavigationBar(
+                                items = tabs,
+                                selectedKey = selected,
+                                onSelected = onSelected,
+                                onExpand = {},
+                                compactProgress = expanded,
+                                compactSize = 44.dp,
+                                modifier = Modifier.fillMaxWidth().drawWithContent {
+                                    drawContent()
+                                    if (firstDraw && size.width > 0f && size.height > 0f) {
+                                        firstDraw = false
+                                        hasDrawnNavigation = true
+                                        postInvalidateOnAnimation()
+                                        LiquidGlassModule.log(android.util.Log.INFO, "Glasmio navigation first draw")
+                                    }
+                                },
+                                backdrop = source,
+                                blurRadius = blur,
+                                fitCapsuleToSurface = LiquidGlassModule.app() == HostApp.QQ,
+                                surfaceHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                    surfaceHeightPx.takeIf { it > 0 }?.toDp()
+                                        ?: io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -219,6 +260,18 @@ internal class GlasmioPanel(
         if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.EXACTLY ||
             MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) setMeasuredDimension(0, 0)
         else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (actionDrawOutsetPx > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val radius = (minOf(width, height) - 2 * actionDrawOutsetPx) / 2f
+            if (radius <= 0f || kotlin.math.abs(event.x - width / 2f) >= radius ||
+                kotlin.math.abs(event.y - height / 2f) >= radius) return false
+        }
+        val outset = navigationOutsetPx
+        if (outset > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+            (event.x < outset || event.x >= width - outset ||
+                event.y < outset || event.y >= height - outset)) return false
+        return super.dispatchTouchEvent(event)
     }
     override fun dispatchDraw(canvas: Canvas) {
         val save = canvas.save()

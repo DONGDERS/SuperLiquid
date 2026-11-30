@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.RowScope
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +45,24 @@ fun LScreen(
     belowTopBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalUiMode.current == UiMode.LiquidGlass) {
+        GlasmioPinnedListPage(
+            title = title,
+            bottomPadding = bottomOverlay,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            backgroundColor = if (LocalGlobalShaderBg.current) Color.Transparent else null,
+            actions = actions,
+        ) {
+            item(key = "page-content") {
+                // Let the scroll item measure all sections, including those below the viewport.
+                Column(Modifier.fillMaxWidth()) {
+                    belowTopBar()
+                    content()
+                }
+            }
+        }
+        return
+    }
     MainTabScaffold(title, actions, belowTopBar) { modifier, spacing ->
         Column(
             modifier = modifier
@@ -147,13 +169,16 @@ fun LSliderRow(
     format: (Float) -> String = { v ->
         if (v == v.toInt().toFloat()) v.toInt().toString() else String.format("%.2f", v)
     },
+    grouped: Boolean = false,
     onChange: (Float) -> Unit
 ) {
     if (LocalUiMode.current == UiMode.LiquidGlass) {
         val colors = io.github.neoruaa.glasmio.core.LocalGlassColors.current
         val typography = io.github.neoruaa.glasmio.core.IosTypography
-        io.github.neoruaa.glasmio.ui.GlasmioCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val slider: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth()
+                .glasmioGroupedListSeparator(colors.separator, visible = grouped, horizontalInset = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(title, Modifier.weight(1f), color = colors.content, style = typography.headline)
                     Text(format(value), color = colors.secondaryContent, style = typography.body)
@@ -163,6 +188,8 @@ fun LSliderRow(
                 )
             }
         }
+        if (grouped) slider()
+        else io.github.neoruaa.glasmio.ui.GlasmioCard(Modifier.fillMaxWidth()) { slider() }
         return
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {

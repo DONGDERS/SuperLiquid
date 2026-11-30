@@ -161,9 +161,14 @@ final class HostApp {
             "com.MobileTicket", "com.MobileTicket.ui.activity.MainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.MobileTicket.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, PINDUODUO, TAOBAO, ALIPAY, RAILWAY};
+    static final HostApp XHS = new HostApp(
+            "com.xingin.xhs", "com.xingin.xhs.index.v2.IndexActivityV2",
+            new String[0], new String[0], "", new String[0], new String[0],
+            false, "com.xingin.");
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS};
 
     static {
+        XHS.accentOverride = XhsHomeBar.THEME_ACCENT;
         KUGOU.allowShapeFallback = false;
         PINDUODUO.allowShapeFallback = false;
         RAILWAY.allowShapeFallback = false;

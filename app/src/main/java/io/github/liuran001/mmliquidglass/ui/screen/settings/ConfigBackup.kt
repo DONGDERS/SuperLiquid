@@ -37,6 +37,9 @@ object ConfigBackup {
         }
         root.put("mm", appCfg(Config.mm))
         root.put("qq", appCfg(Config.qq))
+        root.put("xhs", appCfg(Config.xhs).apply {
+            writePlus(Config.xhsPlus)
+        })
         root.put("railway", appCfg(Config.railway).apply {
             put("noticeLiftDp", Config.railwayNoticeLiftDp)
         })
@@ -50,7 +53,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "heybox", "kugou")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -85,6 +88,7 @@ object ConfigBackup {
                 "mm" -> Config.mm; "qq" -> Config.qq
                 "heybox" -> Config.heybox; "bili" -> Config.bili.base
                 "kugou" -> Config.kugou
+                "xhs" -> Config.xhs
                 "railway" -> Config.railway
                 else -> return null
             }
@@ -101,6 +105,11 @@ object ConfigBackup {
         }
         app("mm")?.let { Config.setApp("mm", it); applied++ }
         app("qq")?.let { Config.setApp("qq", it); applied++ }
+        app("xhs")?.let {
+            Config.setApp("xhs", it)
+            Config.setXhsPlus(root.getJSONObject("xhs").readPlus(Config.xhsPlus))
+            applied++
+        }
         app("railway")?.let { cfg ->
             Config.setApp("railway", cfg)
             runCatching { root.getJSONObject("railway").getInt("noticeLiftDp") }
@@ -142,7 +151,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "heybox", "kugou")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")

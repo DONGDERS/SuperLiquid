@@ -12,8 +12,11 @@ import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.os.Build;
+import android.text.Layout;
+import android.text.TextPaint;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 
@@ -276,6 +279,8 @@ final class DropletPanel extends View {
             tab.draw(c);
             return;
         }
+        if (LiquidGlassModule.app() == HostApp.XHS && tab instanceof TextView label
+                && drawTextTab(c, label, accent)) return;
         if (tab.isSelected() || (LiquidGlassModule.app() == HostApp.KUGOU
                 && tab == TabBarBridge.tabAt(mTabRowRef.get(), mConfirmedIndex))) {
             // The selected tab is already painted in the accent colour by the
@@ -380,6 +385,26 @@ final class DropletPanel extends View {
         }
     }
 
+    /** Draw the laid-out text into the lens input, without a second tint layer. */
+    private static boolean drawTextTab(Canvas canvas, TextView label, int accent) {
+        Layout layout = label.getLayout();
+        if (layout == null) return false;
+        TextPaint paint = layout.getPaint();
+        int savedColor = paint.getColor();
+        int save = canvas.save();
+        try {
+            canvas.clipRect(0, 0, label.getWidth(), label.getHeight());
+            canvas.translate(label.getCompoundPaddingLeft() - label.getScrollX(),
+                    label.getTotalPaddingTop() - label.getScrollY());
+            paint.setColor(accent);
+            layout.draw(canvas);
+        } finally {
+            paint.setColor(savedColor);
+            canvas.restoreToCount(save);
+        }
+        return true;
+    }
+
     /**
      * Half-height of a tab's content stack, measured from the tab's centre.
      *
@@ -412,6 +437,7 @@ final class DropletPanel extends View {
     }
 
     private float mProgress;
+    private boolean mPositionInMotion;
 
     DropletPanel(Context ctx, ViewGroup pager, ViewGroup tabRow,
                  float density, boolean night) {
@@ -475,9 +501,10 @@ final class DropletPanel extends View {
     }
 
     /** Press progress, 0..1, driven by the drag controller's spring. */
-    void setProgress(float p) {
-        if (mProgress != p) {
+    void setProgress(float p, boolean positionInMotion) {
+        if (mProgress != p || mPositionInMotion != positionInMotion) {
             mProgress = p;
+            mPositionInMotion = positionInMotion;
             invalidate();
         }
     }
@@ -488,7 +515,7 @@ final class DropletPanel extends View {
      * whatever was underneath when the press began.
      */
     void refresh() {
-        if (mProgress > 0.01f) {
+        if (mProgress > 0.01f || mPositionInMotion) {
             invalidate();
         }
     }
@@ -499,6 +526,11 @@ final class DropletPanel extends View {
         mClip.reset();
         float r = h * 0.5f;
         mClip.addRoundRect(0, 0, w, h, r, r, Path.Direction.CW);
+    }
+
+    private boolean mDrewCapsule;
+    boolean hasDrawnCapsule() {
+        return mDrewCapsule && getVisibility() == VISIBLE;
     }
 
     @Override
@@ -512,9 +544,9 @@ final class DropletPanel extends View {
         float p = mProgress;
 
         boolean drewLens = false;
-        if (mLens != null && p > 0.01f && canvas.isHardwareAccelerated()) {
+        if (mLens != null && (p > 0.01f || mPositionInMotion) && canvas.isHardwareAccelerated()) {
             try {
-                drewLens = drawLens(canvas, w, h, radius, p);
+                drewLens = drawLens(canvas, w, h, radius, Math.max(p, 0.01f));
             } catch (Throwable t) {
                 mLens = null;
                 LiquidGlassModule.logErr("droplet lens failed", t);
@@ -547,6 +579,7 @@ final class DropletPanel extends View {
                 canvas.drawRoundRect(0, 0, w, h, radius, radius, mInnerShadow);
             }
         }
+        mDrewCapsule = true;
     }
 
     /** Draws the resting wash and press tint below tab content. */
