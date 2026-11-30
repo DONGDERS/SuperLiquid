@@ -100,6 +100,10 @@ internal class XhsTabGlass(
         }
     }
 
+    fun setDrawerSuppressed(suppressed: Boolean) {
+        val visibility = if (suppressed) View.INVISIBLE else View.VISIBLE
+        if (extreme) host.visibility = visibility else standard?.setVisibility(visibility)
+    }
     fun refresh() { standard?.refresh() }
 
     fun close() {

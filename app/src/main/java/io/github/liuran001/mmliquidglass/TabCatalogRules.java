@@ -125,7 +125,7 @@ public final class TabCatalogRules {
                 }
                 if (score > bestScore) { bestScore = score; best = candidate; }
             }
-            labels.add(best == null ? "项目 " + (index + 1) : best.text());
+            labels.add(best == null ? "项目" + (index + 1) : best.text());
         }
         return labels;
     }

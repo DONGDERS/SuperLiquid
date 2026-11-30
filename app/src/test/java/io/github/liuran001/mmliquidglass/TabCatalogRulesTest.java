@@ -15,6 +15,15 @@ public class TabCatalogRulesTest {
         assertEquals(1, TabCatalogRules.accountIndex("qq", List.of("消息", "联系人", "动态")));
         assertEquals(2, TabCatalogRules.accountIndex("qq", List.of("消息", "频道", "其他")));
     }
+    @Test public void iconOnlyTabsUseNumberedFallbacks() {
+        assertEquals(List.of("项目1", "项目2", "项目3", "项目4", "项目5"),
+                TabCatalogRules.chooseLabels("steam", List.of(
+                        List.of(), List.of(), List.of(), List.of(), List.of())));
+        assertEquals(List.of("项目1", "游戏库", "项目3"),
+                TabCatalogRules.chooseLabels("steam", List.of(List.of(),
+                        List.of(new TabCatalogRules.LabelCandidate("游戏库", Double.NaN,
+                                0.5, 0.5, 0, false, true, false)), List.of())));
+    }
     @Test public void publishSemanticsRecognizeAccessibilitySuffix() {
         assertTrue(TabCatalogRules.isBiliPublishActionLabel("发布内容，5之3，标签"));
         assertFalse(TabCatalogRules.isBiliPublishActionLabel("新发布动态"));

@@ -49,6 +49,56 @@ final class XhsHomeBar {
 
     private record Target(ViewGroup bar, View action, ViewGroup page) {}
 
+    /** DrawerLayout marks a drawer visible from the first non-zero slide offset. */
+    private static final class DrawerState {
+        private final ViewGroup layout;
+        private java.lang.reflect.Method isDrawerVisible;
+
+        static DrawerState find(View bar) {
+            for (View view = bar; view.getParent() instanceof ViewGroup parent; view = parent) {
+                for (Class<?> type = parent.getClass(); type != null; type = type.getSuperclass()) {
+                    if ("androidx.drawerlayout.widget.DrawerLayout".equals(type.getName())) {
+                        return new DrawerState(parent, type);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private DrawerState(ViewGroup layout, Class<?> type) {
+            this.layout = layout;
+            try {
+                isDrawerVisible = type.getMethod("isDrawerVisible", int.class);
+            } catch (NoSuchMethodException ignored) {
+                // Obfuscated builds can rename the public method.
+            }
+        }
+
+        boolean isVisible() {
+            if (!layout.isShown()) return false;
+            if (isDrawerVisible != null) {
+                try {
+                    return Boolean.TRUE.equals(isDrawerVisible.invoke(layout, Gravity.LEFT))
+                            || Boolean.TRUE.equals(isDrawerVisible.invoke(layout, Gravity.RIGHT));
+                } catch (ReflectiveOperationException ignored) {
+                    isDrawerVisible = null;
+                }
+            }
+            // The two content branches fill the drawer root; the side panel is
+            // narrower and moves into its horizontal bounds from either edge.
+            for (int i = 0; i < layout.getChildCount(); i++) {
+                View child = layout.getChildAt(i);
+                if (child.getVisibility() != View.VISIBLE || child.getWidth() <= 0
+                        || child.getWidth() >= layout.getWidth()
+                        || child.getHeight() < layout.getHeight() * 0.9f) continue;
+                if (child.getRight() > 0 && child.getLeft() < layout.getWidth()
+                        && (child.getLeft() <= 0 || child.getRight() >= layout.getWidth())) return true;
+            }
+            return false;
+        }
+    }
+
+
     private static Target find(ViewGroup parent, Rect rootBounds, Rect bounds) {
         for (int i = parent.getChildCount() - 1; i >= 0; i--) {
             if (!(parent.getChildAt(i) instanceof ViewGroup child) || !child.isShown()) continue;
@@ -134,6 +184,9 @@ final class XhsHomeBar {
         private final Point rootOrigin = new Point();
         private Target target;
         private XhsNativeTabs tabs;
+        private DrawerState drawer;
+        private boolean drawerSuppressed;
+        private boolean drawerHidNative;
         private PublishGlassButton button;
         private XhsTabGlass tabGlass;
         private boolean publishReady;
@@ -179,7 +232,7 @@ final class XhsHomeBar {
                 clear();
                 return;
             }
-            if (target != null && ((!hidden && !target.action.isShown()) || !target.action.isEnabled()
+            if (target != null && ((!hidden && !drawerHidNative && !target.action.isShown()) || !target.action.isEnabled()
                     || (target.bar.getParent() instanceof View parent && !parent.isShown())
                     || !tabs.isCurrent() || !target.bar.isAttachedToWindow())) {
                 clear();
@@ -195,8 +248,14 @@ final class XhsHomeBar {
                     return;
                 }
                 tabs = new XhsNativeTabs(target.bar, target.action);
+                drawer = DrawerState.find(target.bar);
                 GlassConfig.ensureHostVersion(root.getContext());
             }
+            if (drawer != null && drawer.isVisible()) {
+                suppressForDrawer();
+                return;
+            }
+            resumeAfterDrawer();
             float density = root.getResources().getDisplayMetrics().density;
             float pillScale = boundedScale(GlassConfig.pillScale, 0.1f, 3f);
             float widthScale = boundedScale(GlassConfig.widthScale, 0.5f, 1.2f);
@@ -392,7 +451,41 @@ final class XhsHomeBar {
             LiquidGlassModule.log(Log.INFO, "xhs: " + status);
         }
 
+        private void suppressForDrawer() {
+            if (!drawerSuppressed) {
+                drawerSuppressed = true;
+                if (tabGlass != null) tabGlass.setDrawerSuppressed(true);
+                if (button != null) button.host().setVisibility(View.INVISIBLE);
+                report("drawer visible; bottom glass hidden");
+            }
+            if (target.bar.getVisibility() == View.VISIBLE) {
+                drawerHidNative = !hidden;
+                target.bar.setVisibility(View.INVISIBLE);
+            }
+        }
+
+        private void restoreDrawerNative() {
+            if (drawerHidNative && target != null && target.bar.getVisibility() == View.INVISIBLE) {
+                target.bar.setVisibility(View.VISIBLE);
+            }
+            drawerHidNative = false;
+        }
+
+        private void resumeAfterDrawer() {
+            if (!drawerSuppressed) return;
+            drawerSuppressed = false;
+            restoreDrawerNative();
+            if (tabGlass != null) tabGlass.setDrawerSuppressed(false);
+            if (button != null) {
+                button.host().setVisibility(View.VISIBLE);
+                mountedAt = SystemClock.uptimeMillis();
+            }
+            if (coverageLostAt >= 0) coverageLostAt = -1;
+        }
+
         private void removeButton() {
+            restoreDrawerNative();
+            drawerSuppressed = false;
             if (hidden && target != null && target.bar.getVisibility() == View.INVISIBLE) {
                 target.bar.setVisibility(View.VISIBLE);
             }
@@ -413,6 +506,7 @@ final class XhsHomeBar {
             removeButton();
             rendererBlocked = false;
             tabs = null;
+            drawer = null;
             target = null;
         }
         private void dispose() {

@@ -421,6 +421,10 @@ final class LiquidGlassInstaller {
             } else host.setLayoutParams(lp);
         }
 
+        void setVisibility(int visibility) {
+            host.setVisibility(visibility);
+        }
+
         void onTabsChanged() {
             if (this != sPositionedTabs) return;
             sLastIndex = -1;

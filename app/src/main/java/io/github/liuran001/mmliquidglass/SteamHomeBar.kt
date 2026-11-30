@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 internal object SteamHomeBar {
     private const val KEY = "steam"
     private const val RETRY_MS = 300L
+    private const val FIRST_FRAME_TIMEOUT_MS = 2000L
     private var current = WeakReference<Binding>(null)
 
     @JvmStatic fun onHomeResume(activity: Activity) {
@@ -111,6 +112,7 @@ internal object SteamHomeBar {
         fun retry() {
             failed = false
             retryAt = 0L
+            catalog = null
             standard?.refresh()
             root.postInvalidateOnAnimation()
         }
@@ -121,13 +123,12 @@ internal object SteamHomeBar {
         }
 
         private fun sync() {
-            if (!GlassConfig.enabled || !root.isHardwareAccelerated || !root.hasWindowFocus()) {
+            if (!root.hasWindowFocus()) {
                 clear()
                 return
             }
             val now = SystemClock.uptimeMillis()
             val wantsExtreme = GlassConfig.extremePerformance
-            if (failed && extremeMode == wantsExtreme) return
             var target = dock
             if (target == null || !valid(target)) {
                 clear()
@@ -138,16 +139,22 @@ internal object SteamHomeBar {
                 retryAt = now + RETRY_MS
                 target = find(root, 0) ?: return
                 dock = target
-                catalog = RuntimeTabCatalog.reportCells(root.context, KEY, target.cells)
             }
+            // The settings catalog describes the native row, not renderer readiness.
+            val c = catalog ?: RuntimeTabCatalog.reportCells(root.context, KEY, target.cells).also { catalog = it }
+            if (!GlassConfig.enabled || !root.isHardwareAccelerated) {
+                clearRenderer()
+                return
+            }
+            if (failed && extremeMode == wantsExtreme) return
             val active = selected(target)
             if (active == null) {
                 // During a React transaction, absence or ambiguity is not a selection.
                 unhide()
                 mount?.visibility = View.INVISIBLE
+                deadline = 0L
                 return
             }
-            val c = catalog ?: return
             val hasConfig = GlassConfig.matchesTabCatalog(c.keys)
             val hidden = GlassConfig.tabHidden.toSet()
             val order = if (hasConfig) TabCatalogRules.candidateOrder(c.keys, GlassConfig.tabOrder.toList()) else c.keys
@@ -160,7 +167,7 @@ internal object SteamHomeBar {
             if (mount != null && extremeMode != wantsExtreme) clearRenderer()
             extremeMode = wantsExtreme
             failed = false
-            if (mount == null) createRenderer(target, now)
+            if (mount == null) createRenderer(target)
             val surface = mount ?: return
             if (copies.map { it.cell to it.label } != next) {
                 copies = next.map { (cell, label) -> IconTab(cell, label, ::click) }
@@ -178,11 +185,21 @@ internal object SteamHomeBar {
             }
             layout(surface, target, active)
             if (standard?.isFailed() == true) error("Steam standard renderer unavailable")
-            if (standard?.hasDrawn() == true || extreme?.hasDrawnNavigation == true) {
+            val drawn = if (extremeMode) extreme?.hasDrawnNavigation == true else standard?.hasDrawn() == true
+            if (drawn) {
+                deadline = 0L
                 hide(target.background)
                 target.cells.forEach(::hide)
-            } else if (now > deadline) error("Steam glass did not draw its first frame")
-            else root.postInvalidateOnAnimation()
+                return
+            }
+            if (deadline == 0L) deadline = now + FIRST_FRAME_TIMEOUT_MS
+            if (now > deadline) {
+                val mode = if (extremeMode) "extreme" else "standard"
+                val detail = extreme?.let { "panel=${it.width}x${it.height}, attached=${it.isAttachedToWindow}" }
+                    ?: "row=${row?.width}x${row?.height}"
+                error("Steam $mode first frame timed out ($detail, tabs=${copies.size})")
+            }
+            root.postInvalidateOnAnimation()
         }
 
         private fun valid(target: Dock): Boolean {
@@ -198,19 +215,17 @@ internal object SteamHomeBar {
                 target.cells.zipWithNext().all { (a, b) -> abs(a.right - b.left) <= 1 }
         }
 
-        private fun createRenderer(target: Dock, now: Long) {
+        private fun createRenderer(target: Dock) {
             val container = FrameLayout(root.context).apply {
                 clipChildren = false
                 clipToPadding = false
             }
             mount = container
-            deadline = now + 2000L
-            root.addView(container, FrameLayout.LayoutParams(-1, -1))
             if (extremeMode) {
                 extreme = GlasmioPanel(root.context, target.page, true, { (it as? IconTab)?.performClick() },
                     { error -> root.post { if (mount === container) fail(error) } })
-                container.addView(extreme, FrameLayout.LayoutParams(1, 1))
             } else {
+                root.addView(container, FrameLayout.LayoutParams(-1, -1))
                 val strip = LinearLayout(root.context).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
                 row = strip
                 standard = LiquidGlassInstaller.installStandardTabs(container, strip, target.page)
@@ -231,13 +246,13 @@ internal object SteamHomeBar {
             val left = ((root.width - width) / 2 + GlassConfig.barOffsetXDp.coerceIn(-120, 120)
                 .times(density).roundToInt()).coerceIn(0, root.width - width)
             root.getLocationOnScreen(rootPosition)
-            target.cells.first().getLocationOnScreen(cellPosition)
-            // The native page ends at the dock's top. Lift the glass into the page so
-            // the shared backdrop can actually sample WebView/native content.
-            val bottom = (cellPosition[1] - rootPosition[1] -
+            val first = target.cells.first()
+            first.getLocationOnScreen(cellPosition)
+            // Anchor to the bottom of the tappable row, excluding the system navigation area.
+            val bottom = (cellPosition[1] - rootPosition[1] + first.height -
                 (GlassConfig.barOffsetDp.coerceIn(-120, 120) * density).roundToInt()).coerceIn(1, root.height)
             val baseHeight = if (extremeMode) NavigationBarSurfaceHeight.value * density
-                else target.cells.first().height.toFloat()
+                else first.height.toFloat()
             val height = (baseHeight * scale).roundToInt().coerceIn((2 * inset + 1).coerceAtMost(bottom), bottom)
             val top = bottom - height
             val night = true // Steam mobile's native dock uses a dark material.
@@ -250,14 +265,16 @@ internal object SteamHomeBar {
                 val y = top - outset
                 val w = width + 2 * outset
                 val h = height + 2 * outset
-                val lp = panel.layoutParams as FrameLayout.LayoutParams
-                if (lp.width != w || lp.height != h || lp.leftMargin != x || lp.topMargin != y) {
-                    panel.layoutParams = FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP or android.view.Gravity.LEFT)
-                        .apply { leftMargin = x; topMargin = y }
-                }
                 panel.updateNavigationGeometry(height, outset)
                 panel.update(copies.map { GlasmioTabItem<View>(it, it.label, SfSymbol.House, it.label) },
                     copies.firstOrNull { it.cell === active }, night, null, null)
+                val lp = panel.layoutParams as? FrameLayout.LayoutParams
+                if (lp == null || lp.width != w || lp.height != h || lp.leftMargin != x || lp.topMargin != y) {
+                    val next = FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP or android.view.Gravity.LEFT)
+                        .apply { leftMargin = x; topMargin = y }
+                    if (panel.parent == null) surface.addView(panel, next) else panel.layoutParams = next
+                }
+                if (surface.parent == null) root.addView(surface, FrameLayout.LayoutParams(-1, -1))
             }
         }
 
@@ -312,6 +329,7 @@ internal object SteamHomeBar {
             standard = null
             mount?.let(root::removeView)
             mount = null
+            deadline = 0L
             extreme = null
             row = null
             copies = emptyList()
