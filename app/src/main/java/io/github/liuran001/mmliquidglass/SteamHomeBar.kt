@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 internal object SteamHomeBar {
     private const val KEY = "steam"
     private const val RETRY_MS = 300L
+    private const val GUARD_MS = 250L
     private const val FIRST_FRAME_TIMEOUT_MS = 2000L
     private var current = WeakReference<Binding>(null)
 
@@ -54,41 +55,55 @@ internal object SteamHomeBar {
         }
     }
 
-    private fun find(group: ViewGroup, depth: Int): Dock? {
-        if (depth > 16 || group.visibility != View.VISIBLE || group.width == 0 || group.height == 0) return null
-        val children = (0 until group.childCount).map(group::getChildAt)
-        val cells = children.filterIsInstance<ViewGroup>().filter {
-            it.visibility == View.VISIBLE && it.isClickable && glyph(it) != null
-        }.sortedBy { it.left }
-        if (cells.size == 5) {
-            val first = cells.first()
-            val last = cells.last()
-            val y = first.top
-            val dock = children.singleOrNull {
-                it.visibility == View.VISIBLE && !it.isClickable && it.top == y &&
-                    it.left == first.left && it.right == last.right && it.bottom >= first.bottom
+    private fun find(root: FrameLayout): Dock? {
+        val rootPosition = IntArray(2)
+        val position = IntArray(2)
+        root.getLocationOnScreen(rootPosition)
+        var match: Dock? = null
+        fun visit(group: ViewGroup, depth: Int): Boolean {
+            if (depth > 16 || group.visibility != View.VISIBLE || group.width <= 0 || group.height <= 0 ||
+                group is android.webkit.WebView) return true
+            val children = (0 until group.childCount).map(group::getChildAt)
+            val cells = children.filterIsInstance<ViewGroup>().filter {
+                it.visibility == View.VISIBLE && it.isClickable && glyph(it) != null
+            }.sortedBy { it.left }
+            if (cells.size == 5) {
+                val first = cells.first()
+                val last = cells.last()
+                val y = first.top
+                val backdrop = children.singleOrNull {
+                    it.visibility == View.VISIBLE && !it.isClickable && it.top == y &&
+                        it.left == first.left && it.right == last.right && it.bottom >= first.bottom
+                }
+                val page = children.filterIsInstance<ViewGroup>().singleOrNull {
+                    it.visibility == View.VISIBLE && it.left == first.left && it.right == last.right &&
+                        it.bottom == y && it.height > first.height
+                }
+                first.getLocationOnScreen(position)
+                val gap = rootPosition[1] + root.height - position[1] - first.height
+                if (backdrop != null && page != null && first.height > 0 && gap in 0..first.height &&
+                    last.right - first.left >= root.width * .9f &&
+                    cells.all { it.top == y && it.bottom == first.bottom && abs(it.width - first.width) <= 2 } &&
+                    cells.zipWithNext().all { (a, b) -> abs(a.right - b.left) <= 1 }) {
+                    if (match != null) return false
+                    match = Dock(page, backdrop, cells)
+                }
             }
-            val page = children.filterIsInstance<ViewGroup>().singleOrNull {
-                it.visibility == View.VISIBLE && it.left == first.left && it.right == last.right &&
-                    it.bottom == y && it.height > first.height
-            }
-            if (dock != null && page != null && last.right - first.left >= group.width * .9f &&
-                cells.all { it.top == y && it.bottom == first.bottom && abs(it.width - first.width) <= 2 } &&
-                cells.zipWithNext().all { (a, b) -> abs(a.right - b.left) <= 1 }) {
-                return Dock(page, dock, cells)
-            }
+            return children.filterIsInstance<ViewGroup>().all { visit(it, depth + 1) }
         }
-        for (child in children) {
-            if (child is ViewGroup && child !is android.webkit.WebView) {
-                find(child, depth + 1)?.let { return it }
-            }
-        }
-        return null
+        return if (visit(root, 0)) match else null
     }
 
     private class Binding(val root: FrameLayout) : ViewTreeObserver.OnPreDrawListener,
         View.OnAttachStateChangeListener {
-        private val observer = root.viewTreeObserver
+        private var observer = root.viewTreeObserver
+        private var disposed = false
+        private var syncing = false
+        private var lastSelection: ViewGroup? = null
+        private var revivalCount = 0
+        private var revivalLoggedAt = 0L
+        private var dockGeometryLogged = false
+        private var reserveGeometryLogged = false
         private val original = LinkedHashMap<View, Int>()
         private data class PageBounds(
             val parent: ViewGroup, val left: Int, val top: Int, val right: Int, val bottom: Int,
@@ -110,12 +125,29 @@ internal object SteamHomeBar {
         private var retryAt = 0L
         private var deadline = 0L
 
+        private val guard = object : Runnable {
+            override fun run() {
+                if (disposed || !root.isAttachedToWindow) return
+                ensureObserver()
+                syncSafely()
+                if (!disposed) root.postDelayed(this, GUARD_MS)
+            }
+        }
         init {
             root.addOnAttachStateChangeListener(this)
             observer.addOnPreDrawListener(this)
+            root.postDelayed(guard, GUARD_MS)
         }
-
+        private fun ensureObserver() {
+            val next = root.viewTreeObserver
+            if (next === observer || !next.isAlive) return
+            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+            observer = next
+            observer.addOnPreDrawListener(this)
+        }
         fun retry() {
+            if (disposed) return
+            ensureObserver()
             failed = false
             retryAt = 0L
             catalog = null
@@ -124,9 +156,17 @@ internal object SteamHomeBar {
         }
 
         override fun onPreDraw(): Boolean {
-            try { sync() } catch (error: Throwable) { fail(error) }
+            syncSafely()
             return true
         }
+        private fun syncSafely() {
+            if (disposed || syncing) return
+            syncing = true
+            try { sync() } catch (error: Throwable) { fail(error) }
+            finally { syncing = false }
+        }
+        private fun rendererDrawn(): Boolean =
+            if (extremeMode) extreme?.hasDrawnNavigation == true else standard?.hasDrawn() == true
 
         private fun sync() {
             if (!root.hasWindowFocus()) {
@@ -137,13 +177,17 @@ internal object SteamHomeBar {
             val wantsExtreme = GlassConfig.extremePerformance
             var target = dock
             if (target == null || !valid(target)) {
+                if (target != null && dockGeometryLogged) {
+                    LiquidGlassModule.log(android.util.Log.INFO,
+                        "Steam dock structure changed; restoring old binding and matching current tree")
+                }
                 clear()
                 if (now < retryAt) {
                     root.postInvalidateDelayed(retryAt - now)
                     return
                 }
                 retryAt = now + RETRY_MS
-                target = find(root, 0) ?: return
+                target = find(root) ?: return
                 dock = target
             }
             // The settings catalog describes the native row, not renderer readiness.
@@ -161,9 +205,15 @@ internal object SteamHomeBar {
                 return
             }
             if (failed && extremeMode == wantsExtreme) return
-            val active = selected(target)
+            val observed = selected(target)
+            if (observed != null) {
+                lastSelection = observed
+            }
+            // A brief React transaction must not expose the native dock after first draw.
+            val active = observed ?: lastSelection?.takeIf {
+                it in target.cells && rendererDrawn()
+            }
             if (active == null) {
-                // During a React transaction, absence or ambiguity is not a selection.
                 unhide()
                 mount?.visibility = View.INVISIBLE
                 deadline = 0L
@@ -199,12 +249,9 @@ internal object SteamHomeBar {
             }
             layout(surface, target, active)
             if (standard?.isFailed() == true) error("Steam standard renderer unavailable")
-            val drawn = if (extremeMode) extreme?.hasDrawnNavigation == true else standard?.hasDrawn() == true
-            if (drawn) {
+            if (rendererDrawn()) {
                 deadline = 0L
-                hide(target.background)
-                target.cells.forEach(::hide)
-                fillDockReserve(target)
+                suppressNativeDock(target)
                 return
             }
             if (deadline == 0L) deadline = now + FIRST_FRAME_TIMEOUT_MS
@@ -298,10 +345,13 @@ internal object SteamHomeBar {
         private fun click(cell: ViewGroup) {
             copies.firstOrNull { it.cell === cell }?.let { standard?.awaitNativeSelection(it) }
             // Finish the glass gesture before dispatching a new touch sequence at the root.
-            root.post { forwardClick(cell) }
+            root.post {
+                try { forwardClick(cell) } catch (error: Throwable) { fail(error) }
+            }
         }
         private fun forwardClick(cell: ViewGroup) {
-            if (!root.hasWindowFocus() || !cell.isAttachedToWindow || !cell.isEnabled || dock?.cells?.contains(cell) != true) return
+            if (!root.hasWindowFocus() || !cell.isAttachedToWindow || !cell.isEnabled) return
+            val target = dock?.takeIf { cell in it.cells } ?: return
             val surface = mount ?: return
             // React Native's JS responder sees touches at its root, not performClick on a leaf.
             val state = surface.visibility
@@ -319,34 +369,86 @@ internal object SteamHomeBar {
                     try { root.dispatchTouchEvent(event) } finally { event.recycle() }
                 }
             } finally {
-                // Keep the native controls visible until the next observed selection.
-                if (surface.parent === root) surface.visibility = state
+                // Root dispatch needs native hit targets only for this synchronous sequence.
+                // Re-hide before another frame, even if the JS selection arrives later.
+                if (mount === surface && surface.parent === root) {
+                    surface.visibility = state
+                    if (root.hasWindowFocus() && GlassConfig.enabled && !failed &&
+                        dock === target && rendererDrawn() && valid(target)) suppressNativeDock(target)
+                }
                 root.postInvalidateOnAnimation()
             }
         }
 
-        private fun ownsPageBounds(view: View, bounds: PageBounds): Boolean =
+        private fun samePageGeometry(view: View, bounds: PageBounds): Boolean =
             view.isAttachedToWindow && view.parent === bounds.parent &&
                 view.left == bounds.left && view.top == bounds.top && view.right == bounds.right &&
-                view.bottom == bounds.appliedBottom && view.measuredWidth == bounds.right - bounds.left &&
+                view.bottom == bounds.appliedBottom
+
+        private fun ownsPageBounds(view: View, bounds: PageBounds): Boolean =
+            samePageGeometry(view, bounds) && view.measuredWidth == bounds.right - bounds.left &&
                 view.measuredHeight == bounds.appliedBottom - bounds.top
 
         private fun nativeBottom(view: View): Int {
             val saved = expandedPages[view]
-            return if (saved != null && ownsPageBounds(view, saved)) saved.bottom else view.bottom
+            return if (saved != null && samePageGeometry(view, saved)) saved.bottom else view.bottom
         }
 
-        /** Fill only the native dock reserve; leave window/system navigation insets alone. */
+        /** Extend a confirmed dock's viewport through a shallow, full-width host reserve. */
         private fun fillDockReserve(target: Dock) {
             val page = target.page
             val parent = page.parent as? ViewGroup ?: return
-            val bottom = minOf(target.background.bottom, target.cells.first().bottom, parent.height)
+            val safeBottom = safeWindowBottom() ?: return restorePageBounds()
+            val parentPosition = IntArray(2)
+            parent.getLocationOnScreen(parentPosition)
+            val parentNativeHeight = nativeBottom(parent) - parent.top
+            val dockBottom = parentPosition[1] + target.background.bottom
+            val reserve = safeBottom - dockBottom
+            val ancestors = ArrayList<Pair<ViewGroup, PageBounds>>()
+            var bottom = minOf(target.background.bottom, parentNativeHeight, safeBottom - parentPosition[1])
+            // Recognize a blank band after the dock by geometry and ownership, not by color.
+            if (reserve in 1..(target.cells.first().height / 2) &&
+                parentPosition[0] == rootPosition[0] && parent.width == root.width &&
+                target.background.left == 0 && target.background.right == parent.width) {
+                var branch = parent
+                var branchY = parentPosition[1]
+                while (branch !== root && branchY + nativeBottom(branch) - branch.top < safeBottom) {
+                    val owner = branch.parent as? ViewGroup ?: break
+                    val native = nativeBottom(branch)
+                    if (branch.left != 0 || branch.width != owner.width ||
+                        branchY + native - branch.top != dockBottom ||
+                        (0 until owner.childCount).any { index ->
+                            val sibling = owner.getChildAt(index)
+                            sibling !== branch && sibling.visibility == View.VISIBLE &&
+                                sibling.width > 0 && sibling.height > 0
+                        }) break
+                    val saved = expandedPages[branch]?.takeIf { samePageGeometry(branch, it) }
+                    ancestors.add(branch to PageBounds(owner, branch.left, branch.top, branch.right, native,
+                        saved?.measuredWidth ?: branch.measuredWidth, saved?.measuredHeight ?: branch.measuredHeight,
+                        branch.top + safeBottom - branchY))
+                    branch = owner
+                    branch.getLocationOnScreen(cellPosition)
+                    branchY = cellPosition[1]
+                }
+                if (branchY + nativeBottom(branch) - branch.top >= safeBottom &&
+                    (0 until parent.childCount).none { index ->
+                        val sibling = parent.getChildAt(index)
+                        sibling !== page && sibling !== target.background && sibling !in target.cells &&
+                            sibling.visibility == View.VISIBLE && sibling.height > 0 &&
+                            sibling.top < safeBottom - parentPosition[1] && sibling.bottom > target.background.bottom
+                    }) {
+                    bottom = safeBottom - parentPosition[1]
+                } else {
+                    ancestors.clear()
+                }
+            }
             val oldBottom = nativeBottom(page)
             if (bottom <= oldBottom) {
                 restorePageBounds()
                 return
             }
             val plans = LinkedHashMap<View, PageBounds>()
+            ancestors.asReversed().forEach { (view, bounds) -> plans[view] = bounds }
             fun collect(view: ViewGroup, desiredBottom: Int, depth: Int) {
                 if (depth > 12 || plans.size >= 128 || view.width <= 0 || view.height <= 0) return
                 val viewParent = view.parent as? ViewGroup ?: return
@@ -354,7 +456,7 @@ internal object SteamHomeBar {
                 val oldHeight = native - view.top
                 val nextHeight = desiredBottom - view.top
                 if (oldHeight <= 0 || nextHeight <= oldHeight) return
-                val saved = expandedPages[view]?.takeIf { ownsPageBounds(view, it) }
+                val saved = expandedPages[view]?.takeIf { samePageGeometry(view, it) }
                 plans[view] = PageBounds(viewParent, view.left, view.top, view.right, native,
                     saved?.measuredWidth ?: view.measuredWidth, saved?.measuredHeight ?: view.measuredHeight,
                     desiredBottom)
@@ -391,6 +493,12 @@ internal object SteamHomeBar {
                     View.MeasureSpec.makeMeasureSpec(bounds.appliedBottom - bounds.top, View.MeasureSpec.EXACTLY))
                 view.layout(bounds.left, bounds.top, bounds.right, bounds.appliedBottom)
             }
+            if (!reserveGeometryLogged && reserve > 0) {
+                reserveGeometryLogged = true
+                LiquidGlassModule.log(android.util.Log.INFO,
+                    "Steam bottom reserve: dockBottom=$dockBottom, pageBottom=${parentPosition[1] + page.bottom}, " +
+                        "windowLimit=$safeBottom, resizedAncestors=${ancestors.count { (view, bounds) -> ownsPageBounds(view, bounds) }}")
+            }
         }
 
         private fun restorePageBounds(keep: Set<View> = emptySet()) {
@@ -406,9 +514,82 @@ internal object SteamHomeBar {
             }
         }
 
+        /** Only plain, non-interactive decoration in the confirmed native dock branch. */
+        private fun dockDecoration(view: View, depth: Int = 0): Boolean {
+            if (depth > 4 || view.isClickable || view.isLongClickable || view.isFocusable ||
+                !view.contentDescription.isNullOrEmpty() || view is android.widget.TextView ||
+                view is android.widget.ImageView || view is android.webkit.WebView ||
+                view.javaClass.name.startsWith("com.horcrux.svg.")) return false
+            val group = view as? ViewGroup ?: return view.javaClass == View::class.java
+            if (group.childCount > 12) return false
+            return (0 until group.childCount).all { dockDecoration(group.getChildAt(it), depth + 1) }
+        }
+        private fun safeWindowBottom(): Int? {
+            val insets = root.rootWindowInsets ?: return null
+            if (insets.isVisible(android.view.WindowInsets.Type.ime())) return null
+            val types = android.view.WindowInsets.Type.navigationBars() or
+                android.view.WindowInsets.Type.mandatorySystemGestures() or android.view.WindowInsets.Type.displayCutout()
+            root.getLocationOnScreen(rootPosition)
+            return rootPosition[1] + root.height - insets.getInsetsIgnoringVisibility(types).bottom
+        }
+
+        private fun safeDockBottom(parent: ViewGroup): Int {
+            val safeBottom = safeWindowBottom() ?: return 0
+            parent.getLocationOnScreen(cellPosition)
+            return minOf(parent.height, safeBottom - cellPosition[1])
+        }
+
+        private fun suppressNativeDock(target: Dock) {
+            hide(target.background)
+            target.cells.forEach(::hide)
+            val parent = target.page.parent as? ViewGroup ?: return
+            val first = target.cells.first()
+            val last = target.cells.last()
+            // A system gesture handle/navigation background is outside the app's safe viewport.
+            val safeBottom = safeDockBottom(parent)
+            if (!dockGeometryLogged && safeBottom > 0) {
+                dockGeometryLogged = true
+                val origin = cellPosition[1]
+                LiquidGlassModule.log(android.util.Log.INFO,
+                    "Steam dock suppressed: row=${origin + first.top}..${origin + first.bottom}, " +
+                    "backdrop=${origin + target.background.top}..${origin + target.background.bottom}, " +
+                    "page=${origin + nativeBottom(target.page)}, safeBottom=${origin + safeBottom}, " +
+                    "rootBottom=${rootPosition[1] + root.height}")
+            }
+            val decorations = LinkedHashSet<View>()
+            for (i in 0 until parent.childCount) {
+                val view = parent.getChildAt(i)
+                if (view === target.page || view === target.background || view in target.cells || view === mount ||
+                    !nativeVisible(view) || view.width <= 0 || view.height <= 0) continue
+                val horizontal = view.left >= first.left - 1 && view.right <= last.right + 1 &&
+                    view.width >= first.width && abs(view.left + view.right - first.left - last.right) <= 2
+                val vertical = view.top >= first.top - 1 && view.bottom <= safeBottom &&
+                    view.height <= first.height && view.top <= first.bottom + 1
+                if (horizontal && vertical && dockDecoration(view)) decorations.add(view)
+            }
+            // New siblings are re-scanned on every draw and on the independent guard timer.
+            // Release stale records rather than retaining old React view subtrees indefinitely.
+            val keep = decorations + target.cells + target.background
+            val stale = original.keys.filter { it !in keep }
+            for (view in stale) {
+                val visibility = original.remove(view) ?: continue
+                if (view.isAttachedToWindow && view.visibility == View.INVISIBLE) view.visibility = visibility
+            }
+            decorations.forEach(::hide)
+            fillDockReserve(target)
+            val now = SystemClock.uptimeMillis()
+            if (revivalCount > 0 && now - revivalLoggedAt >= 5000L) {
+                LiquidGlassModule.log(android.util.Log.ERROR,
+                    "Steam dock guard reapplied: revived=$revivalCount, decorations=${decorations.size}")
+                revivalCount = 0
+                revivalLoggedAt = now
+            }
+        }
+
         private fun nativeVisible(view: View): Boolean =
             view.visibility == View.VISIBLE || (view.visibility == View.INVISIBLE && original.containsKey(view))
         private fun hide(view: View) {
+            if (view.visibility == View.VISIBLE && original.containsKey(view)) revivalCount++
             original.putIfAbsent(view, view.visibility)
             if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
         }
@@ -431,12 +612,14 @@ internal object SteamHomeBar {
             extreme = null
             row = null
             copies = emptyList()
+            lastSelection = null
         }
-
         private fun clear() {
             clearRenderer()
             dock = null
             catalog = null
+            dockGeometryLogged = false
+            reserveGeometryLogged = false
         }
 
         private fun fail(error: Throwable) {
@@ -447,6 +630,9 @@ internal object SteamHomeBar {
         }
 
         fun dispose() {
+            if (disposed) return
+            disposed = true
+            root.removeCallbacks(guard)
             if (observer.isAlive) observer.removeOnPreDrawListener(this)
             root.viewTreeObserver.takeIf { it !== observer && it.isAlive }?.removeOnPreDrawListener(this)
             root.removeOnAttachStateChangeListener(this)

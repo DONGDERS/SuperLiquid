@@ -69,8 +69,14 @@ internal class GlasmioNavigationInstaller(
         val maxWidth = (container.width - reserve).coerceAtLeast(1)
         val width = if (fitHost) maxWidth else
             ((82 * items.size + 8) * density * widthScale).roundToInt().coerceIn(1, maxWidth)
-        val height = if (fitHost && LiquidGlassModule.app() == HostApp.QQ && row.height > 0) row.height
+        val fitQq = fitHost && LiquidGlassModule.app() == HostApp.QQ
+        val height = if (fitQq && row.height > 0) row.height
             else (NavigationBarSurfaceHeight.value * density).roundToInt().coerceAtLeast(1)
+        // Match the resting bar to the row while leaving room for the lifted lens.
+        val outset = if (fitQq) PublishGlassButton.dragOutset(container.context, minOf(width, height)) else 0
+        val frameWidth = width + 2 * outset
+        val frameHeight = height + 2 * outset
+        val frameBottomMargin = bottom - outset
         try {
             val view = panel ?: GlasmioPanel(container.context, page, night, { cell ->
                 if (cell.parent === row && cell.visibility == View.VISIBLE && cell.isEnabled) {
@@ -80,26 +86,26 @@ internal class GlasmioNavigationInstaller(
             }, ::fail)
                 .also {
                     panel = it
-                    it.updateSurfaceHeight(height)
+                    it.updateNavigationGeometry(height, outset)
                     it.update(items, selected, night, accent, content)
-                    container.addView(it, FrameLayout.LayoutParams(width, height, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                        .apply { bottomMargin = bottom })
-                    if (!failed) LiquidGlassModule.log(Log.INFO, "Glasmio navigation installed")
+                    container.addView(it, FrameLayout.LayoutParams(frameWidth, frameHeight, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                        .apply { bottomMargin = frameBottomMargin })
+                    if (!failed) LiquidGlassModule.log(Log.INFO, "Glasmio navigation installed: surface=${width}x$height, outset=$outset")
                 }
             if (failed) return false
             val lp = view.layoutParams as FrameLayout.LayoutParams
-            if (lp.width != width || lp.height != height || lp.bottomMargin != bottom) {
-                lp.width = width
-                lp.height = height
-                lp.bottomMargin = bottom
+            if (lp.width != frameWidth || lp.height != frameHeight || lp.bottomMargin != frameBottomMargin) {
+                lp.width = frameWidth
+                lp.height = frameHeight
+                lp.bottomMargin = frameBottomMargin
                 view.layoutParams = lp
             }
-            view.pivotX = width / 2f
-            view.pivotY = height.toFloat()
+            view.pivotX = frameWidth / 2f
+            view.pivotY = (height + outset).toFloat()
             view.translationX = offsetX.toFloat()
             view.scaleX = scale
             view.scaleY = scale
-            view.updateSurfaceHeight(height)
+            view.updateNavigationGeometry(height, outset)
             view.update(items, selected, night, accent, content)
             view.visibility = View.VISIBLE
             return true
