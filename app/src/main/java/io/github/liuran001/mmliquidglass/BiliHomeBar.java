@@ -47,9 +47,8 @@ import java.util.Set;
  * {@code v20.l} on {@code HomeTabServiceImplV2}): {@code p(Z, I, String,
  * View, Bundle)} activates the page at index {@code I}, {@code j()} reads the
  * current index back, and the same 150 ms view-state polling QQ uses keeps
- * the row in sync. Publish routing goes through {@code BLRouter}: the scheme
- * is server-configured, so the exact route the app itself dispatches is
- * observed and cached, with {@code bilibili://uper/center_plus} (matching the
+ * the row in sync. Publish routing goes through {@code BLRouter}: the center-plus
+ * route dispatched by the app is observed and cached, with {@code bilibili://uper/center_plus} (matching the
  * {@code center_plus_type} parameter the Compose click handler appends) as
  * the cold-start fallback.
  */
@@ -248,7 +247,7 @@ final class BiliHomeBar {
                                 continue;
                             }
                             String s = arg.toString();
-                            if (s.contains("bilibili://") && publishShaped(s)) {
+                            if (isCenterPlusRoute(s)) {
                                 sPublishRoute = s;
                             }
                         }
@@ -288,9 +287,10 @@ final class BiliHomeBar {
         }
     }
 
-    private static boolean publishShaped(String s) {
-        return s.contains("center_plus") || s.contains("following/publish")
-                || s.contains("compose") || s.contains("publish");
+    private static boolean isCenterPlusRoute(String value) {
+        if (!value.startsWith("bilibili://")) return false;
+        Uri uri = Uri.parse(value);
+        return "uper".equals(uri.getAuthority()) && "/center_plus".equals(uri.getPath());
     }
 
     // ---------------------------------------------------------------- probe
@@ -697,38 +697,33 @@ final class BiliHomeBar {
     // ---------------------------------------------------------------- publish
 
     private static void openPublish(View v) {
-        if (sPublishCell != null && sPublishCell.performClick()) return;
         String target = sPublishRoute != null ? sPublishRoute : GlassConfig.biliPublishFallback;
-        try {
-            if (mRouteTo != null) {
+        if (target == null || target.trim().isEmpty()) target = PUBLISH_FALLBACK;
+        // A native listener can consume performClick without reopening its sheet.
+        // Build a fresh route request on every click instead of relying on that listener.
+        if (mRouteTo != null && (mRouteToStatic || mRouterInstance != null)) {
+            try {
                 Object arg = buildRouteArg(target);
                 if (arg != null) {
-                    Object recv = mRouteToStatic
-                            ? null
-                            : (mRouterInstance != null ? mRouterInstance : null);
-                    mRouteTo.invoke(recv, arg);
-                    LiquidGlassModule.log(android.util.Log.INFO,
-                            "bili: publish -> " + target);
-                    return;
+                    Object result = mRouteTo.invoke(mRouteToStatic ? null : mRouterInstance, arg);
+                    if (!Boolean.FALSE.equals(result)) return;
                 }
-            }
-            // No router plumbing resolved: dispatch the Uri through the app.
-            Context ctx = v.getContext();
-            android.content.Intent it = new android.content.Intent(
-                    android.content.Intent.ACTION_VIEW, Uri.parse(target));
-            it.setPackage(HOST_PKG);
-            ctx.startActivity(it);
-            LiquidGlassModule.log(android.util.Log.WARN,
-                    "bili: publish via raw intent (" + target + ")");
-        } catch (Throwable t) {
-            long now = SystemClock.uptimeMillis();
-            if (now - sLastSwitchFailLog > 5000) {
-                sLastSwitchFailLog = now;
-                LiquidGlassModule.logErr("bili: publish open failed", t);
+            } catch (ReflectiveOperationException | IllegalArgumentException error) {
+                LiquidGlassModule.logErr("bili: publish router dispatch failed", error);
             }
         }
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW, Uri.parse(target));
+            intent.setPackage(HOST_PKG);
+            v.getContext().startActivity(intent);
+        } catch (RuntimeException error) {
+            View cell = sPublishCell;
+            if (cell != null && cell.isAttachedToWindow() && cell.isEnabled()
+                    && cell.getWindowToken() == v.getWindowToken() && cell.performClick()) return;
+            LiquidGlassModule.logErr("bili: publish open failed", error);
+        }
     }
-
     /** Builds routeTo's argument in whatever shape its signature wants. */
     private static Object buildRouteArg(String uri) {
         Class<?> p = mRouteTo.getParameterTypes()[0];

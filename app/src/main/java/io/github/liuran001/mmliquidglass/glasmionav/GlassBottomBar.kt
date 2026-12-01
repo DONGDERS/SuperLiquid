@@ -815,15 +815,12 @@ fun <T> GlasmioNavigationBar(
             selectionFeedbackEnabled,
             panelPressScale,
             isLtr,
-            fitCapsuleToSurface,
         ) {
             {
                 val flex = selectionFeedbackEnabled.value
                 scaleX = panelPressScale.value * if (flex) selectionMotion.scaleX else 1f
-                // The host-sized capsule follows the platter vertically. Drag flex
-                // still stretches it horizontally without changing its height.
-                scaleY = panelPressScale.value *
-                    if (flex && !fitCapsuleToSurface) selectionMotion.scaleY else 1f
+                // Host sizing controls the resting bounds, not the drag deformation.
+                scaleY = panelPressScale.value * if (flex) selectionMotion.scaleY else 1f
                 translationX = if (flex && isLtr) selectionMotion.flexOffsetPx
                     else if (flex) -selectionMotion.flexOffsetPx else 0f
                 // drawBackdrop installs this block on the backdrop layer itself. Keep the
