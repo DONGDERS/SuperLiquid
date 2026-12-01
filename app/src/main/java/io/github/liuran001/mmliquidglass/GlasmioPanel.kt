@@ -118,11 +118,15 @@ internal class GlasmioPanel(
         contentColor = content
         updateButton(night)
     }
-    private val moduleContext = GlasmioResourceContext(
-        context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
-            .createConfigurationContext(context.resources.configuration),
-        requireNotNull(context.applicationContext) { "Host application context unavailable" },
-    )
+    private val moduleContext = try {
+        GlasmioResourceContext(
+            context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
+                .createConfigurationContext(context.resources.configuration),
+            requireNotNull(context.applicationContext) { "Host application context unavailable" },
+        )
+    } catch (error: Exception) {
+        throw IllegalStateException("Glasmio module resource context unavailable", error)
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()

@@ -275,7 +275,10 @@ final class DropletPanel extends View {
                 || tab.getWidth() <= 0 || tab.getHeight() <= 0) {
             return;
         }
-        if (LiquidGlassModule.app() == HostApp.PINDUODUO) {
+        if (LiquidGlassModule.app() == HostApp.PINDUODUO
+                || LiquidGlassModule.app() == HostApp.STEAM) {
+            // Steam supplies SVG artwork, not a TextView accent. Keep its native
+            // colours during the slide as well as after selection settles.
             tab.draw(c);
             return;
         }

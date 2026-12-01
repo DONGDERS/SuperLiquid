@@ -94,6 +94,7 @@ internal object SteamHomeBar {
         private val cellPosition = IntArray(2)
         private var dock: Dock? = null
         private var catalog: RuntimeTabCatalog.Catalog? = null
+        private var catalogRetryAt = 0L
         private var mount: FrameLayout? = null
         private var standard: LiquidGlassInstaller.StandardTabBinding? = null
         private var extreme: GlasmioPanel? = null
@@ -141,7 +142,15 @@ internal object SteamHomeBar {
                 dock = target
             }
             // The settings catalog describes the native row, not renderer readiness.
-            val c = catalog ?: RuntimeTabCatalog.reportCells(root.context, KEY, target.cells).also { catalog = it }
+            val c = catalog?.also {
+                if (now >= catalogRetryAt) {
+                    catalogRetryAt = now + 3000L
+                    RuntimeTabCatalog.publish(root.context, it)
+                }
+            } ?: RuntimeTabCatalog.reportCells(root.context, KEY, target.cells).also {
+                catalog = it
+                catalogRetryAt = now + 3000L
+            }
             if (!GlassConfig.enabled || !root.isHardwareAccelerated) {
                 clearRenderer()
                 return
@@ -281,6 +290,7 @@ internal object SteamHomeBar {
         private fun Float.finiteIn(min: Float, max: Float): Float = if (isFinite()) coerceIn(min, max) else 1f
 
         private fun click(cell: ViewGroup) {
+            copies.firstOrNull { it.cell === cell }?.let { standard?.awaitNativeSelection(it) }
             // Finish the glass gesture before dispatching a new touch sequence at the root.
             root.post { forwardClick(cell) }
         }
@@ -344,7 +354,8 @@ internal object SteamHomeBar {
         private fun fail(error: Throwable) {
             failed = true
             clearRenderer()
-            LiquidGlassModule.logErr("Steam glass unavailable; keeping native dock", error)
+            val mode = if (extremeMode) "extreme" else "standard"
+            LiquidGlassModule.logErr("Steam $mode glass unavailable; keeping native dock", error)
         }
 
         fun dispose() {

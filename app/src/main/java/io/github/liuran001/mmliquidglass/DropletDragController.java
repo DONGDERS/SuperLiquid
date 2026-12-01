@@ -72,6 +72,27 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private float mDragStartValue;
     private boolean mDragging;
     private boolean mReleasePending;
+    private View mAwaitingTab;
+    private View mAwaitingFrom;
+    private long mAwaitingUntil;
+
+    /** Steam dispatches through a posted React Native touch, not a synchronous listener. */
+    void awaitNativeSelection(View tab) {
+        if (LiquidGlassModule.app() != HostApp.STEAM || tab == null || tab.isSelected()) return;
+        ViewGroup row = mTabRowRef.get();
+        if (row == null || tab.getParent() != row) return;
+        if (mAwaitingTab == tab) return; // The posted click must not extend the deadline.
+        mAwaitingTab = tab;
+        mAwaitingFrom = TabBarBridge.tabAt(row, TabBarBridge.selectedIndex(row));
+        mAwaitingUntil = android.os.SystemClock.uptimeMillis() + 1000L;
+        schedule();
+    }
+
+    private void clearAwaitingSelection() {
+        mAwaitingTab = null;
+        mAwaitingFrom = null;
+        mAwaitingUntil = 0L;
+    }
 
     private long mLastFrameNs;
     private boolean mFrameScheduled;
@@ -130,6 +151,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
      */
     void setTabRow(ViewGroup tabRow) {
         mTabRowRef = new WeakReference<>(tabRow);
+        clearAwaitingSelection();
         mDragging = false;
         mReleasePending = false;
         mLastSampleMs = 0L;
@@ -148,6 +170,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         return "value=" + mValue.value() + " target=" + mValue.target()
                 + " dragging=" + mDragging + " scheduled=" + mFrameScheduled
                 + " release=" + mReleasePending
+                + " awaiting=" + (mAwaitingTab != null)
                 + " x=" + (droplet == null ? Float.NaN : droplet.getTranslationX());
     }
 
@@ -163,6 +186,11 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         ViewGroup tabRow = mTabRowRef.get();
         View tab = TabBarBridge.tabAt(tabRow, index);
         if (tab == null || tab.getWidth() <= 0 || tabWidth(tabRow) <= 0f) return false;
+        if (mAwaitingTab != null) {
+            if (tab != mAwaitingTab && tab == mAwaitingFrom
+                    && android.os.SystemClock.uptimeMillis() < mAwaitingUntil) return false;
+            clearAwaitingSelection();
+        }
         float target = index;
         // Releasing a drag already aimed the spring here, and the resulting
         // performClick() bounces the selection straight back at us. Without this
@@ -215,6 +243,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 float dx = ev.getX() - mDownX;
                 float dy = ev.getY() - mDownY;
                 if (Math.abs(dx) > mTouchSlop && Math.abs(dx) > Math.abs(dy)) {
+                    clearAwaitingSelection();
                     mDragging = true;
                     mDragStartValue = mValue.target();
                     press();
@@ -262,6 +291,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 View tab = TabBarBridge.tabAt(tabRow, index);
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP
                         && tab != null && !tab.isSelected()) {
+                    awaitNativeSelection(tab);
                     NativeTabClick.forward(tab);
                 }
                 // Re-read the confirmed selection even if its index did not
@@ -345,6 +375,10 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
 
         apply();
         maybeFinishRelease();
+        if (mAwaitingTab != null) {
+            if (android.os.SystemClock.uptimeMillis() >= mAwaitingUntil) clearAwaitingSelection();
+            LiquidGlassInstaller.requestSelectionSync();
+        }
 
         // Re-check after the release: it starts the press/scale springs going
         // again, and testing the pre-release `running` would end the loop right
@@ -352,7 +386,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         running |= mPress.isRunning() || mScaleX.isRunning() || mScaleY.isRunning()
                 || mValue.isRunning() || mVelocity.isRunning();
 
-        if (running || mReleasePending || mDragging) {
+        if (running || mReleasePending || mDragging || mAwaitingTab != null) {
             mFrameScheduled = true;
             Choreographer.getInstance().postFrameCallback(this::onFrame);
         }

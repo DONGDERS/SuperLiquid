@@ -338,7 +338,7 @@ final class RuntimeTabCatalog {
             }
         });
     }
-    private static void publish(Context context, Catalog catalog) {
+    static void publish(Context context, Catalog catalog) {
 
         String appKey = catalog.appKey;
         if (TabCatalogRules.packageFor(appKey) == null || catalog.keys.size() < 2) return;
@@ -359,6 +359,7 @@ final class RuntimeTabCatalog {
         Context application = context.getApplicationContext();
         Context app = application == null ? context : application;
         IO.execute(() -> {
+            String stage = "host package metadata";
             try {
                 String pkg = TabCatalogRules.packageFor(appKey);
                 PackageInfo info = app.getPackageManager().getPackageInfo(pkg, 0);
@@ -367,16 +368,21 @@ final class RuntimeTabCatalog {
                 extras.putString("items", fingerprint);
                 extras.putLong("version_code", info.getLongVersionCode());
                 extras.putLong("updated_at", info.lastUpdateTime);
+                stage = "catalog provider call";
                 Bundle result = app.getContentResolver().call(TabCatalogProvider.URI,
                         TabCatalogProvider.REPORT, appKey, extras);
                 if (result != null && result.getBoolean("accepted")) {
                     SENT.put(appKey, fingerprint);
                     LiquidGlassModule.log(android.util.Log.INFO,
                             "native tabs synced: app=" + appKey + " titles=" + catalog.labels);
+                } else {
+                    LiquidGlassModule.log(android.util.Log.WARN,
+                            "native tabs not accepted: app=" + appKey
+                                    + " response=" + (result == null ? "null" : "rejected"));
                 }
             } catch (Exception failure) {
-                LiquidGlassModule.log(android.util.Log.WARN,
-                        "native tabs sync unavailable: app=" + appKey + " " + failure.getClass().getSimpleName());
+                LiquidGlassModule.logErr(
+                        "native tabs sync unavailable: app=" + appKey + " stage=" + stage, failure);
             }
         });
     }

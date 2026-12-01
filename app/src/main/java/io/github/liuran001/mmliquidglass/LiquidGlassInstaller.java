@@ -435,6 +435,9 @@ final class LiquidGlassInstaller {
             if (sDrag != null) sDrag.setTabRow(row);
         }
 
+        void awaitNativeSelection(View tab) {
+            if (this == sPositionedTabs && sDrag != null) sDrag.awaitNativeSelection(tab);
+        }
         boolean isFailed() {
             return failed || this != sPositionedTabs || !(sGlassRef.get() instanceof LiquidGlassPanel glass)
                     || !glass.isRenderingSupported() || sDropletRef.get() == null || sDrag == null;
