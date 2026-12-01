@@ -55,7 +55,7 @@ internal object SteamHomeBar {
         }
     }
 
-    private fun find(root: FrameLayout): Dock? {
+    private fun find(root: FrameLayout, visible: (View) -> Boolean, bottom: (View) -> Int): Dock? {
         val rootPosition = IntArray(2)
         val position = IntArray(2)
         root.getLocationOnScreen(rootPosition)
@@ -65,19 +65,19 @@ internal object SteamHomeBar {
                 group is android.webkit.WebView) return true
             val children = (0 until group.childCount).map(group::getChildAt)
             val cells = children.filterIsInstance<ViewGroup>().filter {
-                it.visibility == View.VISIBLE && it.isClickable && glyph(it) != null
+                visible(it) && it.isClickable && glyph(it) != null
             }.sortedBy { it.left }
             if (cells.size == 5) {
                 val first = cells.first()
                 val last = cells.last()
                 val y = first.top
                 val backdrop = children.singleOrNull {
-                    it.visibility == View.VISIBLE && !it.isClickable && it.top == y &&
+                    visible(it) && !it.isClickable && it.top == y &&
                         it.left == first.left && it.right == last.right && it.bottom >= first.bottom
                 }
                 val page = children.filterIsInstance<ViewGroup>().singleOrNull {
-                    it.visibility == View.VISIBLE && it.left == first.left && it.right == last.right &&
-                        it.bottom == y && it.height > first.height
+                    visible(it) && it.left == first.left && it.right == last.right &&
+                        bottom(it) == y && y - it.top > first.height
                 }
                 first.getLocationOnScreen(position)
                 val gap = rootPosition[1] + root.height - position[1] - first.height
@@ -100,6 +100,8 @@ internal object SteamHomeBar {
         private var disposed = false
         private var syncing = false
         private var lastSelection: ViewGroup? = null
+        private var lastSelectionIndex = -1
+        private var mismatchSince = -1L
         private var revivalCount = 0
         private var revivalLoggedAt = 0L
         private var dockGeometryLogged = false
@@ -175,21 +177,35 @@ internal object SteamHomeBar {
             }
             val now = SystemClock.uptimeMillis()
             val wantsExtreme = GlassConfig.extremePerformance
+            if ((!GlassConfig.enabled || !root.isHardwareAccelerated) && mount != null) clearRenderer()
             var target = dock
             if (target == null || !valid(target)) {
-                if (target != null && dockGeometryLogged) {
-                    LiquidGlassModule.log(android.util.Log.INFO,
-                        "Steam dock structure changed; restoring old binding and matching current tree")
-                }
-                clear()
+                val previous = target
                 if (now < retryAt) {
                     root.postInvalidateDelayed(retryAt - now)
                     return
                 }
-                retryAt = now + RETRY_MS
-                target = find(root) ?: return
+                target = find(root, ::nativeVisible, ::nativeBottom)
+                if (target == null) {
+                    if (mismatchSince < 0L) mismatchSince = now
+                    if (!rendererDrawn() || now - mismatchSince >= RETRY_MS) clear()
+                    retryAt = now + if (rendererDrawn()) 16L else RETRY_MS
+                    root.postInvalidateDelayed(retryAt - now)
+                    return
+                }
+                if (previous != null && previous != target) {
+                    val retained = rendererDrawn() && extremeMode == wantsExtreme &&
+                        (previous.page === target.page || extreme != null)
+                    if (retained) extreme?.updatePage(target.page) else clearRenderer()
+                    catalog = null
+                    dockGeometryLogged = false
+                    reserveGeometryLogged = false
+                    LiquidGlassModule.log(android.util.Log.INFO, "Steam dock rebound: retainedRenderer=$retained")
+                }
                 dock = target
             }
+            mismatchSince = -1L
+            retryAt = 0L
             // The settings catalog describes the native row, not renderer readiness.
             val c = catalog?.also {
                 if (now >= catalogRetryAt) {
@@ -208,11 +224,12 @@ internal object SteamHomeBar {
             val observed = selected(target)
             if (observed != null) {
                 lastSelection = observed
+                lastSelectionIndex = target.cells.indexOf(observed)
             }
             // A brief React transaction must not expose the native dock after first draw.
-            val active = observed ?: lastSelection?.takeIf {
-                it in target.cells && rendererDrawn()
-            }
+            val active = observed ?: if (rendererDrawn()) {
+                lastSelection?.takeIf { it in target.cells } ?: target.cells.getOrNull(lastSelectionIndex)
+            } else null
             if (active == null) {
                 unhide()
                 mount?.visibility = View.INVISIBLE
@@ -455,11 +472,13 @@ internal object SteamHomeBar {
                 val native = nativeBottom(view)
                 val oldHeight = native - view.top
                 val nextHeight = desiredBottom - view.top
-                if (oldHeight <= 0 || nextHeight <= oldHeight) return
+                if (oldHeight <= 0 || nextHeight < oldHeight) return
                 val saved = expandedPages[view]?.takeIf { samePageGeometry(view, it) }
-                plans[view] = PageBounds(viewParent, view.left, view.top, view.right, native,
-                    saved?.measuredWidth ?: view.measuredWidth, saved?.measuredHeight ?: view.measuredHeight,
-                    desiredBottom)
+                if (nextHeight > oldHeight) {
+                    plans[view] = PageBounds(viewParent, view.left, view.top, view.right, native,
+                        saved?.measuredWidth ?: view.measuredWidth, saved?.measuredHeight ?: view.measuredHeight,
+                        desiredBottom)
+                }
                 // Resize the viewport, never walk WebView/scroll content or list rows.
                 if (view is android.webkit.WebView || view is android.widget.ScrollView ||
                     view is android.widget.HorizontalScrollView || view is android.widget.AbsListView ||
@@ -472,7 +491,8 @@ internal object SteamHomeBar {
                     val child = view.getChildAt(i) as? ViewGroup ?: continue
                     if (child.visibility == View.VISIBLE && child.width >= view.width * .8f &&
                         nativeBottom(child) - child.top >= oldHeight * .5f &&
-                        abs(nativeBottom(child) - oldHeight) <= 1) {
+                        (abs(nativeBottom(child) - oldHeight) <= 1 ||
+                            abs(nativeBottom(child) - nextHeight) <= 1)) {
                         collect(child, nextHeight, depth + 1)
                     }
                 }
@@ -489,15 +509,17 @@ internal object SteamHomeBar {
                 }
                 expandedPages[view] = bounds
                 if (ownsPageBounds(view, bounds)) continue
+                // Some RN wrappers keep the requested bounds from the preceding measure pass.
+                view.forceLayout()
                 view.measure(View.MeasureSpec.makeMeasureSpec(bounds.right - bounds.left, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(bounds.appliedBottom - bounds.top, View.MeasureSpec.EXACTLY))
                 view.layout(bounds.left, bounds.top, bounds.right, bounds.appliedBottom)
             }
-            if (!reserveGeometryLogged && reserve > 0) {
+            if (!reserveGeometryLogged && plans.isNotEmpty()) {
                 reserveGeometryLogged = true
                 LiquidGlassModule.log(android.util.Log.INFO,
                     "Steam bottom reserve: dockBottom=$dockBottom, pageBottom=${parentPosition[1] + page.bottom}, " +
-                        "windowLimit=$safeBottom, resizedAncestors=${ancestors.count { (view, bounds) -> ownsPageBounds(view, bounds) }}")
+                        "windowLimit=$safeBottom, applied=${plans.count { (view, bounds) -> ownsPageBounds(view, bounds) }}/${plans.size}")
             }
         }
 
@@ -613,8 +635,10 @@ internal object SteamHomeBar {
             row = null
             copies = emptyList()
             lastSelection = null
+            lastSelectionIndex = -1
         }
         private fun clear() {
+            mismatchSince = -1L
             clearRenderer()
             dock = null
             catalog = null

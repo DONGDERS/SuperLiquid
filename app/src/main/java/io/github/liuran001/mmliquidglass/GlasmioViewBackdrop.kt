@@ -17,7 +17,7 @@ import kotlin.math.ceil
 
 /** Feeds only the native page into Glasmio; the overlay is never its own source. */
 internal class GlasmioViewBackdrop(
-    private val page: ViewGroup,
+    private var page: ViewGroup,
     private val anchor: View,
     private val night: () -> Boolean,
     private val failed: (Throwable) -> Unit,
@@ -27,6 +27,11 @@ internal class GlasmioViewBackdrop(
     private val position = IntArray(2)
     private val clip = Rect()
     fun refresh() { revision.intValue++ }
+    fun updatePage(page: ViewGroup) {
+        if (this.page === page) return
+        this.page = page
+        refresh()
+    }
 
     override fun DrawScope.drawBackdrop(
         density: Density,

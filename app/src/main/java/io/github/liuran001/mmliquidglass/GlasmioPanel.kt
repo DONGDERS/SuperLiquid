@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 
 /** The complete Glasmio bottom navigation, including its own input handling. */
 internal class GlasmioPanel(
-    context: Context, private val page: ViewGroup, night: Boolean,
+    context: Context, private var page: ViewGroup, night: Boolean,
     private val onSelected: (View) -> Unit,
     private val failed: (Throwable) -> Unit,
     private val onAdd: Runnable? = null,
@@ -104,6 +104,12 @@ internal class GlasmioPanel(
     init {
         clipChildren = false
         clipToPadding = false
+    }
+    fun updatePage(page: ViewGroup) {
+        if (this.page === page) return
+        this.page = page
+        requested = false
+        source.updatePage(page)
     }
     fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?) {
         val iconRevision = if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.iconRevision() else -1

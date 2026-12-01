@@ -198,7 +198,21 @@ object Config {
                         null
                     }
                     _serviceConnected.value = remotePrefs != null
-                    remotePrefs?.let { readHook(it) }
+                    remotePrefs?.let { remote ->
+                        hookPrefs?.let { local ->
+                            // An empty service store after an update must receive persisted mode values.
+                            val missing = local.all.filter { (key, value) ->
+                                (key == "performance_mode" || key.endsWith("_performance")) &&
+                                    value is String && !remote.contains(key)
+                            }
+                            if (missing.isNotEmpty()) {
+                                val editor = remote.edit()
+                                missing.forEach { (key, value) -> editor.putString(key, value as String) }
+                                editor.apply()
+                            }
+                        }
+                        readHook(remote, hookPrefs)
+                    }
                     frameworkService = service
                 }
 
@@ -338,8 +352,10 @@ object Config {
         mirror?.edit()?.putPlus()?.apply()
     }
 
-    private fun readHook(p: SharedPreferences) {
-        _performanceMode.value = if (p.getString("performance_mode", "standard") == "extreme") "extreme" else "standard"
+    private fun readHook(p: SharedPreferences, fallback: SharedPreferences? = null) {
+        fun mode(key: String, default: String): String? =
+            if (p.contains(key)) p.getString(key, default) else fallback?.getString(key, default)
+        _performanceMode.value = if (mode("performance_mode", "standard") == "extreme") "extreme" else "standard"
         fun app(key: String, def: AppCfg): AppCfg = AppCfg(
             // No per-app enable switch any more (LSPosed gates the module):
             // ignore legacy stored values so an old "off" can't stick.
@@ -353,7 +369,7 @@ object Config {
             saturation = p.getFloat("${key}_saturation", def.saturation),
             gloss = p.getFloat("${key}_gloss", def.gloss),
             border = p.getFloat("${key}_border", def.border),
-            performance = when (val mode = p.getString("${key}_performance", "follow")) {
+            performance = when (val mode = mode("${key}_performance", "follow")) {
                 "standard", "extreme" -> mode
                 else -> "follow"
             },

@@ -132,6 +132,7 @@ public final class GlassConfig {
             resetValues();
             if (fallbackPrefs != null) apply(fallbackPrefs);
             if (remotePrefs != null) apply(remotePrefs);
+            applyMode(local, remote);
             HostApp app = HostApp.forPackage(hostPackage);
             if (app != null) app.widthScale = widthScale;
             return true;
@@ -201,6 +202,7 @@ public final class GlassConfig {
                 : new java.util.HashMap<>(fallbackPrefs.getAll());
         lastRemote = remotePrefs == null ? java.util.Collections.emptyMap()
                 : new java.util.HashMap<>(remotePrefs.getAll());
+        applyMode(lastFallback, lastRemote);
         // Width lives on HostApp, consumed by the installer's hug pass.
         try {
             HostApp app = HostApp.forPackage(pkg);
@@ -272,12 +274,26 @@ public final class GlassConfig {
         }
     }
 
-    private static void apply(SharedPreferences p) {
-        extremePerformance = switch (p.getString(k("performance"), "follow")) {
+    private static String readMode(java.util.Map<String, ?> local, java.util.Map<String, ?> remote,
+            String key, String defaultValue) {
+        Object value = remote.containsKey(key) ? remote.get(key) : local.get(key);
+        return value instanceof String mode ? mode : defaultValue;
+    }
+
+    private static void applyMode(java.util.Map<String, ?> local, java.util.Map<String, ?> remote) {
+        String appMode = readMode(local, remote, k("performance"), "follow");
+        String globalMode = readMode(local, remote, "performance_mode", "standard");
+        extremePerformance = switch (appMode) {
             case "standard" -> false;
             case "extreme" -> true;
-            default -> "extreme".equals(p.getString("performance_mode", "standard"));
+            default -> "extreme".equals(globalMode);
         };
+        LiquidGlassModule.log(android.util.Log.INFO, "glass mode: app=" + keyPrefix
+                + " effective=" + (extremePerformance ? "extreme" : "standard")
+                + " override=" + appMode + " global=" + globalMode);
+    }
+
+    private static void apply(SharedPreferences p) {
         enabled = p.getBoolean(k("enabled"), enabled);
         barOffsetDp = p.getInt(k("offset_dp"), barOffsetDp);
         barOffsetXDp = p.getInt(k("offsetx_dp"), barOffsetXDp);
