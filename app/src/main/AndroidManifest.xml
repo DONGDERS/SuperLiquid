@@ -26,7 +26,10 @@
         <provider
             android:name=".TabCatalogProvider"
             android:authorities="${applicationId}.tab_catalog"
-            android:exported="true" />
+            android:exported="true">
+            <!-- Empty URI used only to establish package visibility for supported hosts. -->
+            <grant-uri-permission android:path="/visibility" />
+        </provider>
 
         <activity
             android:name=".ui.MainActivity"

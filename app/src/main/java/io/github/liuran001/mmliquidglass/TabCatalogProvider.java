@@ -17,6 +17,22 @@ import org.json.JSONObject;
 public final class TabCatalogProvider extends ContentProvider {
     public static final String REPORT = "report_tabs";
     public static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".tab_catalog");
+    /** A URI grant also makes this package visible to its recipient on Android 11+. */
+    public static void grantHostVisibility(Context context) {
+        if (!BuildConfig.APPLICATION_ID.equals(context.getPackageName())) return;
+        Uri visibility = URI.buildUpon().appendPath("visibility").build();
+        for (String pkg : TabCatalogRules.supportedPackages()) {
+            try {
+                context.getPackageManager().getPackageInfo(pkg, 0);
+                context.grantUriPermission(pkg, visibility,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (android.content.pm.PackageManager.NameNotFoundException absent) {
+                // Only installed supported hosts need the visibility relationship.
+            } catch (RuntimeException failure) {
+                android.util.Log.w("LiquidGlass", "host visibility grant failed: " + pkg, failure);
+            }
+        }
+    }
     public static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("runtime_tab_catalog", Context.MODE_PRIVATE);
     }

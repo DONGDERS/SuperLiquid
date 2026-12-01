@@ -101,6 +101,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
+        io.github.liuran001.mmliquidglass.TabCatalogProvider.grantHostVisibility(applicationContext)
         RuntimeTabs.refresh()
     }
     override fun onCreate(savedInstanceState: Bundle?) {

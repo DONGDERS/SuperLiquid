@@ -90,6 +90,11 @@ internal object SteamHomeBar {
         View.OnAttachStateChangeListener {
         private val observer = root.viewTreeObserver
         private val original = LinkedHashMap<View, Int>()
+        private data class PageBounds(
+            val parent: ViewGroup, val left: Int, val top: Int, val right: Int, val bottom: Int,
+            val measuredWidth: Int, val measuredHeight: Int, val appliedBottom: Int,
+        )
+        private val expandedPages = LinkedHashMap<View, PageBounds>()
         private val rootPosition = IntArray(2)
         private val cellPosition = IntArray(2)
         private var dock: Dock? = null
@@ -199,6 +204,7 @@ internal object SteamHomeBar {
                 deadline = 0L
                 hide(target.background)
                 target.cells.forEach(::hide)
+                fillDockReserve(target)
                 return
             }
             if (deadline == 0L) deadline = now + FIRST_FRAME_TIMEOUT_MS
@@ -215,7 +221,7 @@ internal object SteamHomeBar {
             val parent = target.page.parent ?: return false
             val first = target.cells.first()
             val last = target.cells.last()
-            return target.page.isShown && target.page.bottom == first.top &&
+            return target.page.isShown && nativeBottom(target.page) == first.top &&
                 target.background.parent === parent && nativeVisible(target.background) &&
                 target.background.top == first.top && target.background.left == first.left &&
                 target.background.right == last.right && target.background.bottom >= first.bottom &&
@@ -319,6 +325,87 @@ internal object SteamHomeBar {
             }
         }
 
+        private fun ownsPageBounds(view: View, bounds: PageBounds): Boolean =
+            view.isAttachedToWindow && view.parent === bounds.parent &&
+                view.left == bounds.left && view.top == bounds.top && view.right == bounds.right &&
+                view.bottom == bounds.appliedBottom && view.measuredWidth == bounds.right - bounds.left &&
+                view.measuredHeight == bounds.appliedBottom - bounds.top
+
+        private fun nativeBottom(view: View): Int {
+            val saved = expandedPages[view]
+            return if (saved != null && ownsPageBounds(view, saved)) saved.bottom else view.bottom
+        }
+
+        /** Fill only the native dock reserve; leave window/system navigation insets alone. */
+        private fun fillDockReserve(target: Dock) {
+            val page = target.page
+            val parent = page.parent as? ViewGroup ?: return
+            val bottom = minOf(target.background.bottom, target.cells.first().bottom, parent.height)
+            val oldBottom = nativeBottom(page)
+            if (bottom <= oldBottom) {
+                restorePageBounds()
+                return
+            }
+            val plans = LinkedHashMap<View, PageBounds>()
+            fun collect(view: ViewGroup, desiredBottom: Int, depth: Int) {
+                if (depth > 12 || plans.size >= 128 || view.width <= 0 || view.height <= 0) return
+                val viewParent = view.parent as? ViewGroup ?: return
+                val native = nativeBottom(view)
+                val oldHeight = native - view.top
+                val nextHeight = desiredBottom - view.top
+                if (oldHeight <= 0 || nextHeight <= oldHeight) return
+                val saved = expandedPages[view]?.takeIf { ownsPageBounds(view, it) }
+                plans[view] = PageBounds(viewParent, view.left, view.top, view.right, native,
+                    saved?.measuredWidth ?: view.measuredWidth, saved?.measuredHeight ?: view.measuredHeight,
+                    desiredBottom)
+                // Resize the viewport, never walk WebView/scroll content or list rows.
+                if (view is android.webkit.WebView || view is android.widget.ScrollView ||
+                    view is android.widget.HorizontalScrollView || view is android.widget.AbsListView ||
+                    view.canScrollVertically(-1) || view.canScrollVertically(1) ||
+                    generateSequence<Class<*>>(view.javaClass) { it.superclass }.any {
+                        it.name == "androidx.recyclerview.widget.RecyclerView" ||
+                            it.name == "androidx.core.widget.NestedScrollView"
+                    }) return
+                for (i in 0 until view.childCount) {
+                    val child = view.getChildAt(i) as? ViewGroup ?: continue
+                    if (child.visibility == View.VISIBLE && child.width >= view.width * .8f &&
+                        nativeBottom(child) - child.top >= oldHeight * .5f &&
+                        abs(nativeBottom(child) - oldHeight) <= 1) {
+                        collect(child, nextHeight, depth + 1)
+                    }
+                }
+            }
+            // Snapshot the whole affected chain before any parent layout changes its children.
+            collect(page, bottom, 0)
+            restorePageBounds(plans.keys)
+            for ((view, bounds) in plans) {
+                // Parent layout may already have resized a child or replaced its geometry.
+                if (view.parent !== bounds.parent || view.left != bounds.left || view.top != bounds.top ||
+                    view.right != bounds.right || (view.bottom != bounds.bottom && view.bottom != bounds.appliedBottom)) {
+                    expandedPages.remove(view)
+                    continue
+                }
+                expandedPages[view] = bounds
+                if (ownsPageBounds(view, bounds)) continue
+                view.measure(View.MeasureSpec.makeMeasureSpec(bounds.right - bounds.left, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(bounds.appliedBottom - bounds.top, View.MeasureSpec.EXACTLY))
+                view.layout(bounds.left, bounds.top, bounds.right, bounds.appliedBottom)
+            }
+        }
+
+        private fun restorePageBounds(keep: Set<View> = emptySet()) {
+            val saved = expandedPages.entries.filter { it.key !in keep }.map { it.key to it.value }
+            saved.forEach { (view, _) -> expandedPages.remove(view) }
+            // Restore descendants first; a parent may perform its own child layout on restoration.
+            for ((view, bounds) in saved.asReversed()) {
+                // A host relayout owns any new geometry; restore only our still-applied bounds.
+                if (!ownsPageBounds(view, bounds)) continue
+                view.measure(View.MeasureSpec.makeMeasureSpec(bounds.measuredWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(bounds.measuredHeight, View.MeasureSpec.EXACTLY))
+                view.layout(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            }
+        }
+
         private fun nativeVisible(view: View): Boolean =
             view.visibility == View.VISIBLE || (view.visibility == View.INVISIBLE && original.containsKey(view))
         private fun hide(view: View) {
@@ -327,6 +414,7 @@ internal object SteamHomeBar {
         }
 
         private fun unhide() {
+            restorePageBounds()
             original.forEach { (view, visibility) ->
                 if (view.visibility == View.INVISIBLE) view.visibility = visibility
             }

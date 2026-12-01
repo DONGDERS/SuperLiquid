@@ -25,6 +25,7 @@ public final class TabCatalogRules {
     }
     private TabCatalogRules() {}
     public static String packageFor(String key) { return PACKAGES.get(key); }
+    public static List<String> supportedPackages() { return List.copyOf(PACKAGES.values()); }
     public static String keyFor(String pkg) {
         for (Map.Entry<String, String> entry : PACKAGES.entrySet()) {
             if (entry.getValue().equals(pkg)) return entry.getKey();

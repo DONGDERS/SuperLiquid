@@ -39,6 +39,7 @@ object RuntimeTabs {
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
     fun init(ctx: Context) {
         context = ctx.applicationContext
+        TabCatalogProvider.grantHostVisibility(ctx.applicationContext)
         val next = TabCatalogProvider.preferences(ctx)
         if (prefs !== next) {
             prefs?.unregisterOnSharedPreferenceChangeListener(listener)
