@@ -64,19 +64,33 @@ internal class GlasmioNavigationInstaller(
         val content = cells.firstOrNull { it !== selected }?.let { RuntimeTabCatalog.titleView(it)?.currentTextColor }
 
         val density = container.resources.displayMetrics.density
+        val qqHost = if (fitHost && LiquidGlassModule.app() == HostApp.QQ) container as? LiquidGlassHostLayout else null
+        val fitQq = qqHost != null
         val reserve = if (fitHost) container.paddingLeft + container.paddingRight
             else (24 * density).roundToInt()
         val maxWidth = (container.width - reserve).coerceAtLeast(1)
-        val width = if (fitHost) maxWidth else
+        val width = if (qqHost != null) {
+            // Use the width requested by hugContentWidth, not a transient
+            // full-width host measurement during a native tab rebuild.
+            val contentWidth = (qqHost.layoutParams?.width ?: 0) - qqHost.shadowPad() * 2
+            if (contentWidth <= 0) {
+                panel?.visibility = View.INVISIBLE
+                return false
+            }
+            minOf(contentWidth, maxWidth)
+        } else if (fitHost) maxWidth else
             ((82 * items.size + 8) * density * widthScale).roundToInt().coerceIn(1, maxWidth)
-        val fitQq = fitHost && LiquidGlassModule.app() == HostApp.QQ
         val height = if (fitQq && row.height > 0) row.height
             else (NavigationBarSurfaceHeight.value * density).roundToInt().coerceAtLeast(1)
         // Match the resting bar to the row while leaving room for the lifted lens.
         val outset = if (fitQq) PublishGlassButton.dragOutset(container.context, minOf(width, height)) else 0
         val frameWidth = width + 2 * outset
         val frameHeight = height + 2 * outset
-        val frameBottomMargin = bottom - outset
+        // QQ's native Tab starts at the host's top padding. Let the animation
+        // frame overhang both edges without contributing its outset to WRAP_CONTENT.
+        val gravity = (if (fitQq) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        val frameTopMargin = if (fitQq) -outset else 0
+        val frameBottomMargin = if (fitQq) -outset else bottom - outset
         try {
             val view = panel ?: GlasmioPanel(container.context, page, night, { cell ->
                 if (cell.parent === row && cell.visibility == View.VISIBLE && cell.isEnabled) {
@@ -88,15 +102,20 @@ internal class GlasmioNavigationInstaller(
                     panel = it
                     it.updateNavigationGeometry(height, outset)
                     it.update(items, selected, night, accent, content)
-                    container.addView(it, FrameLayout.LayoutParams(frameWidth, frameHeight, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                        .apply { bottomMargin = frameBottomMargin })
+                    container.addView(it, FrameLayout.LayoutParams(frameWidth, frameHeight, gravity).apply {
+                        topMargin = frameTopMargin
+                        bottomMargin = frameBottomMargin
+                    })
                     if (!failed) LiquidGlassModule.log(Log.INFO, "Glasmio navigation installed: surface=${width}x$height, outset=$outset")
                 }
             if (failed) return false
             val lp = view.layoutParams as FrameLayout.LayoutParams
-            if (lp.width != frameWidth || lp.height != frameHeight || lp.bottomMargin != frameBottomMargin) {
+            if (lp.width != frameWidth || lp.height != frameHeight || lp.gravity != gravity ||
+                lp.topMargin != frameTopMargin || lp.bottomMargin != frameBottomMargin) {
                 lp.width = frameWidth
                 lp.height = frameHeight
+                lp.gravity = gravity
+                lp.topMargin = frameTopMargin
                 lp.bottomMargin = frameBottomMargin
                 view.layoutParams = lp
             }

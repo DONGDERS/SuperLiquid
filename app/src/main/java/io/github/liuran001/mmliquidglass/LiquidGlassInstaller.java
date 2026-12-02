@@ -1489,6 +1489,7 @@ final class LiquidGlassInstaller {
         if (tabRow == null || tabRow.getChildCount() == 0) {
             return 0;
         }
+        boolean qq = LiquidGlassModule.app() == HostApp.QQ;
         boolean iconOnly = isQqIconOnlyRow(tabRow);
         applyQqIconOnlyAlignment(tabRow, iconOnly, density);
         int childCount = tabRow.getChildCount();
@@ -1505,6 +1506,16 @@ final class LiquidGlassInstaller {
             }
             count++;
             if (alipay) continue;
+            if (qq) {
+                // QQ's tab/icon containers can report the whole native column
+                // before layout. Size from glyph baseline and actual title text.
+                android.widget.TextView title = iconOnly ? null : findTabTitle(tab);
+                if (title != null && hasUsableTabTitle(tab) && title.getText() != null) {
+                    leaf = Math.max(leaf, (int) Math.ceil(android.text.Layout.getDesiredWidth(
+                            title.getText(), title.getPaint())));
+                }
+                continue;
+            }
             if (tab instanceof PinduoduoHomeBar.TabCopy copy) {
                 // The laid-out mirror already includes the column padding.
                 // Use its intrinsic width on both install and rebind.
@@ -1551,7 +1562,7 @@ final class LiquidGlassInstaller {
         // basis, which together with the normal 32dp breathing room gives each
         // icon a 56dp touch column.
         int widest = alipay ? AlipayHomeBar.stableColumnContentWidth(tabRow)
-                : iconOnly ? Math.round(density * 24f) : Math.max(measured, leaf);
+                : qq ? Math.max(Math.round(density * 24f), leaf) : Math.max(measured, leaf);
         if (widest <= 0) {
             return 0;
         }

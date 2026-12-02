@@ -55,6 +55,14 @@ internal object SteamHomeBar {
         }
     }
 
+    private fun fitsDockPage(page: ViewGroup, dockTop: Int, dockBottom: Int, bottom: (View) -> Int): Boolean {
+        val edge = bottom(page)
+        // React may return the same ScreenContainer already laid out through the
+        // dock. Accept that geometry only for the native screen viewport.
+        return dockTop > page.top && (edge == dockTop ||
+            (page.javaClass.name == "com.swmansion.rnscreens.ScreenContainer" && edge >= dockBottom))
+    }
+
     private fun find(root: FrameLayout, visible: (View) -> Boolean, bottom: (View) -> Int): Dock? {
         val rootPosition = IntArray(2)
         val position = IntArray(2)
@@ -77,7 +85,7 @@ internal object SteamHomeBar {
                 }
                 val page = children.filterIsInstance<ViewGroup>().singleOrNull {
                     visible(it) && it.left == first.left && it.right == last.right &&
-                        bottom(it) == y && y - it.top > first.height
+                        fitsDockPage(it, y, backdrop?.bottom ?: first.bottom, bottom) && y - it.top > first.height
                 }
                 first.getLocationOnScreen(position)
                 val gap = rootPosition[1] + root.height - position[1] - first.height
@@ -179,6 +187,55 @@ internal object SteamHomeBar {
             return visit(page)
         }
 
+        private var coveredBy: String? = null
+
+        private fun coveringPage(target: Dock): String? {
+            var branch: View = target.page
+            while (branch !== root) {
+                val parent = branch.parent as? ViewGroup ?: break
+                val parentClass = parent.javaClass.name
+                val avatarHost = parentClass == "com.th3rdwave.safeareacontext.SafeAreaProvider"
+                val menuHost = parentClass == "com.swmansion.gesturehandler.react.RNGestureHandlerRootView"
+                if (avatarHost || menuHost) {
+                    for (i in parent.indexOfChild(branch) + 1 until parent.childCount) {
+                        val front = parent.getChildAt(i)
+                        if (front.javaClass.name != "com.facebook.react.views.view.ReactViewGroup" ||
+                            front.visibility != View.VISIBLE || front.alpha <= 0f ||
+                            front.width <= 0 || front.height <= 0 ||
+                            front.x > branch.x + 1f || front.y > branch.y + 1f ||
+                            front.x + front.width < branch.x + branch.width - 1f ||
+                            front.y + front.height < branch.y + branch.height - 1f) continue
+                        if (menuHost && front.isClickable) return "menu"
+                        if (avatarHost && front is ViewGroup && front.childCount > 0) return "profile"
+                    }
+                }
+                branch = parent
+            }
+            return null
+        }
+
+        private fun pauseForCover(target: Dock): Boolean {
+            val cover = coveringPage(target)
+            if (coveredBy != cover) {
+                coveredBy = cover
+                LiquidGlassModule.log(android.util.Log.INFO,
+                    if (cover == null) "Steam dock uncovered: resuming home binding"
+                    else "Steam dock suspended: $cover covers home")
+                retryAt = 0L
+                mismatchSince = -1L
+            }
+            if (cover == null) return false
+            mount?.visibility = View.INVISIBLE
+            extreme?.setSamplingEnabled(false)
+            // Keep the already-suppressed dock hidden without relaying out the
+            // home viewport while React is moving its screen fragments.
+            for (view in original.keys) {
+                if (view.isAttachedToWindow && view.visibility == View.VISIBLE) hide(view)
+            }
+            deadline = 0L
+            return true
+        }
+
         private fun sync() {
             if (!root.hasWindowFocus()) {
                 clear()
@@ -188,6 +245,7 @@ internal object SteamHomeBar {
             val wantsExtreme = GlassConfig.extremePerformance
             if ((!GlassConfig.enabled || !root.isHardwareAccelerated) && mount != null) clearRenderer()
             var target = dock
+            if (target != null && pauseForCover(target)) return
             if (target == null || !valid(target)) {
                 val previous = target
                 if (now < retryAt) {
@@ -216,6 +274,7 @@ internal object SteamHomeBar {
                     LiquidGlassModule.log(android.util.Log.INFO, "Steam dock rebound: retainedRenderer=$retained")
                 }
                 dock = target
+                if (pauseForCover(target)) return
             }
             mismatchSince = -1L
             retryAt = 0L
@@ -305,7 +364,7 @@ internal object SteamHomeBar {
             val parent = target.page.parent ?: return false
             val first = target.cells.first()
             val last = target.cells.last()
-            return target.page.isShown && nativeBottom(target.page) == first.top &&
+            return target.page.isShown && fitsDockPage(target.page, first.top, target.background.bottom, ::nativeBottom) &&
                 target.background.parent === parent && nativeVisible(target.background) &&
                 target.background.top == first.top && target.background.left == first.left &&
                 target.background.right == last.right && target.background.bottom >= first.bottom &&
@@ -483,7 +542,7 @@ internal object SteamHomeBar {
                 }
             }
             val oldBottom = nativeBottom(page)
-            if (bottom <= oldBottom) {
+            if (bottom < oldBottom) {
                 restorePageBounds()
                 return
             }
@@ -666,6 +725,7 @@ internal object SteamHomeBar {
             lastSelectionIndex = -1
         }
         private fun clear() {
+            coveredBy = null
             mismatchSince = -1L
             clearRenderer()
             dock = null
