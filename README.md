@@ -6,17 +6,19 @@ LSPosed 模块（libxposed API 102），为支持的应用提供 iOS 26 风格�
 
 ## 支持的 App
 
-| App | 包名 | 版本 | 方案 |
+| App | 包名 | 版本 | 类型 |
 |---|---|---|---|
-| 微信 | `com.tencent.mm` | 8.0.72+ (3085+) | 借真栏 reparent（原项目） |
-| QQ | `com.tencent.mobileqq` | 9.2.85+ (13860+) | 借真栏 reparent（原项目） |
-| **Bilibili** | `tv.danmaku.bili` | 9.13.0 (9130500+) | 真栏原地隐藏 + 自绘双 pill（左 4 tab + 右发布键），setCurrentItem/getCurrentItem 驱动，routeTo 学习发布路由 |
-| **小黑盒** | `com.max.xiaoheihe` | 主页底栏 View 版 | 真栏原地隐藏 + 自绘三 pill（左 4 tab 快照 + 右发布键），快照借原生帧动画，宽度默认 0.5（管理器 0.2-0.9 可调） |
-| **酷狗音乐** | `com.kugou.android` | 20.5.3 (20539) | 复用共享液态玻璃底栏与动效，保留原生页面切换 |
-| **淘宝** | `com.taobao.taobao` | 10.62.20 (849) | 接入原生 TabHost，复用共享液态玻璃底栏与动效 |
-| **拼多多** | `com.xunmeng.pinduoduo` | 7.96.0 (79600) | 接入原生底栏，复用共享液态玻璃底栏与动效 |
-| **铁路 12306** | `com.MobileTicket` | 5.9.6.8 (280) | 镜像原生底栏，保留原生切页；可在应用配置中调整首页「通知上移」 |
-| **支付宝** | `com.eg.android.AlipayGphone` | 12.12.20 | 接入原生首页底栏，复用共享液态玻璃底栏与动效 |
+| 微信 | `com.tencent.mm` | 8.0.72+ (3085+) | 标准玻璃 |
+| QQ | `com.tencent.mobileqq` | 9.2.85+ (13860+) | 标准玻璃 |
+| **Bilibili** | `tv.danmaku.bili` | 9.13.0 (9130500+) | 左右双玻璃 |
+| **小黑盒** | `com.max.xiaoheihe` | 主页底栏 View 版 | 左右双玻璃 |
+| **酷狗音乐** | `com.kugou.android` | 20.5.3 (20539) | 标准玻璃 |
+| **淘宝** | `com.taobao.taobao` | 10.62.20 (849) | 标准玻璃 |
+| **拼多多** | `com.xunmeng.pinduoduo` | 7.96.0 (79600) | 标准玻璃 |
+| **铁路 12306** | `com.MobileTicket` | 5.9.6.8 (280) | 标准玻璃 |
+| **支付宝** | `com.eg.android.AlipayGphone` | 12.12.20 | 标准玻璃 |
+| **小红书** | `com.xingin.xhs` | 9.56.0 | 左右双玻璃 |
+| **Steam** | `com.valvesoftware.android.steam.community` | 3.10.14 | 标准玻璃 |
 
 ## 使用配置
 
