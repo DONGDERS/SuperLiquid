@@ -49,9 +49,8 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
                                      View.OnClickListener click) {
         if (glyph == null) {
             try {
-                Context module = context.createPackageContext(BuildConfig.APPLICATION_ID,
-                        Context.CONTEXT_IGNORE_SECURITY);
-                try (InputStream stream = module.getAssets().open("tab_publish.png")) {
+                try (InputStream stream = LiquidGlassModule.moduleResources(context)
+                        .getAssets().open("tab_publish.png")) {
                     glyph = BitmapFactory.decodeStream(stream);
                 }
             } catch (Exception error) {

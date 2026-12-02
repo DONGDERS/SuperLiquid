@@ -188,7 +188,11 @@ internal object SteamHomeBar {
                 target = find(root, ::nativeVisible, ::nativeBottom)
                 if (target == null) {
                     if (mismatchSince < 0L) mismatchSince = now
-                    if (!rendererDrawn() || now - mismatchSince >= RETRY_MS) clear()
+                    if (!rendererDrawn() || now - mismatchSince >= RETRY_MS) {
+                        if (rendererDrawn()) LiquidGlassModule.log(android.util.Log.INFO,
+                            "Steam dock rebind timed out; restoring native dock")
+                        clear()
+                    }
                     retryAt = now + if (rendererDrawn()) 16L else RETRY_MS
                     root.postInvalidateDelayed(retryAt - now)
                     return
@@ -223,6 +227,7 @@ internal object SteamHomeBar {
             if (failed && extremeMode == wantsExtreme) return
             val observed = selected(target)
             if (observed != null) {
+                if (lastSelection !== observed) reserveGeometryLogged = false
                 lastSelection = observed
                 lastSelectionIndex = target.cells.indexOf(observed)
             }
@@ -372,9 +377,12 @@ internal object SteamHomeBar {
             val surface = mount ?: return
             // React Native's JS responder sees touches at its root, not performClick on a leaf.
             val state = surface.visibility
+            val nativeParent = cell.parent ?: return
+            val previousVisibility = cell.visibility
             surface.visibility = View.INVISIBLE
-            unhide()
             try {
+                // Keep the backdrop and other cells hidden during native touch dispatch.
+                if (original.containsKey(cell)) cell.visibility = View.VISIBLE
                 root.getLocationOnScreen(rootPosition)
                 cell.getLocationOnScreen(cellPosition)
                 val x = cellPosition[0] - rootPosition[0] + cell.width / 2f
@@ -386,12 +394,12 @@ internal object SteamHomeBar {
                     try { root.dispatchTouchEvent(event) } finally { event.recycle() }
                 }
             } finally {
-                // Root dispatch needs native hit targets only for this synchronous sequence.
-                // Re-hide before another frame, even if the JS selection arrives later.
                 if (mount === surface && surface.parent === root) {
                     surface.visibility = state
+                    if (cell.parent === nativeParent && original.containsKey(cell) &&
+                        cell.visibility == View.VISIBLE) cell.visibility = previousVisibility
                     if (root.hasWindowFocus() && GlassConfig.enabled && !failed &&
-                        dock === target && rendererDrawn() && valid(target)) suppressNativeDock(target)
+                        dock === target && rendererDrawn()) syncSafely()
                 }
                 root.postInvalidateOnAnimation()
             }
@@ -466,7 +474,9 @@ internal object SteamHomeBar {
             }
             val plans = LinkedHashMap<View, PageBounds>()
             ancestors.asReversed().forEach { (view, bounds) -> plans[view] = bounds }
-            fun collect(view: ViewGroup, desiredBottom: Int, depth: Int) {
+            // RN may stretch its wrappers while leaving the viewport at the native dock top.
+            val dockTop = target.cells.first().top - page.top
+            fun collect(view: ViewGroup, desiredBottom: Int, depth: Int, offsetY: Int) {
                 if (depth > 12 || plans.size >= 128 || view.width <= 0 || view.height <= 0) return
                 val viewParent = view.parent as? ViewGroup ?: return
                 val native = nativeBottom(view)
@@ -479,26 +489,28 @@ internal object SteamHomeBar {
                         saved?.measuredWidth ?: view.measuredWidth, saved?.measuredHeight ?: view.measuredHeight,
                         desiredBottom)
                 }
-                // Resize the viewport, never walk WebView/scroll content or list rows.
+                // Apply bounds to the viewport, not to scroll content or camera surfaces.
                 if (view is android.webkit.WebView || view is android.widget.ScrollView ||
                     view is android.widget.HorizontalScrollView || view is android.widget.AbsListView ||
-                    view.canScrollVertically(-1) || view.canScrollVertically(1) ||
+                    view.javaClass.name == "expo.modules.camera.ExpoCameraView" ||
                     generateSequence<Class<*>>(view.javaClass) { it.superclass }.any {
                         it.name == "androidx.recyclerview.widget.RecyclerView" ||
                             it.name == "androidx.core.widget.NestedScrollView"
                     }) return
                 for (i in 0 until view.childCount) {
                     val child = view.getChildAt(i) as? ViewGroup ?: continue
+                    val childBottom = nativeBottom(child)
+                    val endsAtDock = abs(offsetY + childBottom - dockTop) <= 1
+                    val followsParent = abs(childBottom - oldHeight) <= 1 ||
+                        abs(childBottom - nextHeight) <= 1
                     if (child.visibility == View.VISIBLE && child.width >= view.width * .8f &&
-                        nativeBottom(child) - child.top >= oldHeight * .5f &&
-                        (abs(nativeBottom(child) - oldHeight) <= 1 ||
-                            abs(nativeBottom(child) - nextHeight) <= 1)) {
-                        collect(child, nextHeight, depth + 1)
+                        childBottom - child.top >= oldHeight * .5f && (endsAtDock || followsParent)) {
+                        collect(child, nextHeight, depth + 1, offsetY + child.top)
                     }
                 }
             }
             // Snapshot the whole affected chain before any parent layout changes its children.
-            collect(page, bottom, 0)
+            collect(page, bottom, 0, 0)
             restorePageBounds(plans.keys)
             for ((view, bounds) in plans) {
                 // Parent layout may already have resized a child or replaced its geometry.
@@ -519,7 +531,8 @@ internal object SteamHomeBar {
                 reserveGeometryLogged = true
                 LiquidGlassModule.log(android.util.Log.INFO,
                     "Steam bottom reserve: dockBottom=$dockBottom, pageBottom=${parentPosition[1] + page.bottom}, " +
-                        "windowLimit=$safeBottom, applied=${plans.count { (view, bounds) -> ownsPageBounds(view, bounds) }}/${plans.size}")
+                        "windowLimit=$safeBottom, applied=${plans.count { (view, bounds) -> ownsPageBounds(view, bounds) }}/${plans.size}, " +
+                        "viewports=${plans.entries.filter { it.key !== page }.takeLast(8).joinToString { (view, bounds) -> "${view.javaClass.simpleName}:${view.bottom}/${bounds.appliedBottom}" }}")
             }
         }
 

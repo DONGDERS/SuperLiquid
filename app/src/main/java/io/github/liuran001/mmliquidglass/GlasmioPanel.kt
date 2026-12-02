@@ -126,8 +126,8 @@ internal class GlasmioPanel(
     }
     private val moduleContext = try {
         GlasmioResourceContext(
-            context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
-                .createConfigurationContext(context.resources.configuration),
+            context,
+            LiquidGlassModule.moduleResources(context),
             requireNotNull(context.applicationContext) { "Host application context unavailable" },
         )
     } catch (error: Exception) {
@@ -297,9 +297,12 @@ internal class GlasmioPanel(
 // The module is not an Application in the host process. Keep module resources,
 // but use the running Application for process-wide services and callbacks.
 private class GlasmioResourceContext(
-    resourcesContext: Context,
+    host: Context,
+    private val moduleResources: android.content.res.Resources,
     private val hostApplication: Context,
-) : ContextWrapper(resourcesContext) {
+) : ContextWrapper(host) {
+    override fun getResources(): android.content.res.Resources = moduleResources
+    override fun getAssets(): android.content.res.AssetManager = moduleResources.assets
     override fun getApplicationContext(): Context = hostApplication
 
     override fun registerComponentCallbacks(callback: ComponentCallbacks) {

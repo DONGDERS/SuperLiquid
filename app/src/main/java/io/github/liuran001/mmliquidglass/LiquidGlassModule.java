@@ -20,6 +20,15 @@ public class LiquidGlassModule extends XposedModule {
     private static volatile int sResumeSeen;
     private static volatile LiquidGlassModule sSelf;
 
+    static android.content.res.Resources moduleResources(android.content.Context host)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        if (BuildConfig.APPLICATION_ID.equals(host.getPackageName())) return host.getResources();
+        LiquidGlassModule self = sSelf;
+        if (self == null) throw new IllegalStateException("SuperLiquid module is not attached");
+        // Already resolved by libxposed; this overload does not query by package name.
+        return host.getPackageManager().getResourcesForApplication(self.getModuleApplicationInfo());
+    }
+
     public LiquidGlassModule() {
         super();
         sSelf = this;
