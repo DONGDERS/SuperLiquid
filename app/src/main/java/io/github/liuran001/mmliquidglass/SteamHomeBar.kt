@@ -169,6 +169,15 @@ internal object SteamHomeBar {
         }
         private fun rendererDrawn(): Boolean =
             if (extremeMode) extreme?.hasDrawnNavigation == true else standard?.hasDrawn() == true
+        private fun containsVisibleCameraView(page: ViewGroup): Boolean {
+            fun visit(view: View): Boolean {
+                if (view.visibility != View.VISIBLE || !view.isShown || view.alpha <= 0f) return false
+                if (view.javaClass.name == "expo.modules.camera.ExpoCameraView") return true
+                val group = view as? ViewGroup ?: return false
+                return (0 until group.childCount).any { visit(group.getChildAt(it)) }
+            }
+            return visit(page)
+        }
 
         private fun sync() {
             if (!root.hasWindowFocus()) {
@@ -255,6 +264,12 @@ internal object SteamHomeBar {
             failed = false
             if (mount == null) createRenderer(target)
             val surface = mount ?: return
+            val cameraPage = extremeMode && containsVisibleCameraView(target.page)
+            if (extreme?.setSamplingEnabled(!cameraPage) == true) {
+                LiquidGlassModule.log(android.util.Log.INFO,
+                    if (cameraPage) "Steam glass sampling disabled: visible camera page"
+                    else "Steam glass sampling resumed: camera page not visible")
+            }
             if (copies.map { it.cell to it.label } != next) {
                 copies = next.map { (cell, label) -> IconTab(cell, label, ::click) }
                 row?.let { strip ->

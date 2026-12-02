@@ -24,9 +24,17 @@ internal class GlasmioViewBackdrop(
 ) : GlasmioBackdrop {
     override val isCoordinatesDependent = true
     private val revision = mutableIntStateOf(0)
+    private var samplingEnabled = true
     private val position = IntArray(2)
+
     private val clip = Rect()
     fun refresh() { revision.intValue++ }
+    fun setSamplingEnabled(enabled: Boolean): Boolean {
+        if (samplingEnabled == enabled) return false
+        samplingEnabled = enabled
+        refresh()
+        return true
+    }
     fun updatePage(page: ViewGroup) {
         if (this.page === page) return
         this.page = page
@@ -39,6 +47,7 @@ internal class GlasmioViewBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
     ) {
         revision.intValue // Subscribe the draw, not the whole composition.
+        if (!samplingEnabled) return
         val canvas = drawContext.canvas.nativeCanvas
         if (canvas !is RecordingCanvas || !page.isShown) return
         val save = canvas.save()

@@ -111,6 +111,7 @@ internal class GlasmioPanel(
         requested = false
         source.updatePage(page)
     }
+    fun setSamplingEnabled(enabled: Boolean): Boolean = source.setSamplingEnabled(enabled)
     fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?) {
         val iconRevision = if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.iconRevision() else -1
         if (items != tabs || selected !== key || dark != night || this.accent != accent ||
