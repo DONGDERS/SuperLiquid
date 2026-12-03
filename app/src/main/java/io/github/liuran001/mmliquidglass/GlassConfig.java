@@ -70,6 +70,10 @@ public final class GlassConfig {
     private static volatile String tabCatalogToken = "";
     private static volatile org.json.JSONObject tabLabels = new org.json.JSONObject();
 
+    static String tabLabelsRevision() {
+        return tabLabels.toString();
+    }
+
     static String tabLabel(String key, String fallback) {
         String label = tabLabels.optString(key, fallback);
         return TabCatalogRules.validText(label) ? label : fallback;

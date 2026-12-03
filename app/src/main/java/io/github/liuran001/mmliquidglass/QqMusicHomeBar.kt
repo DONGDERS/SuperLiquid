@@ -60,7 +60,7 @@ internal object QqMusicHomeBar {
                 glass = it
                 deadline = SystemClock.uptimeMillis() + 1800
             }
-            val prefs = GlassConfig.tabOrder + "|" + GlassConfig.tabHidden + GlassConfig.tabLabels.toString()
+            val prefs = GlassConfig.tabOrder + "|" + GlassConfig.tabHidden + GlassConfig.tabLabelsRevision()
             if (cells != native || config?.contentEquals(prefs) != true) {
                 config = prefs
                 cells = native
