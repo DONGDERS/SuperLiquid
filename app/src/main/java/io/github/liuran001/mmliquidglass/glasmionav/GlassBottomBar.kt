@@ -93,6 +93,10 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 import android.util.Log
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import android.os.SystemClock
+import androidx.compose.runtime.setValue
+import io.github.liuran001.mmliquidglass.NavigationSelectionHandoff
 import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.abs
@@ -295,16 +299,33 @@ fun <T> GlasmioNavigationBar(
         derivedStateOf { compactState.value > 0f }
     }
     val onSelectedState = rememberUpdatedState(onSelected)
-    val stableOnSelected: (T) -> Unit = remember {
-        { key -> onSelectedState.value(key) }
-    }
     val stableItems = remember(items) { StableGlassTabItems(items) }
     val tabItems = stableItems.values
+    val selectionKeys = tabItems.map { it.key }
+    var handoff by remember(selectionKeys.toSet()) { mutableStateOf(NavigationSelectionHandoff<T>()) }
+    val hostSelection = rememberUpdatedState(selectedKey)
+    val effectiveKey = handoff.reconcile(selectedKey, SystemClock.uptimeMillis()).selectedOr(selectedKey)
+    LaunchedEffect(selectedKey, handoff) {
+        val observed = handoff.reconcile(selectedKey, SystemClock.uptimeMillis())
+        if (observed !== handoff) handoff = observed
+        else if (handoff.isPending) {
+            delay((handoff.deadline() - SystemClock.uptimeMillis()).coerceAtLeast(1L))
+            handoff = handoff.reconcile(hostSelection.value, SystemClock.uptimeMillis())
+        }
+    }
+    val stableOnSelected: (T) -> Unit = { key ->
+        handoff = handoff.request(key, hostSelection.value, SystemClock.uptimeMillis())
+        try { onSelectedState.value(key) }
+        catch (failure: Throwable) {
+            handoff = NavigationSelectionHandoff()
+            throw failure
+        }
+    }
     val nativeSelection = LocalNativeNavigationSelection.current
     val hasViewContent = LocalNavigationViewContent.current != null
     val textOnly = LocalNavigationTextOnly.current
     val nativeShortItems = !hasViewContent && !textOnly && hasNativeShortTabs(tabItems)
-    val selectedItemIndex = tabItems.indexOfFirst { it.key == selectedKey }
+    val selectedItemIndex = tabItems.indexOfFirst { it.key == effectiveKey }
     val hasSelection = selectedItemIndex >= 0
     val selectedIndex = selectedItemIndex.coerceAtLeast(0)
     val selectedItem = tabItems[selectedIndex]
@@ -339,6 +360,7 @@ fun <T> GlasmioNavigationBar(
     val selectedIndexState = rememberUpdatedState(selectedIndex)
     val selectedItemIndexState = rememberUpdatedState(selectedItemIndex)
     val tabItemsState = rememberUpdatedState(tabItems)
+    val requestSelection = rememberUpdatedState(stableOnSelected)
 
     val dragCoordinateSpace = remember { mutableStateOf<LayoutCoordinates?>(null) }
     ProvideGlassMaterialContext(materialContext) {
@@ -454,13 +476,12 @@ fun <T> GlasmioNavigationBar(
                     // A drag commits the same anchored center that it previews, not the fingertip.
                     val releaseCenter = if (nativeSelection && !tap) logicalX - touchAnchor * geometry.widthPx else logicalX
                     val target = if (compact) selectedIndexState.value else touchedIndex(releaseCenter)
-                    val resting = if (nativeSelection) selectedIndexState.value else target
-                    moveTo(geometry.center(resting.toFloat()), geometry.widthPx)
+                    moveTo(geometry.center(target.toFloat()), geometry.widthPx)
                     if (nativeSelection) Log.i("LiquidGlass", "QQMusicNav release tap=$tap target=$target shown=${selectedItemIndexState.value}")
                     if (compact) {
                         onExpandState.value()
                     } else if (tap || target != selectedItemIndexState.value) {
-                        stableOnSelected(tabItemsState.value[target].key)
+                        requestSelection.value(tabItemsState.value[target].key)
                     }
                     settlePlatter()
                 },
@@ -937,7 +958,7 @@ fun <T> GlasmioNavigationBar(
                     Box(Modifier.fillMaxSize().graphicsLayer(pressLayerBlock)) {
                         FullTabContent(
                             items = stableItems,
-                            selectedKey = selectedKey,
+                            selectedKey = effectiveKey,
                             onSelected = onUserSelected,
                             enabled = !compactMode,
                             alpha = tabContentAlpha,
@@ -1017,7 +1038,7 @@ fun <T> GlasmioNavigationBar(
                     ) {
                         FullTabContent(
                             items = stableItems,
-                            selectedKey = selectedKey,
+                            selectedKey = effectiveKey,
                             onSelected = onUserSelected,
                             enabled = false,
                             alpha = tabContentAlpha,

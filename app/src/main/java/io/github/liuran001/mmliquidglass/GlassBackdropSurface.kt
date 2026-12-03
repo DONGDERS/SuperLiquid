@@ -1,0 +1,75 @@
+package io.github.liuran001.mmliquidglass
+
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+
+internal class GlassBackdropSurface(
+    parent: FrameLayout, page: ViewGroup, extremeMode: Boolean, night: Boolean,
+) : FrameLayout(parent.context) {
+    private var failure = false
+    private val standard: LiquidGlassPanel?
+    private val host: LiquidGlassHostLayout?
+    private val extreme: GlasmioPanel?
+    private var dark = night
+
+    init {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        clipChildren = false
+        clipToPadding = false
+        if (extremeMode) {
+            standard = null
+            host = null
+            extreme = GlasmioPanel(context, page, night, {}, {
+                failure = true
+                LiquidGlassModule.logErr("Glass background failed", it)
+            }, backgroundOnly = true)
+            addView(extreme, LayoutParams(-1, -1))
+        } else {
+            extreme = null
+            val panel = LiquidGlassPanel(context, page, resources.displayMetrics.density, night).apply {
+                useAppTuning()
+            }
+            standard = panel
+            host = LiquidGlassHostLayout(context, page, null).apply {
+                setupShadow(resources.displayMetrics.density, night)
+                clipChildren = false
+                clipToPadding = false
+                addView(panel, LayoutParams(-1, -1))
+                setGlassTuner(object : LiquidGlassHostLayout.GlassTuner {
+                    override fun onSize(width: Int, height: Int, radius: Float) { panel.invalidate() }
+                    override fun onTheme(dark: Boolean) { panel.setTheme(dark) }
+                })
+            }
+            addView(host, LayoutParams(-1, -1))
+        }
+    }
+
+    fun place(left: Int, top: Int, width: Int, height: Int, night: Boolean) {
+        val pad = host?.shadowPad() ?: 0
+        val nextWidth = width + 2 * pad
+        val nextHeight = height + 2 * pad
+        val current = layoutParams as? LayoutParams
+        if (current == null || current.width != nextWidth || current.height != nextHeight ||
+            current.leftMargin != left - pad || current.topMargin != top - pad) {
+            layoutParams = LayoutParams(nextWidth, nextHeight).apply {
+                leftMargin = left - pad
+                topMargin = top - pad
+            }
+        }
+        if (dark != night) {
+            dark = night
+            standard?.setTheme(night)
+            host?.syncExternalTheme(night)
+        }
+        extreme?.updateButton(night)
+    }
+
+    fun drawn(): Boolean = isLaidOut && !isLayoutRequested &&
+        width == layoutParams?.width && height == layoutParams?.height &&
+        (standard?.hasDrawnGlass() == true || extreme?.hasDrawnSurface == true)
+    fun failed(): Boolean = failure || standard?.isRenderingSupported() == false
+    fun close() { (parent as? ViewGroup)?.removeView(this) }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+}

@@ -72,27 +72,33 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private float mDragStartValue;
     private boolean mDragging;
     private boolean mReleasePending;
-    private View mAwaitingTab;
-    private View mAwaitingFrom;
-    private long mAwaitingUntil;
+    private NavigationSelectionHandoff<View> mSelection = new NavigationSelectionHandoff<>();
 
     /** Keep the gesture target until the host actually publishes its new selection. */
     void awaitNativeSelection(View tab) {
-        HostApp app = LiquidGlassModule.app();
-        if ((app != HostApp.STEAM && app != HostApp.QQMUSIC) || tab == null || tab.isSelected()) return;
+        if (tab == null) return;
         ViewGroup row = mTabRowRef.get();
         if (row == null || tab.getParent() != row) return;
-        if (mAwaitingTab == tab) return; // The posted click must not extend the deadline.
-        mAwaitingTab = tab;
-        mAwaitingFrom = TabBarBridge.tabAt(row, TabBarBridge.selectedIndex(row));
-        mAwaitingUntil = android.os.SystemClock.uptimeMillis() + 1000L;
+        mSelection = mSelection.request(tab, TabBarBridge.tabAt(row, TabBarBridge.selectedIndex(row)),
+                android.os.SystemClock.uptimeMillis());
         schedule();
     }
 
     private void clearAwaitingSelection() {
-        mAwaitingTab = null;
-        mAwaitingFrom = null;
-        mAwaitingUntil = 0L;
+        mSelection = new NavigationSelectionHandoff<>();
+    }
+
+    int resolveSelectionIndex(int index) {
+        ViewGroup row = mTabRowRef.get();
+        View actual = TabBarBridge.tabAt(row, index);
+        View pending = mSelection.selectedOr(actual);
+        if (pending != null && pending.getParent() != row) clearAwaitingSelection();
+        mSelection = mSelection.reconcile(actual, android.os.SystemClock.uptimeMillis());
+        View selected = mSelection.selectedOr(actual);
+        for (int slot = 0; slot < tabCount(row); slot++) {
+            if (TabBarBridge.tabAt(row, slot) == selected) return slot;
+        }
+        return index;
     }
 
     private long mLastFrameNs;
@@ -171,7 +177,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         return "value=" + mValue.value() + " target=" + mValue.target()
                 + " dragging=" + mDragging + " scheduled=" + mFrameScheduled
                 + " release=" + mReleasePending
-                + " awaiting=" + (mAwaitingTab != null)
+                + " awaiting=" + mSelection.isPending()
                 + " x=" + (droplet == null ? Float.NaN : droplet.getTranslationX());
     }
 
@@ -187,11 +193,6 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         ViewGroup tabRow = mTabRowRef.get();
         View tab = TabBarBridge.tabAt(tabRow, index);
         if (tab == null || tab.getWidth() <= 0 || tabWidth(tabRow) <= 0f) return false;
-        if (mAwaitingTab != null) {
-            if (tab != mAwaitingTab && tab == mAwaitingFrom
-                    && android.os.SystemClock.uptimeMillis() < mAwaitingUntil) return false;
-            clearAwaitingSelection();
-        }
         float target = index;
         // Releasing a drag already aimed the spring here, and the resulting
         // performClick() bounces the selection straight back at us. Without this
@@ -244,7 +245,6 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 float dx = ev.getX() - mDownX;
                 float dy = ev.getY() - mDownY;
                 if (Math.abs(dx) > mTouchSlop && Math.abs(dx) > Math.abs(dy)) {
-                    clearAwaitingSelection();
                     mDragging = true;
                     mDragStartValue = mValue.target();
                     press();
@@ -376,8 +376,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
 
         apply();
         maybeFinishRelease();
-        if (mAwaitingTab != null) {
-            if (android.os.SystemClock.uptimeMillis() >= mAwaitingUntil) clearAwaitingSelection();
+        if (mSelection.isPending()) {
+            if (android.os.SystemClock.uptimeMillis() >= mSelection.deadline()) clearAwaitingSelection();
             LiquidGlassInstaller.requestSelectionSync();
         }
 
@@ -387,7 +387,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         running |= mPress.isRunning() || mScaleX.isRunning() || mScaleY.isRunning()
                 || mValue.isRunning() || mVelocity.isRunning();
 
-        if (running || mReleasePending || mDragging || mAwaitingTab != null) {
+        if (running || mReleasePending || mDragging || mSelection.isPending()) {
             mFrameScheduled = true;
             Choreographer.getInstance().postFrameCallback(this::onFrame);
         }

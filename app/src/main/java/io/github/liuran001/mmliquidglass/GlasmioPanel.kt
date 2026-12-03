@@ -56,11 +56,14 @@ internal class GlasmioPanel(
     private val actionIconColor: Int? = null,
     private val actionDrawOutsetPx: Int = 0,
     private val navigationTextOnly: Boolean = false,
+    private val backgroundOnly: Boolean = false,
 
 ) : FrameLayout(context) {
     var hasDrawnAction = false
         private set
     var hasDrawnNavigation = false
+        private set
+    var hasDrawnSurface = false
         private set
     private var dark by mutableStateOf(night)
     private var blur by mutableStateOf(configuredBlur())
@@ -73,6 +76,7 @@ internal class GlasmioPanel(
     }
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
     fun updateButton(night: Boolean) {
+        blur = configuredBlur()
         if (dark == night) return
         dark = night
         source.refresh()
@@ -141,6 +145,7 @@ internal class GlasmioPanel(
         removeAllViews()
         hasDrawnAction = false
         hasDrawnNavigation = false
+        hasDrawnSurface = false
         val local = GlasmioOwner().also { owner = it }
         setViewTreeLifecycleOwner(local)
         setViewTreeSavedStateRegistryOwner(local)
@@ -151,6 +156,24 @@ internal class GlasmioPanel(
             compose.setContent {
                 val tabs = items
                 val expanded = remember { mutableStateOf(0f) }
+                if (backgroundOnly) {
+                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark)) {
+                        io.github.neoruaa.glasmio.glass.GlassSurface(
+                            modifier = Modifier.fillMaxSize().drawWithContent {
+                                drawContent()
+                                if (firstDraw && size.width > 0f && size.height > 0f) {
+                                    firstDraw = false
+                                    hasDrawnSurface = true
+                                    postInvalidateOnAnimation()
+                                }
+                            },
+                            backdrop = source,
+                            shape = com.kyant.shapes.Capsule(),
+                            frostRadius = blur,
+                        ) {}
+                    }
+                    return@setContent
+                }
                 if (onAdd != null) {
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark)) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

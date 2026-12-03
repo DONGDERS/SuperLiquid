@@ -14,6 +14,7 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
     private val rootPosition = IntArray(2)
     private var standard: LiquidGlassInstaller.StandardTabBinding? = null
     private var extreme: GlasmioNavigationInstaller? = null
+    private val player = QqMusicPlayerGlass(dock, extremeMode)
     private val density = root.resources.displayMetrics.density
 
     init {
@@ -36,6 +37,11 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
 
     private fun offset(dp: Int): Int = (dp.coerceIn(-120, 120) * density).roundToInt()
     fun update(dock: QqMusicDock, count: Int, selection: Int) {
+        try { player.update() }
+        catch (failure: Throwable) {
+            player.close()
+            throw failure
+        }
         dock.row.getLocationInWindow(stockPosition)
         root.getLocationInWindow(rootPosition)
         val insets = root.rootWindowInsets
@@ -69,6 +75,7 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
     fun drawn(): Boolean = standard?.hasDrawn() == true ||
         (extreme?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
     fun close() {
+        player.close()
         standard?.close()
         extreme?.close()
         root.removeView(layer)

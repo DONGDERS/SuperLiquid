@@ -2066,6 +2066,7 @@ final class LiquidGlassInstaller {
         if (tabRow == null || (!positioned && scheduleTabStructureRefreshIfNeeded(host))) return;
         TabBarBridge.tracePagerState(sPagerRef.get());
         int sel = visibleTabSelection(tabRow);
+        if (sDrag != null) sel = sDrag.resolveSelectionIndex(sel);
         traceSelection(host, tabRow, sel);
         if (sel < 0 || sDrag == null) {
             if (sel < 0 && (positioned || NativeTabLayout.hasOrder(tabRow))) {

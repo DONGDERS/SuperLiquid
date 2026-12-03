@@ -29,6 +29,7 @@ internal object QqMusicHomeBar {
         private var deadline = 0L
         private var nativeSelection: QqMusicNativeSelection? = null
         private var lastNativeSelection: View? = null
+        private var selection = NavigationSelectionHandoff<View>()
         private var reportedSelection = Int.MIN_VALUE
         private var reportedSlot = Int.MIN_VALUE
         private var reportedDraw = false
@@ -75,6 +76,7 @@ internal object QqMusicHomeBar {
             }
             val prefs = GlassConfig.tabOrder + "|" + GlassConfig.tabHidden + GlassConfig.tabLabelsRevision()
             if (cells != native || config?.contentEquals(prefs) != true) {
+                selection = NavigationSelectionHandoff()
                 config = prefs
                 cells = native
                 tabs = QqMusicTab.shown(native).map { (cell, label) -> QqMusicTab(cell, label, mode, ::click) }
@@ -82,9 +84,11 @@ internal object QqMusicHomeBar {
                 rendering.replace(tabs)
             }
             val model = nativeSelection?.selected(native)
-            val selected = if (mode) {
+            val actual = if (mode) {
                 model ?: lastNativeSelection?.takeIf { it in native } ?: native.firstOrNull { it.isSelected }
             } else native.firstOrNull { it.isSelected }
+            selection = selection.reconcile(actual, SystemClock.uptimeMillis())
+            val selected = selection.selectedOr(actual)
             if (model != null) lastNativeSelection = model
             tabs.forEach { tab ->
                 val picked = tab.native === selected
@@ -122,7 +126,10 @@ internal object QqMusicHomeBar {
             val diagnostic = glass?.extremeMode == true
             val before = if (diagnostic) modelSlot() else -1
             val target = cells.indexOf(tab.native)
+            val actual = nativeSelection?.selected(cells) ?: cells.firstOrNull { it.isSelected }
+            selection = selection.request(tab.native, actual, SystemClock.uptimeMillis())
             val handled = tab.native.performClick()
+            if (!handled) selection = NavigationSelectionHandoff()
             if (diagnostic) {
                 val id = ++clickId
                 trace("click id=$id target=$target before=$before handled=$handled immediate=${modelSlot()}")
@@ -143,6 +150,7 @@ internal object QqMusicHomeBar {
             cells = emptyList(); tabs = emptyList(); config = null
             nativeSelection = null
             lastNativeSelection = null
+            selection = NavigationSelectionHandoff()
             reportedSelection = Int.MIN_VALUE
             reportedSlot = Int.MIN_VALUE
             reportedDraw = false
