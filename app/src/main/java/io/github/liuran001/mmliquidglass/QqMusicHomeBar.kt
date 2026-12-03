@@ -27,6 +27,7 @@ internal object QqMusicHomeBar {
         private var tabs = emptyList<QqMusicTab>()
         private var config: Array<String>? = null
         private var deadline = 0L
+        private var nativeSelection: QqMusicNativeSelection? = null
         private var lastNativeSelection: View? = null
         private var reportedSelection = Int.MIN_VALUE
         private var reportedSlot = Int.MIN_VALUE
@@ -62,7 +63,10 @@ internal object QqMusicHomeBar {
             if (failedMode == mode) return
             failedMode = null
             if (dock?.valid(root) != true || glass?.extremeMode != mode) clear()
-            val target = dock ?: QqMusicDock.find(root)?.also { dock = it } ?: return
+            val target = dock ?: QqMusicDock.find(root)?.also {
+                dock = it
+                if (mode) nativeSelection = QqMusicNativeSelection(it)
+            } ?: return
             val native = target.cells()
             val rendering = glass ?: QqMusicGlass(root, target, mode).also {
                 glass = it
@@ -73,23 +77,26 @@ internal object QqMusicHomeBar {
             if (cells != native || config?.contentEquals(prefs) != true) {
                 config = prefs
                 cells = native
-                tabs = QqMusicTab.shown(native).map { (cell, label) -> QqMusicTab(cell, label, ::click) }
+                tabs = QqMusicTab.shown(native).map { (cell, label) -> QqMusicTab(cell, label, mode, ::click) }
                 check(tabs.size >= 2)
                 rendering.replace(tabs)
             }
-            val selected = native.firstOrNull { it.isSelected }
+            val model = nativeSelection?.selected(native)
+            val selected = if (mode) {
+                model ?: lastNativeSelection?.takeIf { it in native } ?: native.firstOrNull { it.isSelected }
+            } else native.firstOrNull { it.isSelected }
+            if (model != null) lastNativeSelection = model
             tabs.forEach { tab ->
                 val picked = tab.native === selected
                 if (picked != tab.isSelected) tab.isSelected = picked
+                tab.updateArtwork()
                 if (tab.native.isDirty) tab.invalidate()
             }
-            if (selected != null) lastNativeSelection = selected
-            // QQ Music starts on Home (native slot 0). Bootstrap only while the host has
-            // not published a selection; never replace a known or reordered native slot.
-            val active = selected ?: lastNativeSelection?.takeIf { it in native } ?: native.first()
+            // Bootstrap only while no host selection is known.
+            val active = selected ?: native.first()
             val slot = if (mode) tabs.indexOfFirst { it.native === active } else -1
             if (mode) {
-                val actual = selected?.let(native::indexOf) ?: -1
+                val actual = model?.let(native::indexOf) ?: -1
                 if (reportedSelection != actual || reportedSlot != slot) {
                     trace("selection native=$actual capsule=$slot")
                     reportedSelection = actual
@@ -113,25 +120,28 @@ internal object QqMusicHomeBar {
             if (tab !in tabs || tab.native.parent !== dock?.row || !tab.native.isEnabled) return
             glass?.awaitNative(tab)
             val diagnostic = glass?.extremeMode == true
-            val before = cells.indexOfFirst { it.isSelected }
+            val before = if (diagnostic) modelSlot() else -1
             val target = cells.indexOf(tab.native)
             val handled = tab.native.performClick()
             if (diagnostic) {
                 val id = ++clickId
-                trace("click id=$id target=$target before=$before handled=$handled immediate=${cells.indexOfFirst { it.isSelected }}")
+                trace("click id=$id target=$target before=$before handled=$handled immediate=${modelSlot()}")
                 clickProbe?.let(root::removeCallbacks)
                 val probe = Runnable {
-                    trace("click check id=$id target=$target actual=${cells.indexOfFirst { it.isSelected }}")
+                    trace("click check id=$id target=$target actual=${modelSlot()}")
                 }
                 clickProbe = probe
                 root.postDelayed(probe, 800L) // Diagnostic only; never moves the lens.
             }
             root.postInvalidateOnAnimation()
         }
+        private fun modelSlot(): Int = nativeSelection?.selected(cells)?.let(cells::indexOf) ?: -1
+
         private fun clear() {
             glass?.close(); glass = null
             dock?.restore(); dock = null
             cells = emptyList(); tabs = emptyList(); config = null
+            nativeSelection = null
             lastNativeSelection = null
             reportedSelection = Int.MIN_VALUE
             reportedSlot = Int.MIN_VALUE

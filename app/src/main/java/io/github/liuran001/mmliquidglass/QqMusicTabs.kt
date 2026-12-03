@@ -6,7 +6,13 @@ import android.widget.ImageView
 import kotlin.math.min
 
 /** Draws the native cell's live artwork, without moving it or changing its native slot. */
-internal class QqMusicTab(val native: View, label: String, click: (QqMusicTab) -> Unit) : View(native.context) {
+internal class QqMusicTab(
+    val native: View, label: String, extremeMode: Boolean, click: (QqMusicTab) -> Unit,
+) : View(native.context) {
+    private val artwork = if (extremeMode) QqMusicPagArtwork(native) else null
+
+    fun updateArtwork() { artwork?.update() }
+    fun observeArtwork() { artwork?.observe() }
     init {
         contentDescription = label
         setOnClickListener { click(this) }
@@ -31,6 +37,7 @@ internal class QqMusicTab(val native: View, label: String, click: (QqMusicTab) -
             canvas.translate((width - w * scale) / 2f, (height - h * scale) / 2f)
             canvas.scale(scale, scale)
             native.draw(canvas)
+            artwork?.drawFallback(canvas)
         } finally { canvas.restoreToCount(save) }
     }
 

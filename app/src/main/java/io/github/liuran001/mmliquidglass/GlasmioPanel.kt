@@ -189,6 +189,7 @@ internal class GlasmioPanel(
                         if (key is View) ComposeCanvas(Modifier.fillMaxSize()) {
                             // Read in the draw phase to invalidate every recorded tab on selection changes.
                             contentRevision.intValue
+                            (key as? QqMusicTab)?.observeArtwork()
                             val width = key.width
                             val height = key.height
                             if (key.visibility == View.VISIBLE && width > 0 && height > 0) {
