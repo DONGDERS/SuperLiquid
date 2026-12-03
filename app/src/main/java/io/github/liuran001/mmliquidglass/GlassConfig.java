@@ -91,11 +91,13 @@ public final class GlassConfig {
     static volatile boolean enabled = true;
     public static final int DEFAULT_KUGOU_PLAYER_LIFT_DP = 20;
     public static final int DEFAULT_QQMUSIC_PLAYER_LIFT_DP = 20;
+    public static final int DEFAULT_QQMUSIC_VIDEO_LIFT_DP = 0;
     public static final int DEFAULT_RAILWAY_OFFSET_DP = 3;
     public static final int DEFAULT_RAILWAY_NOTICE_LIFT_DP = 16;
     static volatile int railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
     static volatile int kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
     static volatile int qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
+    static volatile int qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
 
     private static volatile String keyPrefix = "";
     private static volatile boolean moduleLayerRead = false;
@@ -228,6 +230,7 @@ public final class GlassConfig {
         extremePerformance = false;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
+        qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
         barOffsetXDp = 0;
@@ -317,6 +320,7 @@ public final class GlassConfig {
         }
         if ("qqmusic".equals(keyPrefix)) {
             qqMusicPlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_QQMUSIC_PLAYER_LIFT_DP)));
+            qqMusicVideoLiftDp = Math.max(0, Math.min(96, p.getInt(k("video_lift_dp"), DEFAULT_QQMUSIC_VIDEO_LIFT_DP)));
         }
         if ("kugou".equals(keyPrefix)) {
             kugouPlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_KUGOU_PLAYER_LIFT_DP)));

@@ -49,6 +49,7 @@ object ConfigBackup {
         })
         root.put("qqmusic", appCfg(Config.qqmusic).apply {
             put("playerLiftDp", Config.qqMusicPlayerLiftDp)
+            put("videoLiftDp", Config.qqMusicVideoLiftDp)
         })
         root.put("heybox", appCfg(Config.heybox).apply {
             writePlus(Config.heyboxPlus)
@@ -133,6 +134,8 @@ object ConfigBackup {
             Config.setApp("qqmusic", cfg)
             runCatching { root.getJSONObject("qqmusic").getInt("playerLiftDp") }
                 .getOrNull()?.let(Config::setQqMusicPlayerLiftDp)
+            runCatching { root.getJSONObject("qqmusic").getInt("videoLiftDp") }
+                .getOrNull()?.let(Config::setQqMusicVideoLiftDp)
             applied++
         }
         app("heybox")?.let {

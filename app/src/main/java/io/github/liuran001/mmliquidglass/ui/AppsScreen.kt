@@ -193,12 +193,20 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                         0f..48f,
                         steps = 47, grouped = grouped,
                     ) { Config.setRailwayNoticeLiftDp(it.toInt()) }
-                    "qqmusic" -> LSliderRow(
-                        stringResourceCompat(R.string.apps_kugou_player_lift),
-                        Config.qqMusicPlayerLiftDp.toFloat(),
-                        0f..48f,
-                        steps = 47, grouped = grouped,
-                    ) { Config.setQqMusicPlayerLiftDp(it.toInt()) }
+                    "qqmusic" -> {
+                        LSliderRow(
+                            stringResourceCompat(R.string.apps_kugou_player_lift),
+                            Config.qqMusicPlayerLiftDp.toFloat(),
+                            0f..48f,
+                            steps = 47, grouped = grouped,
+                        ) { Config.setQqMusicPlayerLiftDp(it.toInt()) }
+                        LSliderRow(
+                            stringResourceCompat(R.string.apps_qqmusic_video_lift),
+                            Config.qqMusicVideoLiftDp.toFloat(),
+                            0f..96f,
+                            steps = 95, grouped = grouped,
+                        ) { Config.setQqMusicVideoLiftDp(it.toInt()) }
+                    }
                     "kugou" -> LSliderRow(
                         stringResourceCompat(R.string.apps_kugou_player_lift),
                         Config.kugouPlayerLiftDp.toFloat(),

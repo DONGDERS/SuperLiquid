@@ -452,6 +452,16 @@ final class LiquidGlassInstaller {
                     && sDropletRef.get() instanceof DropletPanel droplet && droplet.hasDrawnCapsule();
         }
 
+        String diagnostics() {
+            return "standard bound=" + (this == sPositionedTabs) + " failed=" + isFailed()
+                    + " host=" + host.getWidth() + "x" + host.getHeight()
+                    + " row=" + row.getWidth() + "x" + row.getHeight()
+                    + " selected=" + TabBarBridge.selectedIndex(row)
+                    + " background=" + (sGlassRef.get() instanceof LiquidGlassPanel glass && glass.hasDrawnGlass())
+                    + " capsule=" + (sDropletRef.get() instanceof DropletPanel droplet && droplet.hasDrawnCapsule())
+                    + " " + (sDrag == null ? "no-controller" : sDrag.selectionDiagnostics());
+        }
+
         void refresh() {
             View glass = sGlassRef.get();
             if (this == sPositionedTabs && glass != null) glass.invalidate();

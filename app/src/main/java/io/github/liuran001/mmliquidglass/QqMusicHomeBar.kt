@@ -66,13 +66,13 @@ internal object QqMusicHomeBar {
             if (dock?.valid(root) != true || glass?.extremeMode != mode) clear()
             val target = dock ?: QqMusicDock.find(root)?.also {
                 dock = it
-                if (mode) nativeSelection = QqMusicNativeSelection(it)
+                nativeSelection = QqMusicNativeSelection(it)
             } ?: return
             val native = target.cells()
             val rendering = glass ?: QqMusicGlass(root, target, mode).also {
                 glass = it
                 deadline = SystemClock.uptimeMillis() + 1800
-                if (mode) trace("mount nativeTabs=${native.size}")
+                trace("mount mode=${if (mode) "extreme" else "standard"} nativeTabs=${native.size}")
             }
             val prefs = GlassConfig.tabOrder + "|" + GlassConfig.tabHidden + GlassConfig.tabLabelsRevision()
             if (cells != native || config?.contentEquals(prefs) != true) {
@@ -84,9 +84,8 @@ internal object QqMusicHomeBar {
                 rendering.replace(tabs)
             }
             val model = nativeSelection?.selected(native)
-            val actual = if (mode) {
-                model ?: lastNativeSelection?.takeIf { it in native } ?: native.firstOrNull { it.isSelected }
-            } else native.firstOrNull { it.isSelected }
+            val actual = model ?: lastNativeSelection?.takeIf { it in native }
+                ?: native.firstOrNull { it.isSelected } ?: native.first()
             selection = selection.reconcile(actual, SystemClock.uptimeMillis())
             val selected = selection.selectedOr(actual)
             if (model != null) lastNativeSelection = model
@@ -99,31 +98,31 @@ internal object QqMusicHomeBar {
             // Bootstrap only while no host selection is known.
             val active = selected ?: native.first()
             val slot = if (mode) tabs.indexOfFirst { it.native === active } else -1
-            if (mode) {
-                val actual = model?.let(native::indexOf) ?: -1
-                if (reportedSelection != actual || reportedSlot != slot) {
-                    trace("selection native=$actual capsule=$slot")
-                    reportedSelection = actual
-                    reportedSlot = slot
-                }
+            val actualSlot = model?.let(native::indexOf) ?: -1
+            val shownSlot = tabs.indexOfFirst { it.native === active }
+            if (reportedSelection != actualSlot || reportedSlot != shownSlot) {
+                trace("selection native=$actualSlot capsule=$shownSlot")
+                reportedSelection = actualSlot
+                reportedSlot = shownSlot
             }
             rendering.update(target, tabs.size, slot)
             check(!rendering.failed()) { "renderer failed" }
             if (rendering.drawn()) {
-                if (mode && !reportedDraw) {
+                if (!reportedDraw) {
                     reportedDraw = true
-                    trace("first draw native=$reportedSelection capsule=$slot")
+                    trace("first draw native=$reportedSelection capsule=$shownSlot")
                 }
                 target.suppress((GlassConfig.qqMusicPlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
+                rendering.adjustVideo()
             } else {
-                check(SystemClock.uptimeMillis() <= deadline) { "first draw timed out" }
+                check(SystemClock.uptimeMillis() <= deadline) { "first draw timed out: ${rendering.diagnostics()}" }
                 root.postInvalidateOnAnimation()
             }
         }
         private fun click(tab: QqMusicTab) {
             if (tab !in tabs || tab.native.parent !== dock?.row || !tab.native.isEnabled) return
             glass?.awaitNative(tab)
-            val diagnostic = glass?.extremeMode == true
+            val diagnostic = glass != null
             val before = if (diagnostic) modelSlot() else -1
             val target = cells.indexOf(tab.native)
             val actual = nativeSelection?.selected(cells) ?: cells.firstOrNull { it.isSelected }

@@ -9,6 +9,7 @@ import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_KUGOU_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_PLAYER_LIFT_DP
+import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_VIDEO_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_OFFSET_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT_DP
 
@@ -135,6 +136,8 @@ object Config {
     private val _qqMusicPlayerLiftDp = mutableStateOf(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
     val kugouPlayerLiftDp: Int get() = _kugouPlayerLiftDp.value
     val qqMusicPlayerLiftDp: Int get() = _qqMusicPlayerLiftDp.value
+    private val _qqMusicVideoLiftDp = mutableStateOf(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
+    val qqMusicVideoLiftDp: Int get() = _qqMusicVideoLiftDp.value
     private val _heybox = mutableStateOf(AppCfg(widthScale = 0.5f))
     val heybox: AppCfg get() = _heybox.value
 
@@ -295,6 +298,13 @@ object Config {
         hookPrefs?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
     }
 
+    fun setQqMusicVideoLiftDp(value: Int) {
+        val dp = value.coerceIn(0, 96)
+        _qqMusicVideoLiftDp.value = dp
+        remotePrefs?.edit()?.putInt("qqmusic_video_lift_dp", dp)?.apply()
+        hookPrefs?.edit()?.putInt("qqmusic_video_lift_dp", dp)?.apply()
+    }
+
     fun setXhsPlus(cfg: PlusCfg) {
         _xhsPlus.value = cfg
         writePlus("xhs", cfg)
@@ -329,6 +339,7 @@ object Config {
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
         setQqMusicPlayerLiftDp(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
+        setQqMusicVideoLiftDp(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
         for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
             setTabLayout(key, TabLayout())
         }
@@ -404,6 +415,7 @@ object Config {
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
         _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
         _qqMusicPlayerLiftDp.value = p.getInt("qqmusic_player_lift_dp", DEFAULT_QQMUSIC_PLAYER_LIFT_DP).coerceIn(0, 48)
+        _qqMusicVideoLiftDp.value = p.getInt("qqmusic_video_lift_dp", DEFAULT_QQMUSIC_VIDEO_LIFT_DP).coerceIn(0, 96)
         _xhsPlus.value = readPlus(p, "xhs")
         _heyboxPlus.value = readPlus(p, "heybox")
         _tabs.value = mapOf(

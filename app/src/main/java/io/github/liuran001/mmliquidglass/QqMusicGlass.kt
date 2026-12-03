@@ -15,6 +15,9 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
     private var standard: LiquidGlassInstaller.StandardTabBinding? = null
     private var extreme: GlasmioNavigationInstaller? = null
     private val player = QqMusicPlayerGlass(dock, extremeMode)
+    private val video = QqMusicVideoLayout(root, dock)
+    private var barTopInWindow = 0
+    private var reportedGeometry = ""
     private val density = root.resources.displayMetrics.density
 
     init {
@@ -55,8 +58,19 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
         val scale = GlassConfig.pillScale.takeIf { it.isFinite() }?.coerceIn(.1f, 3f) ?: 1f
         val widthScale = GlassConfig.widthScale.takeIf { it.isFinite() }?.coerceIn(.5f, 1.2f) ?: 1f
         val night = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val width = ((82f * count + 8f) * density * scale * widthScale).roundToInt().coerceIn(1, root.width)
+        val reserve = if (extremeMode) (24f * density).roundToInt()
+            else 2 * LiquidGlassInstaller.standardTabSideInset(density)
+        val maxWidth = (root.width - reserve).coerceAtLeast(1)
+        val width = ((82f * count + 8f) * density * scale * widthScale).roundToInt().coerceIn(1, maxWidth)
         val height = (dock.row.height * scale).roundToInt().coerceIn(1, bottom)
+        barTopInWindow = rootPosition[1] + bottom - height
+        val geometry = "mode=${if (extremeMode) "extreme" else "standard"} " +
+            "size=${width}x$height top=${bottom - height} bottom=$bottom " +
+            "stockBottom=$stockBottom nav=$nav offset=${GlassConfig.barOffsetDp}"
+        if (reportedGeometry != geometry) {
+            reportedGeometry = geometry
+            LiquidGlassModule.log(android.util.Log.INFO, "QQMusicNav geometry $geometry")
+        }
         standard?.layout(((root.width - width) / 2 + offsetX).coerceIn(0, root.width - width),
             bottom - height, width, height, night)
         extreme?.let {
@@ -67,14 +81,24 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
                 strip.layout(0, 0, width, height)
             }
             it.show(true, true, night, root.height - bottom, offsetX, widthScale, scale, selection)
+            it.activePanel()?.let { panel ->
+                panel.getLocationInWindow(stockPosition)
+                barTopInWindow = stockPosition[1]
+            }
         }
     }
+
+    fun adjustVideo() { video.update(barTopInWindow) }
+
+    fun diagnostics(): String = standard?.diagnostics()
+        ?: "extreme failed=${failed()} drawn=${drawn()} top=$barTopInWindow"
 
     fun awaitNative(tab: QqMusicTab) { standard?.awaitNativeSelection(tab) }
     fun failed(): Boolean = standard?.isFailed() == true || extreme?.hasFailed() == true
     fun drawn(): Boolean = standard?.hasDrawn() == true ||
         (extreme?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
     fun close() {
+        video.close()
         player.close()
         standard?.close()
         extreme?.close()

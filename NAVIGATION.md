@@ -25,3 +25,22 @@ surface uses Glasmio `GlassSurface`. Bounds come from the native background and
 content, and only the page is sampled. The original background remains until
 glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
+
+QQ Music's portrait video feed uses `QqMusicVideoLayout` after the navigation's
+first successful draw. Its verified `iqx` / `ir8` ancestry is extended to fill the
+page and the sibling `bw3` bottom reserve is hidden. The `f4n` control cover keeps
+its native layout and touch handling, with its bottom margin adjusted to clear
+the actual navigation top. The video surface itself remains full height. QQ
+Music settings expose an additional 0–96 dp video control lift; zero keeps
+automatic navigation clearance. This setting is independent of mini-player lift
+and participates in preference reload, defaults, backup and restore. Adaptation
+is reasserted on pre-draw and reversed when leaving the feed, disabling glass,
+changing rendering mode, or detaching. Unknown ancestry and landscape are left
+to the host.
+
+Both QQ Music rendering modes read `QqMusicNativeSelection`, with the last known
+host item, native selected flags, and an initial first-item bootstrap as fallbacks.
+The proxy selection must be published before the standard installer's capsule
+can draw; treating a drawn background as a complete selection frame hides this
+failure. The first-draw timeout now includes renderer, proxy-row and capsule
+diagnostics, and both modes report selection and geometry transitions.
