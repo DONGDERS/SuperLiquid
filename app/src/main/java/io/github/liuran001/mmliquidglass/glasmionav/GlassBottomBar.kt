@@ -91,8 +91,7 @@ import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import android.util.Log
 import kotlinx.coroutines.launch
 import androidx.compose.ui.zIndex
 import kotlin.math.PI
@@ -414,7 +413,6 @@ fun <T> GlasmioNavigationBar(
         val currentPaddingPx = rememberUpdatedState(paddingPx)
         val offsetAnimation = remember { Animatable(0f) }
         val selectionPressOrigin = remember { mutableStateOf(true) }
-        val selectionReconcile = remember { mutableStateOf<Job?>(null) }
 
         fun logicalTouchX(position: Offset): Float =
             (if (isLtr) position.x else currentFullWidthPx.value - position.x) - currentPaddingPx.value
@@ -442,7 +440,6 @@ fun <T> GlasmioNavigationBar(
                 liftGrowthDp = indicatorLift.value,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
                 onDragStarted = { position ->
-                    selectionReconcile.value?.cancel()
                     selectionPressOrigin.value = compactState.value < 0.05f
                     val geometry = currentExpandedTabs.value
                     val logicalX = logicalTouchX(position)
@@ -452,30 +449,23 @@ fun <T> GlasmioNavigationBar(
                 },
                 onDragStopped = { position, tap ->
                     val compact = compactState.value >= 0.74f
-                    val target = if (compact) selectedIndexState.value else touchedIndex(logicalTouchX(position))
                     val geometry = currentExpandedTabs.value
-                    moveTo(geometry.center(target.toFloat()), geometry.widthPx)
+                    val logicalX = logicalTouchX(position)
+                    // A drag commits the same anchored center that it previews, not the fingertip.
+                    val releaseCenter = if (nativeSelection && !tap) logicalX - touchAnchor * geometry.widthPx else logicalX
+                    val target = if (compact) selectedIndexState.value else touchedIndex(releaseCenter)
+                    val resting = if (nativeSelection) selectedIndexState.value else target
+                    moveTo(geometry.center(resting.toFloat()), geometry.widthPx)
+                    if (nativeSelection) Log.i("LiquidGlass", "QQMusicNav release tap=$tap target=$target shown=${selectedItemIndexState.value}")
                     if (compact) {
                         onExpandState.value()
                     } else if (tap || target != selectedItemIndexState.value) {
                         stableOnSelected(tabItemsState.value[target].key)
-                        if (nativeSelection) {
-                            // Drag is a preview. A rejected native click must not leave the lens
-                            // parked over a tab whose page never became active.
-                            val motion = this
-                            selectionReconcile.value?.cancel()
-                            selectionReconcile.value = animationScope.launch {
-                                delay(400L)
-                                if (!motion.isDragging) {
-                                    val latest = currentExpandedTabs.value
-                                    motion.moveTo(latest.center(selectedIndexState.value.toFloat()), latest.widthPx)
-                                }
-                            }
-                        }
                     }
                     settlePlatter()
                 },
                 onDragCancelled = {
+                    if (nativeSelection) Log.i("LiquidGlass", "QQMusicNav gesture cancelled")
                     val geometry = currentExpandedTabs.value
                     moveTo(geometry.center(selectedIndexState.value.toFloat()), geometry.widthPx)
                     settlePlatter()
@@ -501,7 +491,6 @@ fun <T> GlasmioNavigationBar(
         }
         val previousExpandedTabs = remember(selectionMotion) { mutableStateOf(expandedTabs) }
         LaunchedEffect(selectedIndex, expandedTabs, selectionMotion) {
-            selectionReconcile.value?.cancel()
             val center = expandedTabs.center(selectedIndex.toFloat())
             // Route and preference updates only move the indicator. Navigation callbacks
             // belong to user input, including while the bar is fading out on a detail page.
@@ -851,7 +840,7 @@ fun <T> GlasmioNavigationBar(
         }
         // QQ Music's native artwork must not be sourced from a retained lens display list.
         // Keep the live foreground above the same Glasmio material throughout release.
-        val liftedTabs = if (nativeSelection) rememberLayerBackdrop() else tabsBackdrop
+        val liftedTabs = if (nativeSelection) null else tabsBackdrop
         val indicatorBackdropModifier = if (hasSelection && !indicatorSettled) {
             remember(
                 sourceBackdrop,
@@ -953,7 +942,7 @@ fun <T> GlasmioNavigationBar(
                             enabled = !compactMode,
                             alpha = tabContentAlpha,
                             selectedColorFilter = selectedIconColorFilterState,
-                            hideSelectedItem = true,
+                            hideSelectedItem = !nativeSelection,
                             expandedTabWidthPx = expandedTabWidthPx,
                             labelMaxWidth = labelMaxWidth,
                             compactTabWidthPx = compactInnerWidthPx / tabItems.size,
@@ -962,7 +951,7 @@ fun <T> GlasmioNavigationBar(
                             onItemIconBoundsChanged = onItemIconBoundsChanged,
                         )
                     }
-                    if (hasSelection || compactMode) MorphingSelectedNavigationItem(
+                    if ((!nativeSelection && hasSelection) || compactMode) MorphingSelectedNavigationItem(
                         item = selectedItem,
                         compactProgress = compactState,
                         fullWidthPx = fullWidthPx,

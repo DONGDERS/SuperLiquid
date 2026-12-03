@@ -35,7 +35,7 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
     }
 
     private fun offset(dp: Int): Int = (dp.coerceIn(-120, 120) * density).roundToInt()
-    fun update(dock: QqMusicDock, count: Int) {
+    fun update(dock: QqMusicDock, count: Int, selection: Int) {
         dock.row.getLocationInWindow(stockPosition)
         root.getLocationInWindow(rootPosition)
         val insets = root.rootWindowInsets
@@ -60,7 +60,7 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                 strip.layout(0, 0, width, height)
             }
-            it.show(true, true, night, root.height - bottom, offsetX, widthScale, scale)
+            it.show(true, true, night, root.height - bottom, offsetX, widthScale, scale, selection)
         }
     }
 

@@ -2,6 +2,7 @@ package io.github.liuran001.mmliquidglass
 
 import android.app.Activity
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -26,6 +27,13 @@ internal object QqMusicHomeBar {
         private var tabs = emptyList<QqMusicTab>()
         private var config: Array<String>? = null
         private var deadline = 0L
+        private var lastNativeSelection: View? = null
+        private var reportedSelection = Int.MIN_VALUE
+        private var reportedSlot = Int.MIN_VALUE
+        private var reportedDraw = false
+        private var clickProbe: Runnable? = null
+        private var clickId = 0
+        private fun trace(message: String) = LiquidGlassModule.log(Log.INFO, "QQMusicNav $message")
         private var failedMode: Boolean? = null
         private val guard = object : Runnable {
             override fun run() {
@@ -59,6 +67,7 @@ internal object QqMusicHomeBar {
             val rendering = glass ?: QqMusicGlass(root, target, mode).also {
                 glass = it
                 deadline = SystemClock.uptimeMillis() + 1800
+                if (mode) trace("mount nativeTabs=${native.size}")
             }
             val prefs = GlassConfig.tabOrder + "|" + GlassConfig.tabHidden + GlassConfig.tabLabelsRevision()
             if (cells != native || config?.contentEquals(prefs) != true) {
@@ -74,21 +83,61 @@ internal object QqMusicHomeBar {
                 if (picked != tab.isSelected) tab.isSelected = picked
                 if (tab.native.isDirty) tab.invalidate()
             }
-            rendering.update(target, tabs.size)
-            check(!rendering.failed())
-            if (rendering.drawn()) target.suppress((GlassConfig.qqMusicPlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
-            else { check(SystemClock.uptimeMillis() <= deadline); root.postInvalidateOnAnimation() }
+            if (selected != null) lastNativeSelection = selected
+            // QQ Music starts on Home (native slot 0). Bootstrap only while the host has
+            // not published a selection; never replace a known or reordered native slot.
+            val active = selected ?: lastNativeSelection?.takeIf { it in native } ?: native.first()
+            val slot = if (mode) tabs.indexOfFirst { it.native === active } else -1
+            if (mode) {
+                val actual = selected?.let(native::indexOf) ?: -1
+                if (reportedSelection != actual || reportedSlot != slot) {
+                    trace("selection native=$actual capsule=$slot")
+                    reportedSelection = actual
+                    reportedSlot = slot
+                }
+            }
+            rendering.update(target, tabs.size, slot)
+            check(!rendering.failed()) { "renderer failed" }
+            if (rendering.drawn()) {
+                if (mode && !reportedDraw) {
+                    reportedDraw = true
+                    trace("first draw native=$reportedSelection capsule=$slot")
+                }
+                target.suppress((GlassConfig.qqMusicPlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
+            } else {
+                check(SystemClock.uptimeMillis() <= deadline) { "first draw timed out" }
+                root.postInvalidateOnAnimation()
+            }
         }
         private fun click(tab: QqMusicTab) {
             if (tab !in tabs || tab.native.parent !== dock?.row || !tab.native.isEnabled) return
             glass?.awaitNative(tab)
-            tab.native.performClick()
+            val diagnostic = glass?.extremeMode == true
+            val before = cells.indexOfFirst { it.isSelected }
+            val target = cells.indexOf(tab.native)
+            val handled = tab.native.performClick()
+            if (diagnostic) {
+                val id = ++clickId
+                trace("click id=$id target=$target before=$before handled=$handled immediate=${cells.indexOfFirst { it.isSelected }}")
+                clickProbe?.let(root::removeCallbacks)
+                val probe = Runnable {
+                    trace("click check id=$id target=$target actual=${cells.indexOfFirst { it.isSelected }}")
+                }
+                clickProbe = probe
+                root.postDelayed(probe, 800L) // Diagnostic only; never moves the lens.
+            }
             root.postInvalidateOnAnimation()
         }
         private fun clear() {
             glass?.close(); glass = null
             dock?.restore(); dock = null
             cells = emptyList(); tabs = emptyList(); config = null
+            lastNativeSelection = null
+            reportedSelection = Int.MIN_VALUE
+            reportedSlot = Int.MIN_VALUE
+            reportedDraw = false
+            clickProbe?.let(root::removeCallbacks)
+            clickProbe = null
         }
         fun dispose() {
             root.removeCallbacks(guard)
