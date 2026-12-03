@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_KUGOU_PLAYER_LIFT_DP
+import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_OFFSET_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT_DP
 
@@ -113,7 +114,9 @@ object Config {
     val bili: BiliCfg get() = _bili.value
 
     private val _kugou = mutableStateOf(AppCfg())
+    private val _qqmusic = mutableStateOf(AppCfg())
     val kugou: AppCfg get() = _kugou.value
+    val qqmusic: AppCfg get() = _qqmusic.value
     private val _pinduoduo = mutableStateOf(AppCfg())
     val pinduoduo: AppCfg get() = _pinduoduo.value
     private val _taobao = mutableStateOf(AppCfg())
@@ -129,7 +132,9 @@ object Config {
     private val _railwayNoticeLiftDp = mutableStateOf(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
     val railwayNoticeLiftDp: Int get() = _railwayNoticeLiftDp.value
     private val _kugouPlayerLiftDp = mutableStateOf(DEFAULT_KUGOU_PLAYER_LIFT_DP)
+    private val _qqMusicPlayerLiftDp = mutableStateOf(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
     val kugouPlayerLiftDp: Int get() = _kugouPlayerLiftDp.value
+    val qqMusicPlayerLiftDp: Int get() = _qqMusicPlayerLiftDp.value
     private val _heybox = mutableStateOf(AppCfg(widthScale = 0.5f))
     val heybox: AppCfg get() = _heybox.value
 
@@ -142,6 +147,7 @@ object Config {
         "mm" to TabLayout(), "qq" to TabLayout(),
         "bili" to TabLayout(), "xhs" to TabLayout(), "heybox" to TabLayout(),
         "kugou" to TabLayout(),
+        "qqmusic" to TabLayout(),
         "pinduoduo" to TabLayout(),
         "railway" to TabLayout(),
         "steam" to TabLayout(),
@@ -249,6 +255,7 @@ object Config {
             "qq" -> _qq.value = cfg
             "heybox" -> _heybox.value = cfg
             "kugou" -> _kugou.value = cfg
+            "qqmusic" -> _qqmusic.value = cfg
             "pinduoduo" -> _pinduoduo.value = cfg
             "taobao" -> _taobao.value = cfg
             "alipay" -> _alipay.value = cfg
@@ -280,6 +287,13 @@ object Config {
         remote?.edit()?.putInt("kugou_player_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("kugou_player_lift_dp", dp)?.apply()
     }
+    fun setQqMusicPlayerLiftDp(value: Int) {
+        val dp = value.coerceIn(0, 48)
+        _qqMusicPlayerLiftDp.value = dp
+        val remote = remotePrefs
+        remote?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
+        hookPrefs?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
+    }
 
     fun setXhsPlus(cfg: PlusCfg) {
         _xhsPlus.value = cfg
@@ -304,6 +318,7 @@ object Config {
         setApp("heybox", AppCfg(widthScale = 0.5f))
         setHeyboxPlus(PlusCfg())
         setApp("kugou", AppCfg())
+        setApp("qqmusic", AppCfg())
         setApp("pinduoduo", AppCfg())
         setApp("taobao", AppCfg())
         setApp("alipay", AppCfg())
@@ -313,7 +328,8 @@ object Config {
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
-        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
+        setQqMusicPlayerLiftDp(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
+        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
             setTabLayout(key, TabLayout())
         }
     }
@@ -378,6 +394,7 @@ object Config {
         _qq.value = app("qq", AppCfg())
         _heybox.value = app("heybox", AppCfg(widthScale = 0.5f))
         _kugou.value = app("kugou", AppCfg())
+        _qqmusic.value = app("qqmusic", AppCfg())
         _pinduoduo.value = app("pinduoduo", AppCfg())
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
@@ -386,12 +403,14 @@ object Config {
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
         _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
+        _qqMusicPlayerLiftDp.value = p.getInt("qqmusic_player_lift_dp", DEFAULT_QQMUSIC_PLAYER_LIFT_DP).coerceIn(0, 48)
         _xhsPlus.value = readPlus(p, "xhs")
         _heyboxPlus.value = readPlus(p, "heybox")
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
             "kugou" to readTabLayout(p, "kugou"),
+            "qqmusic" to readTabLayout(p, "qqmusic"),
             "pinduoduo" to readTabLayout(p, "pinduoduo"),
             "railway" to readTabLayout(p, "railway"),
             "steam" to readTabLayout(p, "steam"),

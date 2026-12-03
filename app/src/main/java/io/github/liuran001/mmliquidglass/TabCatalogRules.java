@@ -18,6 +18,7 @@ public final class TabCatalogRules {
         PACKAGES.put("steam", "com.valvesoftware.android.steam.community");
         PACKAGES.put("heybox", "com.max.xiaoheihe");
         PACKAGES.put("kugou", "com.kugou.android");
+        PACKAGES.put("qqmusic", "com.tencent.qqmusic");
         PACKAGES.put("pinduoduo", "com.xunmeng.pinduoduo");
         PACKAGES.put("taobao", "com.taobao.taobao");
         PACKAGES.put("alipay", "com.eg.android.AlipayGphone");

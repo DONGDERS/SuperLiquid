@@ -76,9 +76,10 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private View mAwaitingFrom;
     private long mAwaitingUntil;
 
-    /** Steam dispatches through a posted React Native touch, not a synchronous listener. */
+    /** Keep the gesture target until the host actually publishes its new selection. */
     void awaitNativeSelection(View tab) {
-        if (LiquidGlassModule.app() != HostApp.STEAM || tab == null || tab.isSelected()) return;
+        HostApp app = LiquidGlassModule.app();
+        if ((app != HostApp.STEAM && app != HostApp.QQMUSIC) || tab == null || tab.isSelected()) return;
         ViewGroup row = mTabRowRef.get();
         if (row == null || tab.getParent() != row) return;
         if (mAwaitingTab == tab) return; // The posted click must not extend the deadline.

@@ -77,6 +77,7 @@ private val TARGETS = listOf(
     Target("xhs", "小红书", "com.xingin.xhs"),
     Target("heybox", "小黑盒", "com.max.xiaoheihe"),
     Target("kugou", "酷狗音乐", "com.kugou.android"),
+    Target("qqmusic", "QQ 音乐", "com.tencent.qqmusic"),
     Target("pinduoduo", "拼多多", "com.xunmeng.pinduoduo"),
     Target("taobao", "淘宝", "com.taobao.taobao"),
     Target("alipay", "支付宝", "com.eg.android.AlipayGphone"),
@@ -156,6 +157,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 "qq" -> Config.qq
                 "heybox" -> Config.heybox
                 "kugou" -> Config.kugou
+                "qqmusic" -> Config.qqmusic
                 "xhs" -> Config.xhs
                 "pinduoduo" -> Config.pinduoduo
                 "taobao" -> Config.taobao
@@ -191,6 +193,12 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                         0f..48f,
                         steps = 47, grouped = grouped,
                     ) { Config.setRailwayNoticeLiftDp(it.toInt()) }
+                    "qqmusic" -> LSliderRow(
+                        stringResourceCompat(R.string.apps_kugou_player_lift),
+                        Config.qqMusicPlayerLiftDp.toFloat(),
+                        0f..48f,
+                        steps = 47, grouped = grouped,
+                    ) { Config.setQqMusicPlayerLiftDp(it.toInt()) }
                     "kugou" -> LSliderRow(
                         stringResourceCompat(R.string.apps_kugou_player_lift),
                         Config.kugouPlayerLiftDp.toFloat(),

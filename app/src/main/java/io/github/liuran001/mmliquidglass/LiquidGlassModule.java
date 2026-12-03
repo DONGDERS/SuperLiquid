@@ -147,6 +147,10 @@ public class LiquidGlassModule extends XposedModule {
                                         XhsHomeBar.onHomeResume(activity);
                                         return result;
                                     }
+                                    if (app == HostApp.QQMUSIC) {
+                                        QqMusicHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
                                     if (app == HostApp.KUGOU) {
                                         // Resolve the real page and bottom bar in separate branches.
                                         KugouHomeBar.onHomeResume(activity);
@@ -232,7 +236,7 @@ public class LiquidGlassModule extends XposedModule {
                 // went dark); surface clinit/whatever under our own tag.
                 logErr("heybox install threw", t);
             }
-        } else if (app != HostApp.KUGOU && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
+        } else if (app != HostApp.KUGOU && app != HostApp.QQMUSIC && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
                 && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.STEAM) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }

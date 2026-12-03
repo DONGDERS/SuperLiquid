@@ -186,6 +186,14 @@ final class DropletPanel extends View {
         // reject heybox's neutral selected state into the WeChat-green
         // fallback.
         HostApp app = LiquidGlassModule.app();
+        if (app == HostApp.QQMUSIC) {
+            int selected = TabBarBridge.selectedIndex(tabRow);
+            if (selected >= 0 && TabBarBridge.tabAt(tabRow, selected) instanceof QqMusicTab tab) {
+                int colour = tab.accent();
+                if (colour != 0) return colour;
+            }
+            return mNight ? 0xFFFFFFFF : 0xFF1C1C1E;
+        }
         if (app == HostApp.RAILWAY) {
             for (int i = 0; i < tabRow.getChildCount(); i++) {
                 if (tabRow.getChildAt(i) instanceof RailwayHomeBar.TabCopy copy && copy.source.isChecked()) {

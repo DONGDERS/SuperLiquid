@@ -1,0 +1,76 @@
+package io.github.liuran001.mmliquidglass
+
+import android.content.res.Configuration
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import kotlin.math.roundToInt
+
+/** Host geometry only; both modes use the existing shared renderers. */
+internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, val extremeMode: Boolean) {
+    private val layer = FrameLayout(root.context).apply { clipChildren = false; clipToPadding = false }
+    private val strip = LinearLayout(root.context).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
+    private val stockPosition = IntArray(2)
+    private val rootPosition = IntArray(2)
+    private var standard: LiquidGlassInstaller.StandardTabBinding? = null
+    private var extreme: GlasmioNavigationInstaller? = null
+    private val density = root.resources.displayMetrics.density
+
+    init {
+        root.addView(layer, FrameLayout.LayoutParams(-1, -1))
+        try {
+            if (extremeMode) extreme = LiquidGlassInstaller.installGlasmio(layer, dock.page, strip)
+            else standard = LiquidGlassInstaller.installStandardTabs(layer, strip, dock.page)
+                ?: error("standard installer unavailable")
+        } catch (failure: Throwable) {
+            close()
+            throw failure
+        }
+    }
+
+    fun replace(tabs: List<QqMusicTab>) {
+        strip.removeAllViews()
+        tabs.forEach { strip.addView(it, LinearLayout.LayoutParams(0, -1, 1f)) }
+        standard?.onTabsChanged()
+    }
+
+    private fun offset(dp: Int): Int = (dp.coerceIn(-120, 120) * density).roundToInt()
+    fun update(dock: QqMusicDock, count: Int) {
+        dock.row.getLocationInWindow(stockPosition)
+        root.getLocationInWindow(rootPosition)
+        val insets = root.rootWindowInsets
+        val nav = insets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars() or
+            android.view.WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0
+        val safeBottom = (root.height - nav).coerceAtLeast(1)
+        val stockBottom = (stockPosition[1] - rootPosition[1] + dock.row.height + dock.appliedLift)
+            .coerceAtMost(safeBottom)
+        val bottom = (stockBottom - offset(GlassConfig.barOffsetDp)).coerceIn(1, safeBottom)
+        val offsetX = offset(GlassConfig.barOffsetXDp)
+        val scale = GlassConfig.pillScale.takeIf { it.isFinite() }?.coerceIn(.1f, 3f) ?: 1f
+        val widthScale = GlassConfig.widthScale.takeIf { it.isFinite() }?.coerceIn(.5f, 1.2f) ?: 1f
+        val night = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val width = ((82f * count + 8f) * density * scale * widthScale).roundToInt().coerceIn(1, root.width)
+        val height = (dock.row.height * scale).roundToInt().coerceIn(1, bottom)
+        standard?.layout(((root.width - width) / 2 + offsetX).coerceIn(0, root.width - width),
+            bottom - height, width, height, night)
+        extreme?.let {
+            // Glasmio records these cells directly; no second visible Android strip.
+            if (strip.width != width || strip.height != height || strip.isLayoutRequested) {
+                strip.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                strip.layout(0, 0, width, height)
+            }
+            it.show(true, true, night, root.height - bottom, offsetX, widthScale, scale)
+        }
+    }
+
+    fun awaitNative(tab: QqMusicTab) { standard?.awaitNativeSelection(tab) }
+    fun failed(): Boolean = standard?.isFailed() == true || extreme?.hasFailed() == true
+    fun drawn(): Boolean = standard?.hasDrawn() == true ||
+        (extreme?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
+    fun close() {
+        standard?.close()
+        extreme?.close()
+        root.removeView(layer)
+    }
+}

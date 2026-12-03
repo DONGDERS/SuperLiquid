@@ -47,6 +47,9 @@ object ConfigBackup {
         root.put("kugou", appCfg(Config.kugou).apply {
             put("playerLiftDp", Config.kugouPlayerLiftDp)
         })
+        root.put("qqmusic", appCfg(Config.qqmusic).apply {
+            put("playerLiftDp", Config.qqMusicPlayerLiftDp)
+        })
         root.put("heybox", appCfg(Config.heybox).apply {
             writePlus(Config.heyboxPlus)
         })
@@ -54,7 +57,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "steam")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -89,6 +92,7 @@ object ConfigBackup {
                 "mm" -> Config.mm; "qq" -> Config.qq
                 "heybox" -> Config.heybox; "bili" -> Config.bili.base
                 "kugou" -> Config.kugou
+                "qqmusic" -> Config.qqmusic
                 "xhs" -> Config.xhs
                 "steam" -> Config.steam
                 "railway" -> Config.railway
@@ -125,6 +129,12 @@ object ConfigBackup {
                 .getOrNull()?.let(Config::setKugouPlayerLiftDp)
             applied++
         }
+        app("qqmusic")?.let { cfg ->
+            Config.setApp("qqmusic", cfg)
+            runCatching { root.getJSONObject("qqmusic").getInt("playerLiftDp") }
+                .getOrNull()?.let(Config::setQqMusicPlayerLiftDp)
+            applied++
+        }
         app("heybox")?.let {
             Config.setApp("heybox", it)
             Config.setHeyboxPlus(root.getJSONObject("heybox").readPlus(Config.heyboxPlus))
@@ -154,7 +164,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "steam")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")
