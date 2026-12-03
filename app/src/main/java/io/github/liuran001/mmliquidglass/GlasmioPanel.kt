@@ -36,6 +36,7 @@ import io.github.liuran001.mmliquidglass.glasmionav.GlasmioNavigationBar
 import io.github.liuran001.mmliquidglass.glasmionav.GlasmioTabItem
 import io.github.liuran001.mmliquidglass.glasmionav.LocalNavigationViewContent
 import io.github.liuran001.mmliquidglass.glasmionav.LocalNavigationTextOnly
+import io.github.liuran001.mmliquidglass.glasmionav.LocalNativeNavigationSelection
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import android.view.View
@@ -214,6 +215,7 @@ internal class GlasmioPanel(
                     CompositionLocalProvider(
                         LocalNavigationViewContent provides if (navigationTextOnly) null else drawCell,
                         LocalNavigationTextOnly provides navigationTextOnly,
+                        LocalNativeNavigationSelection provides (LiquidGlassModule.app() == HostApp.QQMUSIC),
                     ) {
                         val outset = with(LocalDensity.current) { navigationOutsetPx.toDp() }
                         Box(Modifier.fillMaxSize().padding(outset), contentAlignment = Alignment.TopCenter) {

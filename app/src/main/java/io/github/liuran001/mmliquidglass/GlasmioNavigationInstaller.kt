@@ -93,7 +93,13 @@ internal class GlasmioNavigationInstaller(
         val frameBottomMargin = if (fitQq) -outset else bottom - outset
         try {
             val view = panel ?: GlasmioPanel(container.context, page, night, { cell ->
-                if (cell.parent === row && cell.visibility == View.VISIBLE && cell.isEnabled) {
+                if (LiquidGlassModule.app() == HostApp.QQMUSIC) {
+                    // Leave Compose's pointer-up dispatch before invoking the native dock.
+                    container.post {
+                        if (panel?.isAttachedToWindow == true && cell.parent === row &&
+                            cell.visibility == View.VISIBLE && cell.isEnabled) NativeTabClick.forward(cell)
+                    }
+                } else if (cell.parent === row && cell.visibility == View.VISIBLE && cell.isEnabled) {
                     NativeTabClick.forward(cell)
                     LiquidGlassInstaller.requestSelectionSync()
                 }

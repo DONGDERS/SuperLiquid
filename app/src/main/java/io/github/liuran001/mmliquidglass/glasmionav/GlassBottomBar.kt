@@ -91,7 +91,10 @@ import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -118,6 +121,7 @@ private data class NavigationSurfaceGeometry(
 
 internal val LocalLiquidTabScale = staticCompositionLocalOf { { 1f } }
 // Shared by the visible row, moving selection and lens source.
+internal val LocalNativeNavigationSelection = staticCompositionLocalOf { false }
 internal val LocalNavigationTextOnly = staticCompositionLocalOf { false }
 internal val LocalNavigationViewContent = staticCompositionLocalOf<(@Composable (Any?) -> Unit)?> { null }
 
@@ -297,6 +301,7 @@ fun <T> GlasmioNavigationBar(
     }
     val stableItems = remember(items) { StableGlassTabItems(items) }
     val tabItems = stableItems.values
+    val nativeSelection = LocalNativeNavigationSelection.current
     val hasViewContent = LocalNavigationViewContent.current != null
     val textOnly = LocalNavigationTextOnly.current
     val nativeShortItems = !hasViewContent && !textOnly && hasNativeShortTabs(tabItems)
@@ -409,6 +414,7 @@ fun <T> GlasmioNavigationBar(
         val currentPaddingPx = rememberUpdatedState(paddingPx)
         val offsetAnimation = remember { Animatable(0f) }
         val selectionPressOrigin = remember { mutableStateOf(true) }
+        val selectionReconcile = remember { mutableStateOf<Job?>(null) }
 
         fun logicalTouchX(position: Offset): Float =
             (if (isLtr) position.x else currentFullWidthPx.value - position.x) - currentPaddingPx.value
@@ -420,7 +426,7 @@ fun <T> GlasmioNavigationBar(
         }
 
         val selectionMotion = remember(
-            animationScope, tabItems.size, isLtr, density.density, indicatorHeightPx, indicatorLift,
+            animationScope, tabItems.size, isLtr, density.density, indicatorHeightPx, indicatorLift, nativeSelection,
         ) {
             var touchAnchor = 0f
             fun settlePlatter() {
@@ -436,6 +442,7 @@ fun <T> GlasmioNavigationBar(
                 liftGrowthDp = indicatorLift.value,
                 dragCoordinateSpace = { dragCoordinateSpace.value },
                 onDragStarted = { position ->
+                    selectionReconcile.value?.cancel()
                     selectionPressOrigin.value = compactState.value < 0.05f
                     val geometry = currentExpandedTabs.value
                     val logicalX = logicalTouchX(position)
@@ -452,6 +459,19 @@ fun <T> GlasmioNavigationBar(
                         onExpandState.value()
                     } else if (tap || target != selectedItemIndexState.value) {
                         stableOnSelected(tabItemsState.value[target].key)
+                        if (nativeSelection) {
+                            // Drag is a preview. A rejected native click must not leave the lens
+                            // parked over a tab whose page never became active.
+                            val motion = this
+                            selectionReconcile.value?.cancel()
+                            selectionReconcile.value = animationScope.launch {
+                                delay(400L)
+                                if (!motion.isDragging) {
+                                    val latest = currentExpandedTabs.value
+                                    motion.moveTo(latest.center(selectedIndexState.value.toFloat()), latest.widthPx)
+                                }
+                            }
+                        }
                     }
                     settlePlatter()
                 },
@@ -481,6 +501,7 @@ fun <T> GlasmioNavigationBar(
         }
         val previousExpandedTabs = remember(selectionMotion) { mutableStateOf(expandedTabs) }
         LaunchedEffect(selectedIndex, expandedTabs, selectionMotion) {
+            selectionReconcile.value?.cancel()
             val center = expandedTabs.center(selectedIndex.toFloat())
             // Route and preference updates only move the indicator. Navigation callbacks
             // belong to user input, including while the bar is fading out on a detail page.
@@ -828,10 +849,13 @@ fun <T> GlasmioNavigationBar(
                 alpha = innerGlassVisibilityState.value
             }
         }
+        // QQ Music's native artwork must not be sourced from a retained lens display list.
+        // Keep the live foreground above the same Glasmio material throughout release.
+        val liftedTabs = if (nativeSelection) rememberLayerBackdrop() else tabsBackdrop
         val indicatorBackdropModifier = if (hasSelection && !indicatorSettled) {
             remember(
                 sourceBackdrop,
-                tabsBackdrop,
+                liftedTabs,
                 compactState,
                 containerColor,
                 isLight,
@@ -851,7 +875,7 @@ fun <T> GlasmioNavigationBar(
                                     style = NativeControlLensStyle.TabBarIndicator,
                                     liftProgress = selectionPressProgressState.value,
                                     isDark = !isLight,
-                                    liftedContent = tabsBackdrop,
+                                    liftedContent = liftedTabs,
                                 )
                             }
                         },
@@ -910,6 +934,7 @@ fun <T> GlasmioNavigationBar(
                     .then(surfaceSizeModifier)
                     .then(commonTransform)
                     .then(if (compactMode) Modifier.clearAndSetSemantics {} else Modifier)
+                    .zIndex(if (nativeSelection) 1f else 0f)
                     .padding(horizontal = 4.dp)
                     .navigationContentPadding { 4.dp }
                     .clip(Capsule()),
@@ -978,7 +1003,7 @@ fun <T> GlasmioNavigationBar(
             }
         }
 
-        if (hasSelection && !indicatorSettled && appearance.usesRefraction) {
+        if (!nativeSelection && hasSelection && !indicatorSettled && appearance.usesRefraction) {
             CompositionLocalProvider(
                 LocalLiquidTabScale provides lensSourceTabContentScale,
                 LocalViewConfiguration provides navigationViewConfiguration,
@@ -1061,6 +1086,7 @@ fun <T> GlasmioNavigationBar(
                 Modifier.then(surfaceSizeModifier)
                     .then(commonTransform)
                     .then(interactiveHighlight.gestureModifier)
+                    .zIndex(if (nativeSelection) 2f else 0f)
                     .then(selectionMotion.modifier),
             )
         }
