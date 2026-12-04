@@ -16,7 +16,7 @@ internal class QqMusicPlayerGlass(private val dock: QqMusicDock, private val ext
     private val artPosition = IntArray(2)
     private val contentPosition = IntArray(2)
 
-    fun update() {
+    fun update(forceDark: Boolean) {
         if (disabled) return
         val player = dock.player as? FrameLayout ?: return
         if (!player.isShown) { reset(); return }
@@ -31,7 +31,7 @@ internal class QqMusicPlayerGlass(private val dock: QqMusicDock, private val ext
         }
         if (art.width <= 0 || art.height <= 0 || content.width <= 0) return
         background = art
-        val night = player.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        val night = forceDark || player.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
         val glass = surface ?: GlassBackdropSurface(player, dock.page, extreme, night).also {
             surface = it

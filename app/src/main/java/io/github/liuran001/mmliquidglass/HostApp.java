@@ -143,6 +143,9 @@ final class HostApp {
     static final HostApp QQMUSIC = new HostApp(
             "com.tencent.qqmusic", "com.tencent.qqmusic.activity.AppStarterActivity",
             new String[0], new String[0], "", new String[0], new String[0], false, "com.tencent.qqmusic.");
+    static final HostApp NETEASE = new HostApp(
+            "com.netease.cloudmusic", "com.netease.cloudmusic.activity.MainActivity",
+            new String[0], new String[0], "", new String[0], new String[0], false, "com.netease.cloudmusic.");
     static final HostApp PINDUODUO = new HostApp(
             "com.xunmeng.pinduoduo", "com.xunmeng.pinduoduo.ui.activity.HomeActivity",
             new String[0], new String[0], "", new String[0], new String[0],
@@ -172,12 +175,13 @@ final class HostApp {
             "com.valvesoftware.android.steam.community", "com.valvesoftware.android.steam.community.MainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.valvesoftware.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, STEAM};
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, STEAM};
 
     static {
         XHS.accentOverride = XhsHomeBar.THEME_ACCENT;
         KUGOU.allowShapeFallback = false;
         QQMUSIC.allowShapeFallback = false;
+        NETEASE.allowShapeFallback = false;
         PINDUODUO.allowShapeFallback = false;
         RAILWAY.allowShapeFallback = false;
         STEAM.allowShapeFallback = false;

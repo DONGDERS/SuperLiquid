@@ -60,7 +60,8 @@ internal class GlasmioNavigationInstaller(
             }
         }
         val selected = if (selection >= 0) TabBarBridge.tabAt(row, selection) else null
-        val accent = selected?.let { RuntimeTabCatalog.titleView(it)?.currentTextColor }
+        val accent = if (LiquidGlassModule.app() == HostApp.NETEASE) HostApp.NETEASE.accentOverride.takeIf { it != 0 }
+            else selected?.let { RuntimeTabCatalog.titleView(it)?.currentTextColor }
         val content = cells.firstOrNull { it !== selected }?.let { RuntimeTabCatalog.titleView(it)?.currentTextColor }
 
         val density = container.resources.displayMetrics.density

@@ -78,6 +78,7 @@ private val TARGETS = listOf(
     Target("heybox", "小黑盒", "com.max.xiaoheihe"),
     Target("kugou", "酷狗音乐", "com.kugou.android"),
     Target("qqmusic", "QQ 音乐", "com.tencent.qqmusic"),
+    Target("netease", "网易云音乐", "com.netease.cloudmusic"),
     Target("pinduoduo", "拼多多", "com.xunmeng.pinduoduo"),
     Target("taobao", "淘宝", "com.taobao.taobao"),
     Target("alipay", "支付宝", "com.eg.android.AlipayGphone"),
@@ -158,6 +159,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 "heybox" -> Config.heybox
                 "kugou" -> Config.kugou
                 "qqmusic" -> Config.qqmusic
+                "netease" -> Config.netease
                 "xhs" -> Config.xhs
                 "pinduoduo" -> Config.pinduoduo
                 "taobao" -> Config.taobao
@@ -181,6 +183,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 set = { Config.setApp(t.key, it) },
                 // The Heybox pill overruns its frame at a width of 1.0.
                 widthRange = if (t.key == "heybox") 0.2f..0.9f else 0.5f..1.2f,
+                offsetLabel = if (t.key == "netease") R.string.apps_netease_bar_lift else R.string.apps_bar_offset,
                 onEditTabs = {
                     tabDialogKey = t.key
                     tabDialogVisible = true
@@ -207,6 +210,12 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                             steps = 95, grouped = grouped,
                         ) { Config.setQqMusicVideoLiftDp(it.toInt()) }
                     }
+                    "netease" -> LSliderRow(
+                        stringResourceCompat(R.string.apps_kugou_player_lift),
+                        Config.neteasePlayerLiftDp.toFloat(),
+                        0f..48f,
+                        steps = 47, grouped = grouped,
+                    ) { Config.setNeteasePlayerLiftDp(it.toInt()) }
                     "kugou" -> LSliderRow(
                         stringResourceCompat(R.string.apps_kugou_player_lift),
                         Config.kugouPlayerLiftDp.toFloat(),
@@ -380,6 +389,7 @@ private fun AppParams(
     onEditTabs: (() -> Unit)? = null,
     publishOnly: Boolean = false,
     showMaterialTuning: Boolean = true,
+    offsetLabel: Int = R.string.apps_bar_offset,
     extraSliders: @Composable (Boolean) -> Unit,
 ) {
     val mode = LocalUiMode.current
@@ -411,7 +421,7 @@ private fun AppParams(
             LSliderRow(stringResourceCompat(R.string.apps_pill_scale), cfg.pillScale, 0.1f..3f, grouped = grouped) {
                 set(cfg.copy(pillScale = (it * 100).toInt() / 100f))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_bar_offset), cfg.offsetDp.toFloat(), 0f..24f, steps = 23, grouped = grouped) {
+            LSliderRow(stringResourceCompat(offsetLabel), cfg.offsetDp.toFloat(), 0f..24f, steps = 23, grouped = grouped) {
                 set(cfg.copy(offsetDp = it.toInt()))
             }
             LSliderRow(stringResourceCompat(R.string.apps_bar_offset_x), cfg.offsetXdp.toFloat(), -120f..120f, grouped = grouped) {

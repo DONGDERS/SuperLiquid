@@ -147,6 +147,10 @@ public class LiquidGlassModule extends XposedModule {
                                         XhsHomeBar.onHomeResume(activity);
                                         return result;
                                     }
+                                    if (app == HostApp.NETEASE) {
+                                        NeteaseHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
                                     if (app == HostApp.QQMUSIC) {
                                         QqMusicHomeBar.onHomeResume(activity);
                                         return result;
@@ -237,7 +241,7 @@ public class LiquidGlassModule extends XposedModule {
                 logErr("heybox install threw", t);
             }
         } else if (app != HostApp.KUGOU && app != HostApp.QQMUSIC && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
-                && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.STEAM) {
+                && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.STEAM && app != HostApp.NETEASE) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }
     }

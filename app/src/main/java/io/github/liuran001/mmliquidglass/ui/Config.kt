@@ -10,6 +10,7 @@ import io.github.libxposed.service.XposedServiceHelper
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_KUGOU_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_VIDEO_LIFT_DP
+import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_NETEASE_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_OFFSET_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT_DP
 
@@ -118,6 +119,10 @@ object Config {
     private val _qqmusic = mutableStateOf(AppCfg())
     val kugou: AppCfg get() = _kugou.value
     val qqmusic: AppCfg get() = _qqmusic.value
+    private val _netease = mutableStateOf(AppCfg())
+    val netease: AppCfg get() = _netease.value
+    private val _neteasePlayerLiftDp = mutableStateOf(DEFAULT_NETEASE_PLAYER_LIFT_DP)
+    val neteasePlayerLiftDp: Int get() = _neteasePlayerLiftDp.value
     private val _pinduoduo = mutableStateOf(AppCfg())
     val pinduoduo: AppCfg get() = _pinduoduo.value
     private val _taobao = mutableStateOf(AppCfg())
@@ -151,6 +156,7 @@ object Config {
         "bili" to TabLayout(), "xhs" to TabLayout(), "heybox" to TabLayout(),
         "kugou" to TabLayout(),
         "qqmusic" to TabLayout(),
+        "netease" to TabLayout(),
         "pinduoduo" to TabLayout(),
         "railway" to TabLayout(),
         "steam" to TabLayout(),
@@ -259,6 +265,7 @@ object Config {
             "heybox" -> _heybox.value = cfg
             "kugou" -> _kugou.value = cfg
             "qqmusic" -> _qqmusic.value = cfg
+            "netease" -> _netease.value = cfg
             "pinduoduo" -> _pinduoduo.value = cfg
             "taobao" -> _taobao.value = cfg
             "alipay" -> _alipay.value = cfg
@@ -298,6 +305,13 @@ object Config {
         hookPrefs?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
     }
 
+    fun setNeteasePlayerLiftDp(value: Int) {
+        val dp = value.coerceIn(0, 48)
+        _neteasePlayerLiftDp.value = dp
+        remotePrefs?.edit()?.putInt("netease_player_lift_dp", dp)?.apply()
+        hookPrefs?.edit()?.putInt("netease_player_lift_dp", dp)?.apply()
+    }
+
     fun setQqMusicVideoLiftDp(value: Int) {
         val dp = value.coerceIn(0, 96)
         _qqMusicVideoLiftDp.value = dp
@@ -329,6 +343,8 @@ object Config {
         setHeyboxPlus(PlusCfg())
         setApp("kugou", AppCfg())
         setApp("qqmusic", AppCfg())
+        setApp("netease", AppCfg())
+        setNeteasePlayerLiftDp(DEFAULT_NETEASE_PLAYER_LIFT_DP)
         setApp("pinduoduo", AppCfg())
         setApp("taobao", AppCfg())
         setApp("alipay", AppCfg())
@@ -340,7 +356,7 @@ object Config {
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
         setQqMusicPlayerLiftDp(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
         setQqMusicVideoLiftDp(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
-        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
+        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
             setTabLayout(key, TabLayout())
         }
     }
@@ -406,6 +422,8 @@ object Config {
         _heybox.value = app("heybox", AppCfg(widthScale = 0.5f))
         _kugou.value = app("kugou", AppCfg())
         _qqmusic.value = app("qqmusic", AppCfg())
+        _netease.value = app("netease", AppCfg())
+        _neteasePlayerLiftDp.value = p.getInt("netease_player_lift_dp", DEFAULT_NETEASE_PLAYER_LIFT_DP).coerceIn(0, 48)
         _pinduoduo.value = app("pinduoduo", AppCfg())
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
@@ -423,6 +441,7 @@ object Config {
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
             "kugou" to readTabLayout(p, "kugou"),
             "qqmusic" to readTabLayout(p, "qqmusic"),
+            "netease" to readTabLayout(p, "netease"),
             "pinduoduo" to readTabLayout(p, "pinduoduo"),
             "railway" to readTabLayout(p, "railway"),
             "steam" to readTabLayout(p, "steam"),

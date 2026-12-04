@@ -1,17 +1,20 @@
 package io.github.liuran001.mmliquidglass;
 
 import android.app.Activity;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 
 import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 
 /** Locates Kugou's native bottom stack and hands it to the shared glass installer. */
 final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
-        View.OnAttachStateChangeListener {
+        ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     private static final String PREFIX = "com.kugou.android.app.additionalui.";
     private static final String BAR = PREFIX + "playingbar.BottomTabView";
     private static final String ROW = PREFIX + "playingbar.BottomMainTabLayout";
@@ -26,6 +29,12 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private ViewTreeObserver observer;
     private View hiddenBackground;
     private View player;
+    private ViewGroup playerPage;
+    private GlassBackdropSurface playerGlass;
+    private Drawable nativePlayerBackground;
+    private boolean playerGlassExtreme;
+    private boolean playerGlassFailed;
+    private long playerGlassDeadline;
     private LinearLayout.LayoutParams liftedParams;
     private int nativeMargin;
     private int appliedMargin;
@@ -46,14 +55,19 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     @Override public void onViewAttachedToWindow(View view) {
         observer = view.getViewTreeObserver();
         observer.addOnGlobalLayoutListener(this);
+        observer.addOnPreDrawListener(this);
         view.post(this::onGlobalLayout);
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
-        if (observer != null && observer.isAlive()) observer.removeOnGlobalLayoutListener(this);
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnGlobalLayoutListener(this);
+            observer.removeOnPreDrawListener(this);
+        }
         observer = null;
         restoreBottomBackground();
         restorePlayer();
+        bindPlayer(null, null);
         player = null;
     }
 
@@ -68,11 +82,18 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     }
 
     private void update() {
+        if (!GlassConfig.enabled) {
+            restoreBottomBackground();
+            restorePlayer();
+            bindPlayer(null, null);
+            return;
+        }
         View section = findShown(root, SECTION);
         View bar = findShown(section, BAR);
         if (!(bar instanceof ViewGroup) || bar.getWidth() <= 0 || bar.getHeight() <= 0) {
             restoreBottomBackground();
             restorePlayer();
+            bindPlayer(null, null);
             return;
         }
         ViewGroup row = tabRow((ViewGroup) bar);
@@ -81,11 +102,12 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
                 || TabBarBridge.tabCount(row) < 2) {
             restoreBottomBackground();
             restorePlayer();
+            bindPlayer(null, null);
             return;
         }
+        View pager = findShown(root, PAGER);
         if (bar.getParent() instanceof LinearLayout
                 && ((LinearLayout) bar.getParent()).getOrientation() == LinearLayout.VERTICAL) {
-            View pager = findShown(root, PAGER);
             if (pager instanceof ViewGroup && pager.getWidth() > 0 && pager.getHeight() > 0) {
                 LiquidGlassInstaller.install((ViewGroup) bar, (ViewGroup) pager);
             }
@@ -93,16 +115,98 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         if (!(bar.getParent() instanceof LiquidGlassHostLayout)) {
             restoreBottomBackground();
             restorePlayer();
+            bindPlayer(null, null);
             return;
         }
         hideBottomBackground((ViewGroup) section);
         View nextPlayer = findShown(section, PLAYER);
-        if (player != nextPlayer) {
-            restorePlayer();
-            player = nextPlayer;
-        }
+        bindPlayer(nextPlayer, pager instanceof ViewGroup page ? page : null);
         float density = root.getResources().getDisplayMetrics().density;
         updatePlayer((View) bar.getParent(), Math.round(GlassConfig.kugouPlayerLiftDp * density));
+    }
+
+    private void bindPlayer(View nextPlayer, ViewGroup nextPage) {
+        if (player == nextPlayer && playerPage == nextPage) return;
+        restorePlayer();
+        closePlayerGlass();
+        player = nextPlayer;
+        playerPage = nextPage;
+        playerGlassFailed = false;
+    }
+
+    @Override public boolean onPreDraw() {
+        try {
+            updatePlayerGlass();
+        } catch (RuntimeException error) {
+            closePlayerGlass();
+            playerGlassFailed = true;
+            LiquidGlassModule.logErr("Kugou mini-player glass", error);
+        }
+        return true;
+    }
+
+    private void updatePlayerGlass() {
+        if (!GlassConfig.enabled || !(player instanceof RelativeLayout frame) || !frame.isShown()
+                || playerPage == null || !playerPage.isShown() || frame.getWidth() <= 0 || frame.getHeight() <= 0) {
+            closePlayerGlass();
+            return;
+        }
+        for (View ancestor = frame; ancestor != null;
+                ancestor = ancestor.getParent() instanceof View parent ? parent : null) {
+            if (ancestor == playerPage) {
+                closePlayerGlass();
+                return;
+            }
+        }
+        boolean extreme = GlassConfig.extremePerformance;
+        if (playerGlassExtreme != extreme) {
+            closePlayerGlass();
+            playerGlassExtreme = extreme;
+            playerGlassFailed = false;
+        }
+        if (playerGlassFailed) return;
+        boolean night = (frame.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (playerGlass == null) {
+            playerGlass = new GlassBackdropSurface(frame, playerPage, extreme, night);
+            frame.addView(playerGlass, 0, new RelativeLayout.LayoutParams(1, 1));
+            playerGlassDeadline = SystemClock.uptimeMillis() + 1800;
+        }
+        playerGlass.place(0, 0, frame.getWidth(), frame.getHeight(), night);
+        if (playerGlass.failed() || !playerGlass.drawn() && SystemClock.uptimeMillis() > playerGlassDeadline) {
+            closePlayerGlass();
+            playerGlassFailed = true;
+        } else if (playerGlass.drawn()) {
+            Drawable current = frame.getBackground();
+            if (current != null) {
+                nativePlayerBackground = current;
+                setPlayerBackground(frame, null);
+            }
+        } else {
+            root.postInvalidateOnAnimation();
+        }
+    }
+
+    private void closePlayerGlass() {
+        if (playerGlass != null) playerGlass.close();
+        playerGlass = null;
+        if (nativePlayerBackground != null && player != null && player.getBackground() == null) {
+            setPlayerBackground(player, nativePlayerBackground);
+        }
+        nativePlayerBackground = null;
+    }
+
+    private static void setPlayerBackground(View view, Drawable background) {
+        int start = view.getPaddingStart();
+        int top = view.getPaddingTop();
+        int end = view.getPaddingEnd();
+        int bottom = view.getPaddingBottom();
+        view.setBackground(background);
+        if (view.getPaddingStart() != start || view.getPaddingTop() != top
+                || view.getPaddingEnd() != end || view.getPaddingBottom() != bottom) {
+            view.setPaddingRelative(start, top, end, bottom);
+        }
     }
 
     private void hideBottomBackground(ViewGroup section) {

@@ -26,17 +26,24 @@ content, and only the page is sampled. The original background remains until
 glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
 
-QQ Music's portrait video feed uses `QqMusicVideoLayout` after the navigation's
-first successful draw. Its verified `iqx` / `ir8` ancestry is extended to fill the
-page and the sibling `bw3` bottom reserve is hidden. The `f4n` control cover keeps
-its native layout and touch handling, with its bottom margin adjusted to clear
-the actual navigation top. The video surface itself remains full height. QQ
-Music settings expose an additional 0–96 dp video control lift; zero keeps
-automatic navigation clearance. This setting is independent of mini-player lift
-and participates in preference reload, defaults, backup and restore. Adaptation
-is reasserted on pre-draw and reversed when leaving the feed, disabling glass,
-changing rendering mode, or detaching. Unknown ancestry and landscape are left
-to the host.
+NetEase Cloud Music 9.6.40 uses the native `bottomNav` cells and forwards clicks
+to the host. The shared renderers hide the native dock after the first frame and
+give its reserved space back to `mainActivityViewPager`. The mini-player uses a
+single shared glass surface behind `miniPlayBarReallyRoot` and keeps the native
+controls. Its lift is independent of navigation height and defaults to 20 dp.
+
+QQ Music's portrait video feed uses `QqMusicVideoLayout` independently of
+navigation rendering. Its verified `iqx` / `ir8` / `fkb` ancestry is extended to
+fill the page and the sibling `bw3` bottom reserve is removed from layout. The `f4n`
+control cover keeps its native touch handling; its bottom margin uses the
+configured lift directly without automatic clearance. The video surface itself
+remains full height. QQ Music settings expose a 0–96 dp video control lift
+defaulting to 20 dp. Navigation and player glass use dark mode while the
+portrait video page is visible, and follow the host theme otherwise.
+The lift is independent of mini-player lift and participates in preference
+reload, defaults, backup and restore. Pre-draw reasserts the video layout, which
+is restored on leaving the feed, disabling glass, or detaching. Unknown ancestry
+and landscape are left to the host.
 
 Both QQ Music rendering modes read `QqMusicNativeSelection`, with the last known
 host item, native selected flags, and an initial first-item bootstrap as fallbacks.

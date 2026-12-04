@@ -23,6 +23,7 @@ internal object QqMusicHomeBar {
         private val observer = root.viewTreeObserver
         private var dock: QqMusicDock? = null
         private var glass: QqMusicGlass? = null
+        private val video = QqMusicVideoLayout(root)
         private var cells = emptyList<View>()
         private var tabs = emptyList<QqMusicTab>()
         private var config: Array<String>? = null
@@ -58,8 +59,13 @@ internal object QqMusicHomeBar {
             return true
         }
         private fun update() {
-            if (!GlassConfig.enabled || root.width <= 0 || root.height <= 0) { clear(); failedMode = null; return }
-            if (root.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) { clear(); return }
+            if (!GlassConfig.enabled || root.width <= 0 || root.height <= 0) {
+                video.close(); clear(); failedMode = null; return
+            }
+            if (root.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) {
+                video.close(); clear(); return
+            }
+            val videoPage = video.update()
             val mode = GlassConfig.extremePerformance
             if (failedMode == mode) return
             failedMode = null
@@ -105,7 +111,7 @@ internal object QqMusicHomeBar {
                 reportedSelection = actualSlot
                 reportedSlot = shownSlot
             }
-            rendering.update(target, tabs.size, slot)
+            rendering.update(target, tabs.size, slot, videoPage)
             check(!rendering.failed()) { "renderer failed" }
             if (rendering.drawn()) {
                 if (!reportedDraw) {
@@ -113,7 +119,6 @@ internal object QqMusicHomeBar {
                     trace("first draw native=$reportedSelection capsule=$shownSlot")
                 }
                 target.suppress((GlassConfig.qqMusicPlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
-                rendering.adjustVideo()
             } else {
                 check(SystemClock.uptimeMillis() <= deadline) { "first draw timed out: ${rendering.diagnostics()}" }
                 root.postInvalidateOnAnimation()
@@ -157,6 +162,7 @@ internal object QqMusicHomeBar {
             clickProbe = null
         }
         fun dispose() {
+            video.close()
             root.removeCallbacks(guard)
             if (observer.isAlive) observer.removeOnPreDrawListener(this)
             root.viewTreeObserver.takeIf { it !== observer && it.isAlive }?.removeOnPreDrawListener(this)

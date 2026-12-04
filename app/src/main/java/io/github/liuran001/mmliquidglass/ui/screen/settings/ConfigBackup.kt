@@ -47,6 +47,9 @@ object ConfigBackup {
         root.put("kugou", appCfg(Config.kugou).apply {
             put("playerLiftDp", Config.kugouPlayerLiftDp)
         })
+        root.put("netease", appCfg(Config.netease).apply {
+            put("playerLiftDp", Config.neteasePlayerLiftDp)
+        })
         root.put("qqmusic", appCfg(Config.qqmusic).apply {
             put("playerLiftDp", Config.qqMusicPlayerLiftDp)
             put("videoLiftDp", Config.qqMusicVideoLiftDp)
@@ -58,7 +61,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "steam")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -94,6 +97,7 @@ object ConfigBackup {
                 "heybox" -> Config.heybox; "bili" -> Config.bili.base
                 "kugou" -> Config.kugou
                 "qqmusic" -> Config.qqmusic
+                "netease" -> Config.netease
                 "xhs" -> Config.xhs
                 "steam" -> Config.steam
                 "railway" -> Config.railway
@@ -128,6 +132,12 @@ object ConfigBackup {
             Config.setApp("kugou", cfg)
             runCatching { root.getJSONObject("kugou").getInt("playerLiftDp") }
                 .getOrNull()?.let(Config::setKugouPlayerLiftDp)
+            applied++
+        }
+        app("netease")?.let { cfg ->
+            Config.setApp("netease", cfg)
+            runCatching { root.getJSONObject("netease").getInt("playerLiftDp") }
+                .getOrNull()?.let(Config::setNeteasePlayerLiftDp)
             applied++
         }
         app("qqmusic")?.let { cfg ->
@@ -167,7 +177,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "steam")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")

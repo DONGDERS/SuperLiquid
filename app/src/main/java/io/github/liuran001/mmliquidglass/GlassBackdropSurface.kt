@@ -4,10 +4,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RelativeLayout
 
 internal class GlassBackdropSurface(
-    parent: FrameLayout, page: ViewGroup, extremeMode: Boolean, night: Boolean,
+    parent: ViewGroup, page: ViewGroup, extremeMode: Boolean, night: Boolean,
 ) : FrameLayout(parent.context) {
+    private val relativeParent = parent is RelativeLayout
     private var failure = false
     private val standard: LiquidGlassPanel?
     private val host: LiquidGlassHostLayout?
@@ -50,10 +52,14 @@ internal class GlassBackdropSurface(
         val pad = host?.shadowPad() ?: 0
         val nextWidth = width + 2 * pad
         val nextHeight = height + 2 * pad
-        val current = layoutParams as? LayoutParams
+        val current = layoutParams as? ViewGroup.MarginLayoutParams
         if (current == null || current.width != nextWidth || current.height != nextHeight ||
             current.leftMargin != left - pad || current.topMargin != top - pad) {
-            layoutParams = LayoutParams(nextWidth, nextHeight).apply {
+            val params = if (relativeParent) RelativeLayout.LayoutParams(nextWidth, nextHeight).apply {
+                addRule(RelativeLayout.ALIGN_PARENT_LEFT)
+                addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            } else LayoutParams(nextWidth, nextHeight)
+            layoutParams = params.apply {
                 leftMargin = left - pad
                 topMargin = top - pad
             }

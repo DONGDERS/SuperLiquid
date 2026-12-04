@@ -52,6 +52,10 @@ final class LiquidGlassInstaller {
         applyRuntimeGeometry(host);
     }
     static void refreshConfig() {
+        if (LiquidGlassModule.app() == HostApp.NETEASE) {
+            NeteaseHomeBar.refreshConfig();
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.QQMUSIC) {
             QqMusicHomeBar.refreshConfig();
             return;
