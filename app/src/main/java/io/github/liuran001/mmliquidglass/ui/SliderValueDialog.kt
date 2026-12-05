@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,11 +21,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.R
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButton
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -54,62 +54,48 @@ private fun parseSliderValue(text: String, range: ClosedFloatingPointRange<Float
 internal fun SliderValueDialog(
     visible: Boolean,
     title: String,
+    minimumDraft: TextFieldValue,
     draft: TextFieldValue,
+    maximumDraft: TextFieldValue,
     range: ClosedFloatingPointRange<Float>,
     wholeNumber: Boolean,
+    onEditMinimum: (TextFieldValue) -> Unit,
     onEdit: (TextFieldValue) -> Unit,
+    onEditMaximum: (TextFieldValue) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (Float) -> Unit,
+    onSave: (Float, ClosedFloatingPointRange<Float>) -> Unit,
 ) {
     val mode = LocalUiMode.current
-    val minimum = sliderInputText(range.start)
-    val maximum = sliderInputText(range.endInclusive)
+    val minimum = parseSliderValue(minimumDraft.text, range, wholeNumber)
+    val maximum = parseSliderValue(maximumDraft.text, range, wholeNumber)
     val parsed = parseSliderValue(draft.text, range, wholeNumber)
-    val hint = stringResource(R.string.apps_slider_range, minimum, maximum)
+    val validValue = parsed != null && (minimum == null || parsed >= minimum) && (maximum == null || parsed <= maximum)
+    val invalidOrder = minimum != null && maximum != null && minimum >= maximum
+    val canSave = minimum != null && maximum != null && !invalidOrder && validValue
+    val hint = stringResource(R.string.apps_slider_range, sliderInputText(range.start), sliderInputText(range.endInclusive))
     val invalid = stringResource(if (wholeNumber) R.string.apps_slider_whole_number else R.string.apps_slider_decimal)
     val cancel = stringResource(android.R.string.cancel)
     val save = stringResource(R.string.apps_slider_save)
-    val valueLabel = stringResource(R.string.apps_slider_value)
-    val saveValue = { if (parsed != null) onSave(parsed) }
-    val updateValue: (TextFieldValue) -> Unit = { if (it.text.length <= 16) onEdit(it) }
-    val options = KeyboardOptions(
-        keyboardType = when {
-            range.start < 0f -> KeyboardType.Ascii
-            wholeNumber -> KeyboardType.Number
-            else -> KeyboardType.Decimal
-        },
-        imeAction = ImeAction.Done,
-    )
-    val actions = KeyboardActions(onDone = { saveValue() })
+    val saveValue = {
+        if (canSave && parsed != null && minimum != null && maximum != null) onSave(parsed, minimum..maximum)
+    }
+    val keyboardType = when {
+        range.start < 0f -> KeyboardType.Ascii
+        wholeNumber -> KeyboardType.Number
+        else -> KeyboardType.Decimal
+    }
     val fields: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SliderLimitButton(stringResource(R.string.apps_slider_minimum), minimum) {
-                    onEdit(TextFieldValue(minimum))
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    SliderDialogLabel(valueLabel)
-                    val input = Modifier.fillMaxWidth().semantics { contentDescription = valueLabel }
-                    when (mode) {
-                        UiMode.Material -> OutlinedTextField(
-                            draft, updateValue, modifier = input, singleLine = true, isError = parsed == null,
-                            keyboardOptions = options, keyboardActions = actions,
-                        )
-                        UiMode.Miuix -> MiuixTextField(
-                            draft, updateValue, modifier = input, singleLine = true,
-                            keyboardOptions = options, keyboardActions = actions,
-                        )
-                        UiMode.LiquidGlass -> GlasmioAlertFieldGroup {
-                            GlasmioAlertTextField(draft, updateValue, modifier = input,
-                                keyboardOptions = options, keyboardActions = actions)
-                        }
-                    }
-                }
-                SliderLimitButton(stringResource(R.string.apps_slider_maximum), maximum) {
-                    onEdit(TextFieldValue(maximum))
-                }
+                SliderDialogInput(Modifier.weight(1f), stringResource(R.string.apps_slider_minimum),
+                    minimumDraft, onEditMinimum, minimum == null || invalidOrder, keyboardType)
+                SliderDialogInput(Modifier.weight(1f), stringResource(R.string.apps_slider_value),
+                    draft, onEdit, !validValue, keyboardType)
+                SliderDialogInput(Modifier.weight(1f), stringResource(R.string.apps_slider_maximum),
+                    maximumDraft, onEditMaximum, maximum == null || invalidOrder, keyboardType, onDone = saveValue)
             }
-            SliderDialogLabel(if (parsed == null) "$hint · $invalid" else hint)
+            SliderDialogLabel(hint)
+            if (!canSave) SliderDialogLabel(if (invalidOrder) stringResource(R.string.apps_slider_limit_order) else invalid)
         }
     }
     when (mode) {
@@ -118,35 +104,55 @@ internal fun SliderValueDialog(
             title = { Text(title) },
             text = fields,
             dismissButton = { TextButton(onClick = onDismiss) { Text(cancel) } },
-            confirmButton = { TextButton(onClick = saveValue, enabled = parsed != null) { Text(save) } },
+            confirmButton = { TextButton(onClick = saveValue, enabled = canSave) { Text(save) } },
         )
         UiMode.Miuix -> OverlayDialog(show = visible, title = title, onDismissRequest = onDismiss) {
             fields()
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MiuixTextButton(text = cancel, onClick = onDismiss, modifier = Modifier.weight(1f))
                 MiuixTextButton(text = save, onClick = saveValue, modifier = Modifier.weight(1f),
-                    enabled = parsed != null, colors = MiuixButtonDefaults.textButtonColorsPrimary())
+                    enabled = canSave, colors = MiuixButtonDefaults.textButtonColorsPrimary())
             }
         }
         UiMode.LiquidGlass -> GlasmioAlertDialog(
             visible = visible, title = title, onDismissRequest = onDismiss,
             buttons = listOf(
                 GlasmioAlertButtonSpec(cancel, onDismiss, GlasmioAlertButtonRole.Cancel),
-                GlasmioAlertButtonSpec(save, saveValue, enabled = parsed != null),
+                GlasmioAlertButtonSpec(save, saveValue, enabled = canSave),
             ),
         ) { fields() }
     }
 }
 
 @Composable
-private fun SliderLimitButton(label: String, value: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun SliderDialogInput(
+    modifier: Modifier,
+    label: String,
+    value: TextFieldValue,
+    onEdit: (TextFieldValue) -> Unit,
+    invalid: Boolean,
+    keyboardType: KeyboardType,
+    onDone: (() -> Unit)? = null,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         SliderDialogLabel(label)
+        val input = Modifier.fillMaxWidth().semantics { contentDescription = label }
+        val updateValue: (TextFieldValue) -> Unit = { if (it.text.length <= 16) onEdit(it) }
+        val options = KeyboardOptions(keyboardType = keyboardType, imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done)
+        val actions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() })
         when (LocalUiMode.current) {
-            UiMode.Material -> TextButton(onClick = onClick) { Text(value) }
-            UiMode.Miuix -> MiuixTextButton(text = value, onClick = onClick)
-            UiMode.LiquidGlass -> GlasmioAlertButton(value, onClick, Modifier.widthIn(min = 52.dp),
-                role = GlasmioAlertButtonRole.Cancel)
+            UiMode.Material -> OutlinedTextField(
+                value, updateValue, modifier = input, singleLine = true, isError = invalid,
+                textStyle = MaterialTheme.typography.bodyMedium, keyboardOptions = options, keyboardActions = actions,
+            )
+            UiMode.Miuix -> MiuixTextField(
+                value, updateValue, modifier = input, singleLine = true, insideMargin = DpSize(8.dp, 12.dp),
+                keyboardOptions = options, keyboardActions = actions,
+            )
+            UiMode.LiquidGlass -> GlasmioAlertFieldGroup {
+                GlasmioAlertTextField(value, updateValue, modifier = input,
+                    keyboardOptions = options, keyboardActions = actions)
+            }
         }
     }
 }

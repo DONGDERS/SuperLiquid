@@ -1,5 +1,7 @@
 package io.github.liuran001.mmliquidglass.ui
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -177,7 +180,8 @@ fun LActionRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 @Composable
 fun LSliderRow(
-    title: String,
+    scope: String,
+    @StringRes titleRes: Int,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
@@ -188,22 +192,45 @@ fun LSliderRow(
     wholeNumber: Boolean = steps > 0,
     onChange: (Float) -> Unit
 ) {
+    val context = LocalContext.current
+    val title = stringResourceCompat(titleRes)
+    val preferenceKey = "$scope.${context.resources.getResourceEntryName(titleRes)}"
+    val prefs = remember(context) { context.getSharedPreferences("slider_limits", Context.MODE_PRIVATE) }
+    var sliderRange by remember(prefs, preferenceKey, range) {
+        val minimum = prefs.getFloat("$preferenceKey.min", range.start)
+        val maximum = prefs.getFloat("$preferenceKey.max", range.endInclusive)
+        mutableStateOf(if (minimum in range && maximum in range && minimum < maximum) minimum..maximum else range)
+    }
     var editorVisible by rememberSaveable { mutableStateOf(false) }
     var editorMounted by remember { mutableStateOf(false) }
+    var minimumDraft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var maximumDraft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val openEditor: () -> Unit = {
         val text = sliderInputText(value)
+        minimumDraft = TextFieldValue(sliderInputText(sliderRange.start))
         draft = TextFieldValue(text, TextRange(0, text.length))
+        maximumDraft = TextFieldValue(sliderInputText(sliderRange.endInclusive))
         editorMounted = true
         editorVisible = true
     }
     if (editorMounted || editorVisible) {
-        SliderValueDialog(editorVisible, title, draft, range, wholeNumber,
-            onEdit = { draft = it }, onDismiss = { editorVisible = false }, onSave = {
-                onChange(it)
+        SliderValueDialog(
+            editorVisible, title, minimumDraft, draft, maximumDraft, range, wholeNumber,
+            onEditMinimum = { minimumDraft = it }, onEdit = { draft = it }, onEditMaximum = { maximumDraft = it },
+            onDismiss = { editorVisible = false },
+            onSave = { newValue, newRange ->
+                prefs.edit()
+                    .putFloat("$preferenceKey.min", newRange.start)
+                    .putFloat("$preferenceKey.max", newRange.endInclusive)
+                    .apply()
+                sliderRange = newRange
+                if (newValue != value) onChange(newValue)
                 editorVisible = false
-            })
+            },
+        )
     }
+    val sliderValue = value.coerceIn(sliderRange.start, sliderRange.endInclusive)
     val onSliderTouch = LocalSliderTouch.current
     val sliderModifier = Modifier.fillMaxWidth().then(
         if (onSliderTouch == null) Modifier else Modifier.pointerInput(onSliderTouch) {
@@ -233,7 +260,7 @@ fun LSliderRow(
                     Text(format(value), color = colors.secondaryContent, style = typography.body)
                 }
                 io.github.neoruaa.glasmio.ui.GlasmioSlider(
-                    value, onChange, sliderModifier, valueRange = range,
+                    sliderValue, onChange, sliderModifier, valueRange = sliderRange,
                 )
             }
         }
@@ -253,17 +280,17 @@ fun LSliderRow(
         when (LocalUiMode.current) {
             UiMode.LiquidGlass -> Unit
             UiMode.Material -> Slider(
-                value = value,
+                value = sliderValue,
                 onValueChange = onChange,
-                valueRange = range,
-                steps = steps,
+                valueRange = sliderRange,
+                steps = if (steps > 0) (sliderRange.endInclusive - sliderRange.start).toInt() - 1 else 0,
                 modifier = sliderModifier
             )
 
             UiMode.Miuix -> MiuixSlider(
-                value = value,
+                value = sliderValue,
                 onValueChange = onChange,
-                valueRange = range,
+                valueRange = sliderRange,
                 modifier = Modifier.padding(top = 6.dp, bottom = 10.dp, start = 12.dp, end = 12.dp)
                     .then(sliderModifier)
             )

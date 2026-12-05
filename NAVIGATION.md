@@ -27,8 +27,9 @@ glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
 
 Kugou 20.9.2 anchors a fixed 45 dp mini-player glass to the lower edge of
-`PlayingBarMenu`. Only its background is replaced; the upper strip and player
-controls remain native.
+`PlayingBarMenu`, above the native lower underlay and behind the controls.
+Both native lower background layers are suppressed after the first glass draw;
+the upper strip and player controls remain native.
 
 NetEase Cloud Music 9.6.40 keeps native `bottomNav` label sizes and forwards
 clicks to the host. The shared renderers hide the native dock after the first

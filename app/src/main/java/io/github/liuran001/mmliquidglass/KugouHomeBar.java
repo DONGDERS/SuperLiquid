@@ -30,6 +30,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private static Method currentType;
 
     private final View root;
+    private final int playerUnderlayId;
     private ViewTreeObserver observer;
     private View hiddenBackground;
     private View player;
@@ -37,6 +38,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private GlassBackdropSurface playerGlass;
     private View playerMenu;
     private View hiddenMenuBackground;
+    private View hiddenPlayerUnderlay;
     private final Rect playerBounds = new Rect();
     private final Rect placedPlayerBounds = new Rect();
     private boolean playerGlassExtreme;
@@ -49,6 +51,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
 
     private KugouHomeBar(View root) {
         this.root = root;
+        playerUnderlayId = root.getResources().getIdentifier("ef51", "id", "com.kugou.android");
     }
 
     static void onHomeResume(Activity activity) {
@@ -181,6 +184,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             closePlayerGlass();
             return;
         }
+        View underlay = findPlayerUnderlay(frame, menu);
         int menuLeft = Math.round(menu.getX());
         int menuBottom = Math.round(menu.getY()) + menu.getHeight();
         int height = Math.round(PLAYER_HEIGHT_DP * frame.getResources().getDisplayMetrics().density);
@@ -190,7 +194,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if (playerGlass == null) {
             playerGlass = new GlassBackdropSurface(frame, playerPage, extreme, night);
-            frame.addView(playerGlass, 0, new RelativeLayout.LayoutParams(1, 1));
+            frame.addView(playerGlass, frame.indexOfChild(menu), new RelativeLayout.LayoutParams(1, 1));
         }
         if (!placedPlayerBounds.equals(playerBounds)) {
             placedPlayerBounds.set(playerBounds);
@@ -199,6 +203,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         playerGlass.place(playerBounds.left - frame.getPaddingLeft(), playerBounds.top - frame.getPaddingTop(),
                 playerBounds.width(), playerBounds.height(), night);
         if (hiddenMenuBackground != menuBackground) restoreMenuBackground();
+        if (hiddenPlayerUnderlay != underlay) restorePlayerUnderlay();
         boolean drawn = playerGlass.drawn();
         if (playerGlass.failed() || (!drawn && playerGlassDeadline != 0
                 && SystemClock.uptimeMillis() > playerGlassDeadline)) {
@@ -210,9 +215,15 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
                 menuBackground.setVisibility(View.INVISIBLE);
                 hiddenMenuBackground = menuBackground;
             }
+            if (underlay != null && underlay.getVisibility() == View.VISIBLE) {
+                underlay.setVisibility(View.INVISIBLE);
+                hiddenPlayerUnderlay = underlay;
+            }
             if (!reportedPlayer) {
                 reportedPlayer = true;
-                LiquidGlassModule.log(Log.INFO, "KugouPlayer glass drawn bounds=" + playerBounds);
+                LiquidGlassModule.log(Log.INFO, "KugouPlayer glass drawn bounds=" + playerBounds
+                        + " nativeBackgroundHidden=" + (menuBackground.getVisibility() != View.VISIBLE)
+                        + " underlayHidden=" + (underlay != null && underlay.getVisibility() != View.VISIBLE));
             }
         } else {
             root.postInvalidateOnAnimation();
@@ -226,6 +237,17 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         playerGlassDeadline = 0;
         reportedPlayer = false;
         restoreMenuBackground();
+        restorePlayerUnderlay();
+    }
+
+    private View findPlayerUnderlay(RelativeLayout frame, View menu) {
+        if (playerUnderlayId == 0) return null;
+        for (int index = frame.indexOfChild(menu) - 1; index >= 0; index--) {
+            View child = frame.getChildAt(index);
+            if (child.getId() == playerUnderlayId && child.getClass() == View.class && !child.isClickable()
+                    && child.getTop() == menu.getTop() && child.getBottom() == menu.getBottom()) return child;
+        }
+        return null;
     }
 
     private void restoreMenuBackground() {
@@ -233,6 +255,13 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             hiddenMenuBackground.setVisibility(View.VISIBLE);
         }
         hiddenMenuBackground = null;
+    }
+
+    private void restorePlayerUnderlay() {
+        if (hiddenPlayerUnderlay != null && hiddenPlayerUnderlay.getVisibility() == View.INVISIBLE) {
+            hiddenPlayerUnderlay.setVisibility(View.VISIBLE);
+        }
+        hiddenPlayerUnderlay = null;
     }
 
     private void hideBottomBackground(ViewGroup section) {
