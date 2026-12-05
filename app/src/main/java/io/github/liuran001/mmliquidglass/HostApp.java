@@ -171,14 +171,20 @@ final class HostApp {
             "com.xingin.xhs", "com.xingin.xhs.index.v2.IndexActivityV2",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.xingin.");
+    static final HostApp IDLEFISH = new HostApp(
+            "com.taobao.idlefish", "com.taobao.idlefish.maincontainer.activity.MainActivity",
+            new String[0], new String[0], "", new String[0], new String[0],
+            false, "com.taobao.idlefish.");
     static final HostApp STEAM = new HostApp(
             "com.valvesoftware.android.steam.community", "com.valvesoftware.android.steam.community.MainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.valvesoftware.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, STEAM};
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM};
 
     static {
         XHS.accentOverride = XhsHomeBar.THEME_ACCENT;
+        IDLEFISH.accentOverride = IdlefishDock.THEME_ACCENT;
+        IDLEFISH.allowShapeFallback = false;
         KUGOU.allowShapeFallback = false;
         QQMUSIC.allowShapeFallback = false;
         NETEASE.allowShapeFallback = false;

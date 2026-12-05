@@ -159,6 +159,7 @@ public final class GlassConfig {
     private static String prefixFor(String pkg) {
         if (HostApp.BILIBILI.pkg.equals(pkg)) return "bili";
         if (HostApp.XHS.pkg.equals(pkg)) return "xhs";
+        if (HostApp.IDLEFISH.pkg.equals(pkg)) return "idlefish";
         if (HostApp.STEAM.pkg.equals(pkg)) return "steam";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
@@ -243,7 +244,7 @@ public final class GlassConfig {
         // alone covered bilibili; heybox rode the same 0.7 shrink but got
         // reset to 1f — the hug then hit its screen cap and the bar went
         // full-width (tabWidth=246/total=1008 in the capture).
-        widthScale = ("bili".equals(keyPrefix) || "xhs".equals(keyPrefix)) ? 0.7f
+        widthScale = ("bili".equals(keyPrefix) || "xhs".equals(keyPrefix) || "idlefish".equals(keyPrefix)) ? 0.7f
                 : "heybox".equals(keyPrefix) ? 0.5f : 1f;
         blurRadius = 3;
         tintStrength = 1f;
@@ -332,7 +333,8 @@ public final class GlassConfig {
         if ("netease".equals(keyPrefix)) {
             neteasePlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_NETEASE_PLAYER_LIFT_DP)));
         }
-        if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)) {
+        if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)
+                || "idlefish".equals(keyPrefix)) {
             pubScale = p.getFloat(k("pub_scale"), pubScale);
             pubBottomDp = p.getInt(k("pub_bottom_dp"), pubBottomDp);
             pubSideDp = p.getInt(k("pub_side_dp"), pubSideDp);

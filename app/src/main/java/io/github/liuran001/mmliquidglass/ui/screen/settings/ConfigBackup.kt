@@ -41,6 +41,9 @@ object ConfigBackup {
         root.put("xhs", appCfg(Config.xhs).apply {
             writePlus(Config.xhsPlus)
         })
+        root.put("idlefish", appCfg(Config.appConfig("idlefish")).apply {
+            writePlus(Config.idlefishPlus)
+        })
         root.put("railway", appCfg(Config.railway).apply {
             put("noticeLiftDp", Config.railwayNoticeLiftDp)
         })
@@ -61,7 +64,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -99,6 +102,7 @@ object ConfigBackup {
                 "qqmusic" -> Config.qqmusic
                 "netease" -> Config.netease
                 "xhs" -> Config.xhs
+                "idlefish" -> Config.appConfig("idlefish")
                 "steam" -> Config.steam
                 "railway" -> Config.railway
                 else -> return null
@@ -120,6 +124,11 @@ object ConfigBackup {
         app("xhs")?.let {
             Config.setApp("xhs", it)
             Config.setXhsPlus(root.getJSONObject("xhs").readPlus(Config.xhsPlus))
+            applied++
+        }
+        app("idlefish")?.let {
+            Config.setApp("idlefish", it)
+            Config.setIdlefishPlus(root.getJSONObject("idlefish").readPlus(Config.idlefishPlus))
             applied++
         }
         app("railway")?.let { cfg ->
@@ -177,7 +186,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "steam")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")

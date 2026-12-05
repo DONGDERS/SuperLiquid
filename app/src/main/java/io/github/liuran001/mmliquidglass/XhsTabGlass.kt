@@ -16,6 +16,7 @@ import kotlin.math.roundToInt
 /** Detached visuals keep native cell indices and click listeners intact. */
 internal class XhsTabGlass(
     private val root: FrameLayout, page: ViewGroup, night: Boolean, private val extreme: Boolean,
+    private val accent: Int,
 ) {
     companion object {
         @JvmStatic
@@ -35,7 +36,8 @@ internal class XhsTabGlass(
         if (extreme) {
             navigation = GlasmioPanel(root.context, page, night, ::click, { error ->
                 failed = true
-                LiquidGlassModule.logErr("xhs: extreme Tab renderer failed", error)
+                val hostKey = if (LiquidGlassModule.app() == HostApp.IDLEFISH) "idlefish" else "xhs"
+                LiquidGlassModule.logErr("$hostKey: extreme Tab renderer failed", error)
                 root.postInvalidateOnAnimation()
             }, navigationTextOnly = true).also { host.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         } else {
@@ -85,7 +87,7 @@ internal class XhsTabGlass(
         val outset = PublishGlassButton.dragOutset(root.context, minOf(width, height))
         navigation?.apply {
             updateNavigationGeometry(height, outset)
-            update(items, selected, night, XhsHomeBar.THEME_ACCENT, null)
+            update(items, selected, night, accent, null)
         }
         val frameWidth = width + 2 * outset
         val frameHeight = height + 2 * outset
@@ -135,12 +137,15 @@ internal class XhsTabGlass(
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 0, 0, 0)
-            setOnClickListener { click(source) }
+            setOnClickListener {
+                if (LiquidGlassModule.app() == HostApp.IDLEFISH) standard?.awaitNativeSelection(this)
+                click(source)
+            }
         }
 
         fun updateStyle(night: Boolean) {
             val native = title(source)
-            val color = if (isSelected) XhsHomeBar.THEME_ACCENT
+            val color = if (isSelected) accent
             else native?.currentTextColor ?: if (night) 0xFFF2F2F2.toInt() else 0xFF222222.toInt()
             if (currentTextColor != color) setTextColor(color)
             if (native != null) {

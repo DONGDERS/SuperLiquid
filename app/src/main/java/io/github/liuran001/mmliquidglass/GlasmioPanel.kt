@@ -264,7 +264,7 @@ internal class GlasmioPanel(
                         LocalNavigationViewContent provides if (navigationTextOnly) null else drawCell,
                         LocalNavigationTextOnly provides navigationTextOnly,
                         LocalNativeNavigationSelection provides (LiquidGlassModule.app() == HostApp.QQMUSIC ||
-                            LiquidGlassModule.app() == HostApp.NETEASE),
+                            LiquidGlassModule.app() == HostApp.NETEASE || LiquidGlassModule.app() == HostApp.IDLEFISH),
                     ) {
                         val outset = with(LocalDensity.current) { navigationOutsetPx.toDp() }
                         Box(Modifier.fillMaxSize().padding(outset), contentAlignment = Alignment.TopCenter) {

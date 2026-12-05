@@ -79,6 +79,7 @@ private val TARGETS = listOf(
     Target("qq", "QQ", "com.tencent.mobileqq"),
     Target("bili", "哔哩哔哩", "tv.danmaku.bili"),
     Target("xhs", "小红书", "com.xingin.xhs"),
+    Target("idlefish", "闲鱼", "com.taobao.idlefish"),
     Target("heybox", "小黑盒", "com.max.xiaoheihe"),
     Target("kugou", "酷狗音乐", "com.kugou.android"),
     Target("qqmusic", "QQ 音乐", "com.tencent.qqmusic"),
@@ -228,6 +229,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                         else Config.setXhsPlus(it)
                     }
                     "heybox" -> PlusParams(t.key, Config.heyboxPlus, grouped, set = Config::setHeyboxPlus)
+                    "idlefish" -> PlusParams(t.key, Config.idlefishPlus, grouped, set = Config::setIdlefishPlus)
                     else -> Unit
                 }
             }

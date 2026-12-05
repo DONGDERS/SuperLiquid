@@ -12,7 +12,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
-import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import java.lang.ref.WeakReference;
@@ -34,7 +33,7 @@ final class XhsHomeBar {
             return;
         }
         if (previous != null) previous.dispose();
-        Binding binding = new Binding(root, activity.getWindow());
+        Binding binding = new Binding(root, activity);
         current = new WeakReference<>(binding);
         root.addOnAttachStateChangeListener(binding);
         binding.observer.addOnPreDrawListener(binding);
@@ -47,7 +46,7 @@ final class XhsHomeBar {
         if (binding != null) binding.refresh();
     }
 
-    private record Target(ViewGroup bar, View action, ViewGroup page) {}
+    record Target(ViewGroup bar, ViewGroup row, View placeholder, View action, ViewGroup page) {}
 
     /** DrawerLayout marks a drawer visible from the first non-zero slide offset. */
     private static final class DrawerState {
@@ -127,7 +126,7 @@ final class XhsHomeBar {
         }
         if (action == null || !hasHome || !hasProfile || !action.isEnabled()
                 || !action.getGlobalVisibleRect(bounds)) return null;
-        return new Target(bar, action, findPage(bar, parent, root, bounds));
+        return new Target(bar, bar, action, action, findPage(bar, parent, root, bounds));
     }
 
     private static ViewGroup findPage(View branch, ViewGroup parent, Rect root, Rect bounds) {
@@ -178,6 +177,7 @@ final class XhsHomeBar {
         private final FrameLayout root;
         private final ViewTreeObserver observer;
         private final XhsBottomCoverage coverage;
+        private final IdlefishDock idlefish;
         private final Rect rootBounds = new Rect();
         private final Rect barBounds = new Rect();
         private final Rect actionBounds = new Rect();
@@ -196,13 +196,15 @@ final class XhsHomeBar {
         private boolean rendererBlocked;
         private long mountedAt;
         private long coverageLostAt = -1;
+        private long selectionLostAt = -1;
         private boolean hidden;
         private String lastStatus;
         private long nextSearch;
 
-        Binding(FrameLayout root, Window window) {
+        Binding(FrameLayout root, Activity activity) {
             this.root = root;
-            coverage = new XhsBottomCoverage(window);
+            coverage = new XhsBottomCoverage(activity.getWindow());
+            idlefish = LiquidGlassModule.app() == HostApp.IDLEFISH ? new IdlefishDock(activity, root) : null;
             observer = root.getViewTreeObserver();
         }
 
@@ -220,7 +222,7 @@ final class XhsHomeBar {
             } catch (Throwable error) {
                 clear();
                 nextSearch = Long.MAX_VALUE;
-                LiquidGlassModule.logErr("xhs: publish button binding failed", error);
+                LiquidGlassModule.logErr((idlefish == null ? "xhs" : "idlefish") + ": publish button binding failed", error);
             }
             return true;
         }
@@ -234,7 +236,8 @@ final class XhsHomeBar {
             }
             if (target != null && ((!hidden && !drawerHidNative && !target.action.isShown()) || !target.action.isEnabled()
                     || (target.bar.getParent() instanceof View parent && !parent.isShown())
-                    || !tabs.isCurrent() || !target.bar.isAttachedToWindow())) {
+                    || !tabs.isCurrent() || !target.bar.isAttachedToWindow()
+                    || (idlefish != null && !idlefish.isCurrent(target)))) {
                 clear();
                 nextSearch = 0;
             }
@@ -242,13 +245,13 @@ final class XhsHomeBar {
                 long now = SystemClock.uptimeMillis();
                 if (now < nextSearch) return;
                 nextSearch = now + 500;
-                target = find(root, rootBounds, barBounds);
+                target = idlefish == null ? find(root, rootBounds, barBounds) : idlefish.find();
                 if (target == null) {
                     report("native publish slot not found");
                     return;
                 }
-                tabs = new XhsNativeTabs(target.bar, target.action);
-                drawer = DrawerState.find(target.bar);
+                tabs = new XhsNativeTabs(idlefish == null ? "xhs" : "idlefish", target.row, target.placeholder);
+                drawer = idlefish == null ? DrawerState.find(target.bar) : null;
                 GlassConfig.ensureHostVersion(root.getContext());
             }
             if (drawer != null && drawer.isVisible()) {
@@ -269,15 +272,31 @@ final class XhsHomeBar {
             }
             java.util.List<View> cells = tabs.displayCells();
             if (rendererBlocked) return;
+            View idlefishSelection = idlefish == null ? null : idlefish.selected(target, tabs);
+            if (idlefish != null && idlefishSelection == null) {
+                if (hidden) {
+                    long now = SystemClock.uptimeMillis();
+                    if (selectionLostAt < 0) {
+                        selectionLostAt = now;
+                        root.postInvalidateDelayed(NavigationSelectionHandoff.TIMEOUT_MS);
+                    }
+                    if (now - selectionLostAt < NavigationSelectionHandoff.TIMEOUT_MS) return;
+                }
+                if (button != null || hidden || coverageLostAt >= 0) removeButton();
+                report("native selection unavailable; keeping native bar");
+                return;
+            }
+            selectionLostAt = -1;
             if (target.page == null || !target.page.isShown() || !target.page.isAttachedToWindow()) {
                 if (button != null) removeButton();
+                if (idlefish != null) { clear(); return; }
                 ViewGroup parent = target.bar.getParent() instanceof ViewGroup group ? group : null;
                 ViewGroup page = findPage(target.bar, parent, rootBounds, barBounds);
                 if (page == null) {
                     report("publish backdrop not found");
                     return;
                 }
-                target = new Target(target.bar, target.action, page);
+                target = new Target(target.bar, target.row, target.placeholder, target.action, page);
             }
             if (!hidden && (!target.action.getGlobalVisibleRect(actionBounds) || !actionBounds.intersect(rootBounds))) {
                 report("native publish slot not visible");
@@ -331,7 +350,8 @@ final class XhsHomeBar {
             int pubTop = Math.max(0, Math.min(contentHeight - height, top));
             int originX = rootOrigin.x + root.getPaddingLeft();
             int originY = rootOrigin.y + root.getPaddingTop();
-            boolean covered = coverage.hasContentAtBottom(target.page, rootBounds.bottom)
+            boolean dockCovered = idlefish == null || idlefish.maintain(target, rootBounds.bottom);
+            boolean covered = dockCovered && coverage.hasContentAtBottom(target.page, rootBounds.bottom)
                     && coverage.covers(target.page, originX + tabLeft + tabWidth / 2,
                             originY + tabTop + tabHeight / 2)
                     && coverage.covers(target.page, originX + pubLeft + width / 2,
@@ -351,10 +371,13 @@ final class XhsHomeBar {
                 return;
             }
             coverageLostAt = -1;
+            int accent = idlefish == null ? THEME_ACCENT : IdlefishDock.THEME_ACCENT;
+            View selected = idlefish == null ? cells.stream().filter(View::isSelected).findFirst().orElse(null)
+                    : idlefishSelection;
             if (button == null) {
                 View action = target.action;
                 button = PublishGlassButton.create(root.getContext(), target.page, night, scale,
-                        THEME_ACCENT, true, ignored -> action.performClick());
+                        accent, true, ignored -> action.performClick());
                 if (button == null || button.panel() == null) {
                     report("glass host unavailable");
                     removeButton();
@@ -373,8 +396,7 @@ final class XhsHomeBar {
                 return;
             }
             boolean newTab = tabGlass == null;
-            if (newTab) tabGlass = new XhsTabGlass(root, target.page, night, extreme);
-            View selected = cells.stream().filter(View::isSelected).findFirst().orElse(null);
+            if (newTab) tabGlass = new XhsTabGlass(root, target.page, night, extreme, accent);
             tabGlass.sync(cells, selected, night, tabLeft, tabTop, tabWidth, tabHeight);
             if (tabGlass.isFailed()) {
                 removeButton();
@@ -448,7 +470,7 @@ final class XhsHomeBar {
         private void report(String status) {
             if (status.equals(lastStatus)) return;
             lastStatus = status;
-            LiquidGlassModule.log(Log.INFO, "xhs: " + status);
+            LiquidGlassModule.log(Log.INFO, (idlefish == null ? "xhs: " : "idlefish: ") + status);
         }
 
         private void suppressForDrawer() {
@@ -491,7 +513,9 @@ final class XhsHomeBar {
             }
             hidden = false;
             coverage.restore();
+            if (idlefish != null) idlefish.restore();
             coverageLostAt = -1;
+            selectionLostAt = -1;
             tabReady = publishReady = false;
             if (tabGlass != null) {
                 tabGlass.close();

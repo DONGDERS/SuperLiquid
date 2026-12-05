@@ -8,7 +8,7 @@ import java.util.List;
 
 /** Snapshot and order native cells without moving them. */
 final class XhsNativeTabs {
-    private static final String KEY = "xhs";
+    private final String key;
     private final ViewGroup row;
     private final View publish;
     private final List<View> views = new ArrayList<>();
@@ -16,7 +16,8 @@ final class XhsNativeTabs {
     private RuntimeTabCatalog.Catalog catalog;
     private long nextReport;
 
-    XhsNativeTabs(ViewGroup row, View publish) {
+    XhsNativeTabs(String key, ViewGroup row, View publish) {
+        this.key = key;
         this.row = row;
         this.publish = publish;
         for (int i = 0; i < row.getChildCount(); i++) {
@@ -38,18 +39,20 @@ final class XhsNativeTabs {
         long now = android.os.SystemClock.uptimeMillis();
         if (views.size() >= 2 && now >= nextReport) {
             nextReport = now + 3000;
-            catalog = RuntimeTabCatalog.reportCells(row.getContext(), KEY, views, indices);
+            catalog = RuntimeTabCatalog.reportCells(row.getContext(), key, views, indices);
         }
         List<View> visible = new ArrayList<>();
         if (catalog != null && catalog.keys.size() == views.size() && GlassConfig.matchesTabCatalog(catalog.keys)) {
-            for (String key : TabCatalogRules.candidateOrder(catalog.keys, Arrays.asList(GlassConfig.tabOrder))) {
-                int index = catalog.keys.indexOf(key);
-                if (index >= 0 && (RuntimeTabCatalog.isLockedKey(KEY, key)
-                        || !Arrays.asList(GlassConfig.tabHidden).contains(key))) visible.add(views.get(index));
+            for (String cellKey : TabCatalogRules.candidateOrder(catalog.keys, Arrays.asList(GlassConfig.tabOrder))) {
+                int index = catalog.keys.indexOf(cellKey);
+                if (index >= 0 && (RuntimeTabCatalog.isLockedKey(key, cellKey)
+                        || !Arrays.asList(GlassConfig.tabHidden).contains(cellKey))) visible.add(views.get(index));
             }
         } else visible.addAll(views);
         visible.removeIf(v -> v.getVisibility() != View.VISIBLE || v.getWidth() <= 0 || v.getHeight() <= 0);
         return visible;
     }
+
+    View pageCell(int index) { return index >= 0 && index < views.size() ? views.get(index) : null; }
 
 }

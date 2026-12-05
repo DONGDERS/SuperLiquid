@@ -15,6 +15,7 @@ public final class TabCatalogRules {
         PACKAGES.put("qq", "com.tencent.mobileqq");
         PACKAGES.put("bili", "tv.danmaku.bili");
         PACKAGES.put("xhs", "com.xingin.xhs");
+        PACKAGES.put("idlefish", "com.taobao.idlefish");
         PACKAGES.put("steam", "com.valvesoftware.android.steam.community");
         PACKAGES.put("heybox", "com.max.xiaoheihe");
         PACKAGES.put("kugou", "com.kugou.android");
@@ -86,6 +87,7 @@ public final class TabCatalogRules {
         return switch (appKey) {
             case "mm" -> "微信".equals(text);
             case "qq" -> "消息".equals(text);
+            case "idlefish" -> "闲鱼".equals(text);
             default -> "首页".equals(text) || "主页".equals(text);
         };
     }
@@ -181,6 +183,7 @@ public final class TabCatalogRules {
             case "mm" -> "微信".equals(title) || "我".equals(title);
             case "qq" -> "消息".equals(title) || "联系人".equals(title);
             case "bili", "alipay" -> "首页".equals(title) || "我的".equals(title);
+            case "idlefish" -> "闲鱼".equals(title) || "我的".equals(title);
             case "heybox", "kugou" -> "首页".equals(title) || "主页".equals(title)
                     || "我".equals(title) || "我的".equals(title);
             case "pinduoduo" -> "首页".equals(title) || "个人中心".equals(title);

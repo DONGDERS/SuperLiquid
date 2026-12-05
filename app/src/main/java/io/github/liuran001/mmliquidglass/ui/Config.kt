@@ -139,6 +139,7 @@ object Config {
     val alipay: AppCfg get() = _alipay.value
     private val _xhs = mutableStateOf(AppCfg(widthScale = 0.7f))
     val xhs: AppCfg get() = _xhs.value
+    private val _idlefish = mutableStateOf(AppCfg(widthScale = 0.7f))
     private val _steam = mutableStateOf(AppCfg())
     val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
@@ -156,12 +157,15 @@ object Config {
 
     private val _xhsPlus = mutableStateOf(PlusCfg())
     val xhsPlus: PlusCfg get() = _xhsPlus.value
+    private val _idlefishPlus = mutableStateOf(PlusCfg())
+    val idlefishPlus: PlusCfg get() = _idlefishPlus.value
     private val _heyboxPlus = mutableStateOf(PlusCfg())
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
 
     private val _tabs = mutableStateOf(mapOf(
         "mm" to TabLayout(), "qq" to TabLayout(),
         "bili" to TabLayout(), "xhs" to TabLayout(), "heybox" to TabLayout(),
+        "idlefish" to TabLayout(),
         "kugou" to TabLayout(),
         "qqmusic" to TabLayout(),
         "netease" to TabLayout(),
@@ -271,7 +275,8 @@ object Config {
     private val appStates by lazy {
         mapOf("mm" to _mm, "qq" to _qq, "heybox" to _heybox, "kugou" to _kugou,
             "qqmusic" to _qqmusic, "netease" to _netease, "pinduoduo" to _pinduoduo,
-            "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs, "steam" to _steam)
+            "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs,
+            "idlefish" to _idlefish, "steam" to _steam)
     }
 
     fun appConfig(key: String): AppCfg = if (key == "bili") bili.base else appStates.getValue(key).value
@@ -345,6 +350,10 @@ object Config {
         _xhsPlus.value = cfg
         writePlus("xhs", cfg)
     }
+    fun setIdlefishPlus(cfg: PlusCfg) {
+        _idlefishPlus.value = cfg
+        writePlus("idlefish", cfg)
+    }
     fun setHeyboxPlus(cfg: PlusCfg) {
         _heyboxPlus.value = cfg
         writePlus("heybox", cfg)
@@ -373,13 +382,15 @@ object Config {
         setApp("alipay", AppCfg())
         setApp("xhs", AppCfg(widthScale = 0.7f))
         setXhsPlus(PlusCfg())
+        setApp("idlefish", AppCfg(widthScale = 0.7f))
+        setIdlefishPlus(PlusCfg())
         setApp("steam", AppCfg())
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
         setQqMusicPlayerLiftDp(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
         setQqMusicVideoLiftDp(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
-        for (key in listOf("mm", "qq", "bili", "xhs", "heybox", "kugou", "qqmusic", "netease", "pinduoduo", "taobao", "alipay", "railway", "steam")) {
+        for (key in appStates.keys + "bili") {
             setTabLayout(key, TabLayout())
         }
     }
@@ -468,6 +479,7 @@ object Config {
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
         _xhs.value = app("xhs", AppCfg(widthScale = 0.7f))
+        _idlefish.value = app("idlefish", AppCfg(widthScale = 0.7f))
         _steam.value = app("steam", AppCfg())
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
@@ -475,10 +487,12 @@ object Config {
         _qqMusicPlayerLiftDp.value = p.getInt("qqmusic_player_lift_dp", DEFAULT_QQMUSIC_PLAYER_LIFT_DP).coerceIn(0, 48)
         _qqMusicVideoLiftDp.value = p.getInt("qqmusic_video_lift_dp", DEFAULT_QQMUSIC_VIDEO_LIFT_DP).coerceIn(0, 96)
         _xhsPlus.value = readPlus(p, "xhs")
+        _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
+            "idlefish" to readTabLayout(p, "idlefish"),
             "kugou" to readTabLayout(p, "kugou"),
             "qqmusic" to readTabLayout(p, "qqmusic"),
             "netease" to readTabLayout(p, "netease"),

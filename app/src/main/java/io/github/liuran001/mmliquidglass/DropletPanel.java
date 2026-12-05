@@ -290,7 +290,8 @@ final class DropletPanel extends View {
             tab.draw(c);
             return;
         }
-        if (LiquidGlassModule.app() == HostApp.XHS && tab instanceof TextView label
+        if ((LiquidGlassModule.app() == HostApp.XHS || LiquidGlassModule.app() == HostApp.IDLEFISH)
+                && tab instanceof TextView label
                 && drawTextTab(c, label, accent)) return;
         if (tab.isSelected() || (LiquidGlassModule.app() == HostApp.KUGOU
                 && tab == TabBarBridge.tabAt(mTabRowRef.get(), mConfirmedIndex))) {
