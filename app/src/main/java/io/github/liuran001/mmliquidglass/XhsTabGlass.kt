@@ -1,8 +1,7 @@
 package io.github.liuran001.mmliquidglass
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.os.SystemClock
 import android.text.TextUtils
@@ -42,6 +41,7 @@ internal class XhsTabGlass(
     private var items = emptyList<GlasmioTabItem<View>>()
     private val artwork = mutableMapOf<View, TabArtwork>()
     private val animationId = if (idlefish) root.resources.getIdentifier("tab_icon_animation", "id", HostApp.IDLEFISH.pkg) else 0
+    private val iconId = if (idlefish) root.resources.getIdentifier("tab_icon", "id", HostApp.IDLEFISH.pkg) else 0
     private var lastSelection: View? = null
     private var refreshUntil = 0L
     private var animationWasRunning = false
@@ -193,8 +193,7 @@ internal class XhsTabGlass(
     }
 
     private inner class TabArtwork(private val source: View) {
-        private val frameCanvas = Canvas()
-        private var frame: Bitmap? = null
+        private val iconBounds = Rect()
 
         private fun animation(): ImageView? = if (animationId != 0) {
             (source.findViewById<View>(animationId) as? ImageView)?.takeIf { it.isShown }
@@ -209,19 +208,27 @@ internal class XhsTabGlass(
             try {
                 canvas.translate((width - source.width * scale) / 2f, (height - source.height * scale) / 2f)
                 canvas.scale(scale, scale)
-                if (animation() == null) {
+                val animation = animation()
+                val drawable = animation?.drawable
+                if (source !is ViewGroup || animation == null || drawable !is Animatable || drawable.bounds.isEmpty) {
                     source.draw(canvas)
-                } else {
-                    val bitmap = frame?.takeIf { it.width == source.width && it.height == source.height }
-                        ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
-                            it.density = Bitmap.DENSITY_NONE
-                            frame = it
-                            frameCanvas.setBitmap(it)
-                        }
-                    bitmap.eraseColor(Color.TRANSPARENT)
-                    source.draw(frameCanvas)
-                    canvas.drawBitmap(bitmap, 0f, 0f, null)
+                    return
                 }
+                val staticIcon = if (iconId != 0) source.findViewById<View>(iconId) else null
+                if (staticIcon?.parent !== animation.parent) {
+                    source.draw(canvas)
+                    return
+                }
+                iconBounds.set(0, 0, animation.width, animation.height)
+                source.offsetDescendantRectToMyCoords(animation, iconBounds)
+                val cellSave = canvas.save()
+                canvas.clipOutRect(iconBounds)
+                source.draw(canvas)
+                canvas.restoreToCount(cellSave)
+                canvas.clipRect(iconBounds)
+                canvas.translate(iconBounds.left + animation.paddingLeft.toFloat(), iconBounds.top + animation.paddingTop.toFloat())
+                canvas.concat(animation.imageMatrix)
+                drawable.draw(canvas)
             } finally {
                 canvas.restoreToCount(save)
             }

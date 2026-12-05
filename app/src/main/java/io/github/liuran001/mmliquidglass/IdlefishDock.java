@@ -23,6 +23,8 @@ final class IdlefishDock {
     private final int contentId;
     private final int cityId;
     private final int cityFeedId;
+    private final int personalRefreshId;
+    private final int personalListId;
     private final Rect bounds = new Rect();
     private Method currentItem;
     private Object fragments;
@@ -49,6 +51,8 @@ final class IdlefishDock {
         contentId = resources.getIdentifier("content_container", "id", pkg);
         cityId = resources.getIdentifier("intercept_main_layout", "id", pkg);
         cityFeedId = resources.getIdentifier("home_swipe_refresh", "id", pkg);
+        personalRefreshId = resources.getIdentifier("personal_refresh_layout", "id", pkg);
+        personalListId = resources.getIdentifier("personal_parent_recycler_view", "id", pkg);
     }
 
     XhsHomeBar.Target find() {
@@ -145,13 +149,16 @@ final class IdlefishDock {
         View city = direct(page, cityId);
         boolean cityVisible = city instanceof ViewGroup && city.isShown()
                 && city.getGlobalVisibleRect(bounds) && bounds.width() >= page.getWidth() * .9f;
-        View viewport = cityVisible ? direct((ViewGroup) city, cityFeedId) : visibleHome(page);
+        View personal = cityVisible ? null : visibleViewport(page, personalRefreshId);
+        View viewport = cityVisible ? direct((ViewGroup) city, cityFeedId)
+                : personal != null ? personal : visibleViewport(page, homeId);
         if (!(viewport instanceof ViewGroup container) || !viewport.isShown()) {
             restore();
             return !cityVisible;
         }
         if (extendedViewport != null && extendedViewport != viewport) restore();
-        View content = cityVisible ? direct(container, homeId) : container.findViewById(contentId);
+        View content = cityVisible ? direct(container, homeId)
+                : personal != null ? direct(container, personalListId) : container.findViewById(contentId);
         if (content == null || !viewport.getGlobalVisibleRect(bounds)) return false;
         int gap = bottom - bounds.bottom;
         if (gap <= 0) return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
@@ -166,16 +173,19 @@ final class IdlefishDock {
         applied.bottomMargin = 0;
         extendedViewport = viewport;
         viewport.setLayoutParams(applied);
-        if (cityVisible) LiquidGlassModule.log(Log.INFO, "idlefish: extending city feed by " + gap + "px");
+        if (cityVisible || personal != null) {
+            LiquidGlassModule.log(Log.INFO, "idlefish: extending " + (cityVisible ? "city feed" : "personal list")
+                    + " by " + gap + "px");
+        }
         return false;
     }
 
-    private View visibleHome(ViewGroup page) {
+    private View visibleViewport(ViewGroup page, int viewportId) {
         for (int index = 0; index < page.getChildCount(); index++) {
             if (!(page.getChildAt(index) instanceof FrameLayout parent) || !parent.isShown()) continue;
-            View home = direct(parent, homeId);
-            if (home != null && home.isShown() && home.getGlobalVisibleRect(bounds)
-                    && bounds.width() >= page.getWidth() * .9f) return home;
+            View viewport = direct(parent, viewportId);
+            if (viewport != null && viewport.isShown() && viewport.getGlobalVisibleRect(bounds)
+                    && bounds.width() >= page.getWidth() * .9f) return viewport;
         }
         return null;
     }
