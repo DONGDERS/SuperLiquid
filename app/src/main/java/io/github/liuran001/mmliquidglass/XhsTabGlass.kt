@@ -1,12 +1,18 @@
 package io.github.liuran001.mmliquidglass
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.Animatable
+import android.os.SystemClock
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.liuran001.mmliquidglass.glasmionav.GlasmioTabItem
@@ -20,6 +26,8 @@ internal class XhsTabGlass(
     private val accent: Int,
 ) {
     companion object {
+        private const val SWITCH_REFRESH_MS = 1500L
+
         @JvmStatic
         fun surfaceHeight(extreme: Boolean, density: Float, nativeHeight: Int): Int =
             if (extreme) (NavigationBarSurfaceHeight.value * density).roundToInt() else nativeHeight
@@ -32,6 +40,11 @@ internal class XhsTabGlass(
     private var row: LinearLayout? = null
     private var cells = emptyList<View>()
     private var items = emptyList<GlasmioTabItem<View>>()
+    private val artwork = mutableMapOf<View, TabArtwork>()
+    private val animationId = if (idlefish) root.resources.getIdentifier("tab_icon_animation", "id", HostApp.IDLEFISH.pkg) else 0
+    private var lastSelection: View? = null
+    private var refreshUntil = 0L
+    private var animationWasRunning = false
     private var failed = false
 
     init {
@@ -41,7 +54,8 @@ internal class XhsTabGlass(
                 val hostKey = if (LiquidGlassModule.app() == HostApp.IDLEFISH) "idlefish" else "xhs"
                 LiquidGlassModule.logErr("$hostKey: extreme Tab renderer failed", error)
                 root.postInvalidateOnAnimation()
-            }, navigationTextOnly = !idlefish).also { host.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            }, navigationTextOnly = !idlefish, navigationArt = if (idlefish) ::drawArtwork else null)
+                .also { host.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         } else {
             val labels = LinearLayout(root.context).apply {
                 // Shared controller slots are ordered by child index, left to right.
@@ -65,6 +79,10 @@ internal class XhsTabGlass(
         if (items != nextItems) {
             cells = next.toList()
             items = nextItems
+            if (idlefish) {
+                artwork.keys.retainAll(cells.toSet())
+                cells.forEach { cell -> artwork.getOrPut(cell) { TabArtwork(cell) } }
+            }
             row?.let { strip ->
                 strip.removeAllViews()
                 items.forEach { item ->
@@ -75,13 +93,16 @@ internal class XhsTabGlass(
                 standard?.onTabsChanged()
             }
         }
+        val redrawAnimation = idlefish && tickAnimation(selected)
         if (!extreme) {
             row?.let { strip ->
                 for (index in cells.indices) {
                     val source = cells[index]
                     val tab = strip.getChildAt(index)
                     val isSelected = source === selected
-                    if (tab is NativeTab && (tab.isSelected != isSelected || source.isDirty)) tab.invalidate()
+                    if (tab is NativeTab && (redrawAnimation || tab.isSelected != isSelected || source.isDirty)) {
+                        tab.invalidate()
+                    }
                     tab.isSelected = isSelected
                     tab.isEnabled = source.isEnabled
                     if (tab is TabLabel) tab.updateStyle(night)
@@ -94,6 +115,7 @@ internal class XhsTabGlass(
         navigation?.apply {
             updateNavigationGeometry(height, outset)
             update(items, selected, night, accent, null)
+            if (redrawAnimation) refreshTabContent()
         }
         val frameWidth = width + 2 * outset
         val frameHeight = height + 2 * outset
@@ -119,8 +141,32 @@ internal class XhsTabGlass(
         root.removeView(host)
     }
     private fun click(cell: View) {
-        if (cell in cells && cell.isAttachedToWindow && cell.isEnabled) NativeTabClick.forward(cell)
+        if (cell in cells && cell.isAttachedToWindow && cell.isEnabled) {
+            if (idlefish) refreshUntil = SystemClock.uptimeMillis() + SWITCH_REFRESH_MS
+            NativeTabClick.forward(cell)
+        }
         root.postInvalidateOnAnimation()
+    }
+
+    private fun tickAnimation(selected: View?): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (lastSelection !== selected) {
+            lastSelection = selected
+            refreshUntil = now + SWITCH_REFRESH_MS
+        }
+        val running = artwork.values.any { it.isRunning() }
+        val refresh = running || animationWasRunning || now <= refreshUntil
+        if (running != animationWasRunning) {
+            val mode = if (extreme) "extreme" else "standard"
+            LiquidGlassModule.log(Log.INFO, "idlefish: tab animation running=$running mode=$mode")
+        }
+        animationWasRunning = running
+        if (refresh && root.windowVisibility == View.VISIBLE) root.postInvalidateOnAnimation()
+        return refresh
+    }
+
+    private fun drawArtwork(source: View, canvas: Canvas, width: Float, height: Float) {
+        artwork[source]?.draw(canvas, width, height)
     }
 
     private fun title(view: View): TextView? {
@@ -143,14 +189,39 @@ internal class XhsTabGlass(
             }
         }
 
-        override fun onDraw(canvas: Canvas) {
+        override fun onDraw(canvas: Canvas) = drawArtwork(source, canvas, width.toFloat(), height.toFloat())
+    }
+
+    private inner class TabArtwork(private val source: View) {
+        private val frameCanvas = Canvas()
+        private var frame: Bitmap? = null
+
+        private fun animation(): ImageView? = if (animationId != 0) {
+            (source.findViewById<View>(animationId) as? ImageView)?.takeIf { it.isShown }
+        } else null
+
+        fun isRunning(): Boolean = (animation()?.drawable as? Animatable)?.isRunning == true
+
+        fun draw(canvas: Canvas, width: Float, height: Float) {
             if (source.width <= 0 || source.height <= 0 || source.visibility != View.VISIBLE) return
-            val scale = minOf(1f, width.toFloat() / source.width, height.toFloat() / source.height)
+            val scale = minOf(1f, width / source.width, height / source.height)
             val save = canvas.save()
             try {
                 canvas.translate((width - source.width * scale) / 2f, (height - source.height * scale) / 2f)
                 canvas.scale(scale, scale)
-                source.draw(canvas)
+                if (animation() == null) {
+                    source.draw(canvas)
+                } else {
+                    val bitmap = frame?.takeIf { it.width == source.width && it.height == source.height }
+                        ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
+                            it.density = Bitmap.DENSITY_NONE
+                            frame = it
+                            frameCanvas.setBitmap(it)
+                        }
+                    bitmap.eraseColor(Color.TRANSPARENT)
+                    source.draw(frameCanvas)
+                    canvas.drawBitmap(bitmap, 0f, 0f, null)
+                }
             } finally {
                 canvas.restoreToCount(save)
             }

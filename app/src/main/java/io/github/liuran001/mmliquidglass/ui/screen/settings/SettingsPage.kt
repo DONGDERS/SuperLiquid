@@ -14,9 +14,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -25,12 +27,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
+import io.github.liuran001.mmliquidglass.GlassPreviewConfig
 import io.github.liuran001.mmliquidglass.R
+import io.github.liuran001.mmliquidglass.TabCatalogProvider
 import io.github.liuran001.mmliquidglass.ui.Config
 import io.github.liuran001.mmliquidglass.ui.DisplaySettings
 import io.github.liuran001.mmliquidglass.ui.Palette
 import io.github.liuran001.mmliquidglass.ui.RestartAlt
 import io.github.liuran001.mmliquidglass.ui.LScreen
+import io.github.liuran001.mmliquidglass.ui.LActionRow
+import io.github.liuran001.mmliquidglass.ui.LCard
+import io.github.liuran001.mmliquidglass.ui.LSwitchRow
 import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedColumn
@@ -140,6 +147,56 @@ fun SettingsPage(
                 ConfigBackupCard(requestReset, onDone = { SettingsState.refresh() })
             }
         }
+        Spacer(Modifier.height(16.dp))
+        GlassPreviewSettings()
+    }
+}
+
+@Composable
+private fun GlassPreviewSettings() {
+    val context = LocalContext.current
+    val preferences = remember(context) { GlassPreviewConfig.preferences(context) }
+    var enabled by remember(preferences) { mutableStateOf(preferences.getBoolean(GlassPreviewConfig.ENABLED, false)) }
+    var directory by remember(preferences) { mutableStateOf(preferences.getString(GlassPreviewConfig.DIRECTORY, null)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, read)
+            }.onSuccess {
+                val previous = directory
+                directory = uri.toString()
+                preferences.edit().putString(GlassPreviewConfig.DIRECTORY, directory).apply()
+                if (previous != null && previous != directory) {
+                    runCatching {
+                        context.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(previous), read)
+                    }
+                }
+            }.onFailure {
+                toastMain(context, context.getString(R.string.settings_glass_preview_grant_failed))
+            }
+        }
+    }
+    val title = stringResource(R.string.settings_developer)
+    if (LocalUiMode.current == UiMode.Material) MaterialSectionTitle(title)
+    else SmallTitle(text = title, insideMargin = PaddingValues(16.dp, 8.dp))
+    LCard {
+        LSwitchRow(
+            title = stringResource(R.string.settings_glass_preview),
+            subtitle = stringResource(R.string.settings_glass_preview_summary),
+            checked = enabled,
+            onChange = {
+                enabled = it
+                preferences.edit().putBoolean(GlassPreviewConfig.ENABLED, it).apply()
+                if (it) TabCatalogProvider.grantHostVisibility(context.applicationContext)
+            },
+        )
+        LActionRow(
+            title = stringResource(R.string.settings_glass_preview_directory),
+            subtitle = stringResource(if (directory == null) R.string.settings_glass_preview_directory_hint
+                else R.string.settings_glass_preview_directory_ready),
+            onClick = { launcher.launch(directory?.let { android.net.Uri.parse(it) }) },
+        )
     }
 }
 

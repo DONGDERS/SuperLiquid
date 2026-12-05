@@ -13,7 +13,7 @@ import java.util.HashSet;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Host-to-manager channel. A host may only report its own supported bottom bar. */
+/** A supported host can report its own bottom bar and read its own preview rule. */
 public final class TabCatalogProvider extends ContentProvider {
     public static final String REPORT = "report_tabs";
     public static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".tab_catalog");
@@ -37,7 +37,35 @@ public final class TabCatalogProvider extends ContentProvider {
         return context.getSharedPreferences("runtime_tab_catalog", Context.MODE_PRIVATE);
     }
     @Override public boolean onCreate() { return true; }
-    @Override public synchronized Bundle call(String method, String appKey, Bundle extras) {
+    @Override public Bundle call(String method, String appKey, Bundle extras) {
+        if (GlassPreviewConfig.METHOD.equals(method)) return readGlassPreview();
+        return reportTabs(method, appKey, extras);
+    }
+
+    private Bundle readGlassPreview() {
+        Context context = getContext();
+        if (context == null) return null;
+        try {
+            String pkg = getCallingPackage();
+            if (HostApp.forPackage(pkg) == null) return null;
+            if (context.getPackageManager().getPackageUid(pkg, 0) != Binder.getCallingUid()) return null;
+            long identity = Binder.clearCallingIdentity();
+            try {
+                String config = GlassPreviewConfig.Companion.read(context, pkg);
+                if (config == null) return null;
+                Bundle response = new Bundle();
+                response.putString("config", config);
+                return response;
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        } catch (Exception failure) {
+            android.util.Log.w("LiquidGlass", "glass preview config unavailable", failure);
+            return null;
+        }
+    }
+
+    private synchronized Bundle reportTabs(String method, String appKey, Bundle extras) {
         if (!REPORT.equals(method) || extras == null) return null;
         String pkg = TabCatalogRules.packageFor(appKey);
         if (pkg == null || !pkg.equals(getCallingPackage())) return null;

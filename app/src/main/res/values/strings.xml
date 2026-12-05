@@ -6,6 +6,13 @@
     <string name="nav_home">主页</string>
     <string name="nav_apps">App</string>
     <string name="nav_settings">设置</string>
+    <string name="settings_developer">开发者功能</string>
+    <string name="settings_glass_preview">玻璃热预览</string>
+    <string name="settings_glass_preview_summary">进入目标页面时读取 preview.json。不运行脚本。</string>
+    <string name="settings_glass_preview_directory">选择预览目录</string>
+    <string name="settings_glass_preview_directory_hint">请选择 Download/superliquid/glass-preview/</string>
+    <string name="settings_glass_preview_directory_ready">已选择目录，点击可重新授权</string>
+    <string name="settings_glass_preview_grant_failed">无法读取所选目录，请重新授权</string>
 
     <!-- home -->
     <string name="home_status_title">模块状态</string>

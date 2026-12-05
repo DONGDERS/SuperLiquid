@@ -32,6 +32,9 @@ final class IdlefishDock {
     private View extendedViewport;
     private FrameLayout.LayoutParams original;
     private FrameLayout.LayoutParams applied;
+    private View parkedIndicator;
+    private float originalTranslation;
+    private float parkedTranslation;
 
     IdlefishDock(Activity activity, FrameLayout root) {
         this.activity = activity;
@@ -175,6 +178,22 @@ final class IdlefishDock {
                     && bounds.width() >= page.getWidth() * .9f) return home;
         }
         return null;
+    }
+
+    void parkIndicator(View indicator) {
+        if (parkedIndicator != indicator) restoreIndicator();
+        float current = indicator.getTranslationX();
+        if (parkedIndicator == null || current != parkedTranslation) originalTranslation = current;
+        parkedIndicator = indicator;
+        parkedTranslation = Math.min(originalTranslation, 0f) - root.getWidth() - indicator.getWidth();
+        if (current != parkedTranslation) indicator.setTranslationX(parkedTranslation);
+    }
+
+    void restoreIndicator() {
+        if (parkedIndicator != null && parkedIndicator.getTranslationX() == parkedTranslation) {
+            parkedIndicator.setTranslationX(originalTranslation);
+        }
+        parkedIndicator = null;
     }
 
     void restore() {

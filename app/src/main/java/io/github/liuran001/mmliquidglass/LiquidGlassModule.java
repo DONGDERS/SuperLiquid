@@ -104,6 +104,15 @@ public class LiquidGlassModule extends XposedModule {
         }
         sApp = app;
         try {
+            Method callOnPause = Instrumentation.class.getMethod(
+                    "callActivityOnPause", Activity.class);
+            hookAfter(callOnPause, chain -> {
+                if (chain.getArg(0) instanceof Activity activity) GlassPreview.onPause(activity);
+            });
+        } catch (Throwable t) {
+            logErr("install glass preview pause hook failed", t);
+        }
+        try {
             Method callOnResume = Instrumentation.class.getMethod(
                     "callActivityOnResume", Activity.class);
             hook(callOnResume)
@@ -119,6 +128,11 @@ public class LiquidGlassModule extends XposedModule {
                                     sResumeSeen++;
                                     log(android.util.Log.WARN,
                                             "resume seen: " + name);
+                                }
+                                try {
+                                    GlassPreview.onResume(activity);
+                                } catch (Throwable t) {
+                                    logErr("glass preview resume failed", t);
                                 }
                                 // Both Pinduoduo activities can host the same native tab bar.
                                 if (app == HostApp.NETEASE || app.launcherActivity.equals(name)

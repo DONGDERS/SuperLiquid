@@ -239,6 +239,11 @@ final class XhsHomeBar {
                     || (target.bar.getParent() instanceof View parent && !parent.isShown())
                     || !tabs.isCurrent() || !target.bar.isAttachedToWindow()
                     || (idlefish != null && !idlefish.isCurrent(target)))) {
+                if (idlefish != null) {
+                    report("dock binding changed; rechecking native bar: attached=" + target.bar.isAttachedToWindow()
+                            + " cellsCurrent=" + tabs.isCurrent() + " dockCurrent=" + idlefish.isCurrent(target)
+                            + " publishEnabled=" + target.action.isEnabled());
+                }
                 clear();
                 nextSearch = 0;
             }
@@ -260,6 +265,7 @@ final class XhsHomeBar {
                 return;
             }
             resumeAfterDrawer();
+            if (idlefish != null && hidden) idlefish.parkIndicator(target.bar);
             float density = root.getResources().getDisplayMetrics().density;
             float pillScale = boundedScale(GlassConfig.pillScale, 0.1f, 3f);
             float widthScale = boundedScale(GlassConfig.widthScale, 0.5f, 1.2f);
@@ -466,8 +472,9 @@ final class XhsHomeBar {
                 }
                 return;
             }
-            if (!hidden || target.bar.getVisibility() == View.VISIBLE) {
-                target.bar.setVisibility(View.INVISIBLE);
+            if (idlefish != null && !hidden) idlefish.parkIndicator(target.bar);
+            if (!hidden || (idlefish == null && target.bar.getVisibility() == View.VISIBLE)) {
+                if (idlefish == null) target.bar.setVisibility(View.INVISIBLE);
                 hidden = true;
                 report("left Tab and right publish glass ready");
             }
@@ -514,12 +521,15 @@ final class XhsHomeBar {
         private void removeButton() {
             restoreDrawerNative();
             drawerSuppressed = false;
-            if (hidden && target != null && target.bar.getVisibility() == View.INVISIBLE) {
+            if (idlefish == null && hidden && target != null && target.bar.getVisibility() == View.INVISIBLE) {
                 target.bar.setVisibility(View.VISIBLE);
             }
             hidden = false;
             coverage.restore();
-            if (idlefish != null) idlefish.restore();
+            if (idlefish != null) {
+                idlefish.restoreIndicator();
+                idlefish.restore();
+            }
             coverageLostAt = -1;
             selectionLostAt = -1;
             tabReady = publishReady = false;

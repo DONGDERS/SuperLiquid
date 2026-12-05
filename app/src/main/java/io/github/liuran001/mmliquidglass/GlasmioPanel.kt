@@ -64,6 +64,7 @@ internal class GlasmioPanel(
     private val actionDrawOutsetPx: Int = 0,
     private val navigationTextOnly: Boolean = false,
     private val backgroundOnly: Boolean = false,
+    private val navigationArt: ((View, Canvas, Float, Float) -> Unit)? = null,
     private val onProbedDark: ((Boolean) -> Unit)? = null,
 
 ) : FrameLayout(context) {
@@ -98,7 +99,7 @@ internal class GlasmioPanel(
     private var biliIconRevision = -1
     private val contentRevision = androidx.compose.runtime.mutableIntStateOf(0)
 
-    private fun refreshTabContent() { contentRevision.intValue++ }
+    fun refreshTabContent() { contentRevision.intValue++ }
     private var owner: GlasmioOwner? = null
     private val source = GlasmioViewBackdrop(page, this, { dark }, failed)
     private var requested = false
@@ -238,6 +239,10 @@ internal class GlasmioPanel(
                             if (key.visibility == View.VISIBLE && width > 0 && height > 0) {
                                 val app = LiquidGlassModule.app()
                                 val canvas = drawContext.canvas.nativeCanvas
+                                if (navigationArt != null) {
+                                    navigationArt.invoke(key, canvas, size.width, size.height)
+                                    return@ComposeCanvas
+                                }
                                 if (key is NeteaseHomeBar.NativeSizedTab) {
                                     key.drawArt(canvas, size.width, size.height)
                                     return@ComposeCanvas

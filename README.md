@@ -60,14 +60,32 @@ LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替
 
 ## 构建
 
-需要 JDK 21、Android SDK Platform 37、Build-Tools 36.0.0、Gradle 9.x。
+### 环境准备
+
+- 安装 JDK 21，并将 `JAVA_HOME` 指向该 JDK。
+- 在 Android Studio 的 **SDK Manager** 中安装 Android SDK Platform **37.2** 和 Android SDK Build-Tools **36.0.0**，将 `ANDROID_HOME` 指向 SDK 目录。
+- 安装与 [`build.gradle.kts`](build.gradle.kts) 中 Android Gradle Plugin 版本兼容的 Gradle，并将 `gradle` 加入 `PATH`。本仓库使用系统安装的 Gradle。
+
+### 本地构建
 
 ```bash
-gradle assembleDebug      # 调试包
-gradle assembleRelease    # release 包（未签名）
+git clone https://github.com/DONGDERS/SuperLiquid.git
+cd SuperLiquid
+gradle testDebugUnitTest assembleDebug
 ```
 
-产物在 `app/build/outputs/apk/`。release 包由 CI 签名，见 `scripts/package.sh`。
+调试产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
+执行 `gradle assembleRelease` 可生成 `app/build/outputs/apk/release/app-release-unsigned.apk`。
+用于 LSPosed 的正式模块包还需要写入 APK 根目录的 `META-INF/xposed`、检查 APK 对齐并完成签名。可用下面的签名构建一步完成。
+
+### 使用 GitHub Actions 构建
+
+1. Fork 本仓库，打开 Fork 的 **Actions** 页面并启用工作流。
+2. 选择 **build → Run workflow**，选中要构建的分支。运行成功后，在该次运行页面的 **Artifacts** 区域下载 `app-debug`。
+3. 如需可安装的签名模块包，先在 Fork 的 **Settings → Secrets and variables → Actions** 中设置 `KEYSTORE_BASE64`（自有 keystore 的 Base64 内容）、`KEYSTORE_PASSWORD`、`KEY_ALIAS` 和 `KEY_PASSWORD`，再运行 **release** 工作流。
+4. 从 **Artifacts** 下载 `SuperLiquid-release`，解压得到 `SuperLiquid-release.apk` 和 `sha256.txt`。在解压目录执行 `sha256sum SuperLiquid-release.apk`，与 `sha256.txt` 中的值比较。覆盖安装需要使用与设备上现有 APK 相同的签名密钥。
+
+工作流配置见 [`build.yml`](.github/workflows/build.yml) 和 [`release.yml`](.github/workflows/release.yml)。
 
 ## License
 
