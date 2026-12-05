@@ -3,6 +3,7 @@ package io.github.liuran001.mmliquidglass;
 import android.app.Activity;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -20,13 +21,15 @@ final class IdlefishDock {
     private final int postId;
     private final int homeId;
     private final int contentId;
+    private final int cityId;
+    private final int cityFeedId;
     private final Rect bounds = new Rect();
     private Method currentItem;
     private Object fragments;
     private Method findFragment;
     private Method fragmentView;
     private boolean fragmentLookupResolved;
-    private View extendedHome;
+    private View extendedViewport;
     private FrameLayout.LayoutParams original;
     private FrameLayout.LayoutParams applied;
 
@@ -41,6 +44,8 @@ final class IdlefishDock {
         postId = resources.getIdentifier("post_wrapper", "id", pkg);
         homeId = resources.getIdentifier("home_container", "id", pkg);
         contentId = resources.getIdentifier("content_container", "id", pkg);
+        cityId = resources.getIdentifier("intercept_main_layout", "id", pkg);
+        cityFeedId = resources.getIdentifier("home_swipe_refresh", "id", pkg);
     }
 
     XhsHomeBar.Target find() {
@@ -133,34 +138,50 @@ final class IdlefishDock {
     }
 
     boolean maintain(XhsHomeBar.Target target, int bottom) {
-        View home = target.page().findViewById(homeId);
-        if (!(home instanceof ViewGroup container) || !home.isShown()) {
+        ViewGroup page = target.page();
+        View city = direct(page, cityId);
+        boolean cityVisible = city instanceof ViewGroup && city.isShown()
+                && city.getGlobalVisibleRect(bounds) && bounds.width() >= page.getWidth() * .9f;
+        View viewport = cityVisible ? direct((ViewGroup) city, cityFeedId) : visibleHome(page);
+        if (!(viewport instanceof ViewGroup container) || !viewport.isShown()) {
             restore();
-            return true;
+            return !cityVisible;
         }
-        if (extendedHome != null && extendedHome != home) restore();
-        View content = container.findViewById(contentId);
-        if (content == null || !home.getGlobalVisibleRect(bounds)) return false;
+        if (extendedViewport != null && extendedViewport != viewport) restore();
+        View content = cityVisible ? direct(container, homeId) : container.findViewById(contentId);
+        if (content == null || !viewport.getGlobalVisibleRect(bounds)) return false;
         int gap = bottom - bounds.bottom;
         if (gap <= 0) return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
-        if (home.isLayoutRequested() || gap != target.row().getHeight()
-                || !(home.getParent() instanceof FrameLayout parent) || parent.getParent() != target.page()
-                || !(home.getLayoutParams() instanceof FrameLayout.LayoutParams params)
+        if (viewport.isLayoutRequested() || gap != target.row().getHeight()
+                || !(viewport.getParent() instanceof ViewGroup parent) || parent.getParent() != page
+                || !(viewport.getLayoutParams() instanceof FrameLayout.LayoutParams params)
                 || !parent.getGlobalVisibleRect(bounds) || bounds.bottom != bottom) return false;
-        if (params != applied) original = new FrameLayout.LayoutParams(params);
+        if (params == applied) return false;
+        original = new FrameLayout.LayoutParams(params);
         applied = new FrameLayout.LayoutParams(params);
-        applied.height = home.getHeight() + gap;
+        applied.height = viewport.getHeight() + gap;
         applied.bottomMargin = 0;
-        extendedHome = home;
-        home.setLayoutParams(applied);
+        extendedViewport = viewport;
+        viewport.setLayoutParams(applied);
+        if (cityVisible) LiquidGlassModule.log(Log.INFO, "idlefish: extending city feed by " + gap + "px");
         return false;
     }
 
-    void restore() {
-        if (extendedHome != null && extendedHome.getLayoutParams() == applied) {
-            extendedHome.setLayoutParams(original);
+    private View visibleHome(ViewGroup page) {
+        for (int index = 0; index < page.getChildCount(); index++) {
+            if (!(page.getChildAt(index) instanceof FrameLayout parent) || !parent.isShown()) continue;
+            View home = direct(parent, homeId);
+            if (home != null && home.isShown() && home.getGlobalVisibleRect(bounds)
+                    && bounds.width() >= page.getWidth() * .9f) return home;
         }
-        extendedHome = null;
+        return null;
+    }
+
+    void restore() {
+        if (extendedViewport != null && extendedViewport.getLayoutParams() == applied) {
+            extendedViewport.setLayoutParams(original);
+        }
+        extendedViewport = null;
         original = applied = null;
     }
 

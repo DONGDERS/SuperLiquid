@@ -1,5 +1,6 @@
 package io.github.liuran001.mmliquidglass
 
+import android.graphics.Canvas
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +25,7 @@ internal class XhsTabGlass(
             if (extreme) (NavigationBarSurfaceHeight.value * density).roundToInt() else nativeHeight
     }
 
+    private val idlefish = LiquidGlassModule.app() == HostApp.IDLEFISH
     private val host = FrameLayout(root.context).apply { clipChildren = false; clipToPadding = false }
     private var standard: LiquidGlassInstaller.StandardTabBinding? = null
     private var navigation: GlasmioPanel? = null
@@ -39,7 +41,7 @@ internal class XhsTabGlass(
                 val hostKey = if (LiquidGlassModule.app() == HostApp.IDLEFISH) "idlefish" else "xhs"
                 LiquidGlassModule.logErr("$hostKey: extreme Tab renderer failed", error)
                 root.postInvalidateOnAnimation()
-            }, navigationTextOnly = true).also { host.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            }, navigationTextOnly = !idlefish).also { host.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         } else {
             val labels = LinearLayout(root.context).apply {
                 // Shared controller slots are ordered by child index, left to right.
@@ -58,7 +60,6 @@ internal class XhsTabGlass(
             val description = cell.contentDescription?.toString()?.takeIf { it.isNotBlank() }
             val label = title(cell)?.text?.toString()?.takeIf { it.isNotBlank() }
                 ?: description?.substringBefore('，') ?: RuntimeTabCatalog.label(cell)
-            // The existing item model requires a symbol; the text-only path never draws it.
             GlasmioTabItem(cell, label, SfSymbol.House, description ?: label)
         }
         if (items != nextItems) {
@@ -67,18 +68,23 @@ internal class XhsTabGlass(
             row?.let { strip ->
                 strip.removeAllViews()
                 items.forEach { item ->
-                    strip.addView(TabLabel(item.key, item.label, item.contentDescription), LinearLayout.LayoutParams(0, -1, 1f))
+                    val tab = if (idlefish) NativeTab(item.key, item.contentDescription)
+                    else TabLabel(item.key, item.label, item.contentDescription)
+                    strip.addView(tab, LinearLayout.LayoutParams(0, -1, 1f))
                 }
                 standard?.onTabsChanged()
             }
         }
         if (!extreme) {
             row?.let { strip ->
-                for (i in cells.indices) {
-                    val label = strip.getChildAt(i) as TabLabel
-                    label.isSelected = cells[i] === selected
-                    label.isEnabled = cells[i].isEnabled
-                    label.updateStyle(night)
+                for (index in cells.indices) {
+                    val source = cells[index]
+                    val tab = strip.getChildAt(index)
+                    val isSelected = source === selected
+                    if (tab is NativeTab && (tab.isSelected != isSelected || source.isDirty)) tab.invalidate()
+                    tab.isSelected = isSelected
+                    tab.isEnabled = source.isEnabled
+                    if (tab is TabLabel) tab.updateStyle(night)
                 }
             }
             standard?.layout(left, top, width, height, night)
@@ -128,6 +134,29 @@ internal class XhsTabGlass(
         return null
     }
 
+    private inner class NativeTab(private val source: View, description: String) : View(root.context) {
+        init {
+            contentDescription = description
+            setOnClickListener {
+                standard?.awaitNativeSelection(this)
+                click(source)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (source.width <= 0 || source.height <= 0 || source.visibility != View.VISIBLE) return
+            val scale = minOf(1f, width.toFloat() / source.width, height.toFloat() / source.height)
+            val save = canvas.save()
+            try {
+                canvas.translate((width - source.width * scale) / 2f, (height - source.height * scale) / 2f)
+                canvas.scale(scale, scale)
+                source.draw(canvas)
+            } finally {
+                canvas.restoreToCount(save)
+            }
+        }
+    }
+
     private inner class TabLabel(private val source: View, label: String, description: String) : TextView(root.context) {
         init {
             text = label
@@ -137,10 +166,7 @@ internal class XhsTabGlass(
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 0, 0, 0)
-            setOnClickListener {
-                if (LiquidGlassModule.app() == HostApp.IDLEFISH) standard?.awaitNativeSelection(this)
-                click(source)
-            }
+            setOnClickListener { click(source) }
         }
 
         fun updateStyle(night: Boolean) {

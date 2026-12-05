@@ -283,6 +283,10 @@ final class DropletPanel extends View {
                 || tab.getWidth() <= 0 || tab.getHeight() <= 0) {
             return;
         }
+        if (LiquidGlassModule.app() == HostApp.IDLEFISH) {
+            tab.draw(c);
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.PINDUODUO
                 || LiquidGlassModule.app() == HostApp.STEAM) {
             // Steam supplies SVG artwork, not a TextView accent. Keep its native
@@ -290,7 +294,7 @@ final class DropletPanel extends View {
             tab.draw(c);
             return;
         }
-        if ((LiquidGlassModule.app() == HostApp.XHS || LiquidGlassModule.app() == HostApp.IDLEFISH)
+        if (LiquidGlassModule.app() == HostApp.XHS
                 && tab instanceof TextView label
                 && drawTextTab(c, label, accent)) return;
         if (tab.isSelected() || (LiquidGlassModule.app() == HostApp.KUGOU

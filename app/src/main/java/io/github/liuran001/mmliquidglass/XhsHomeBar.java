@@ -192,6 +192,7 @@ final class XhsHomeBar {
         private boolean publishReady;
         private boolean tabReady;
         private float buttonScale;
+        private int buttonShortSide;
         private boolean extremeMode;
         private boolean rendererBlocked;
         private long mountedAt;
@@ -304,16 +305,26 @@ final class XhsHomeBar {
                 return;
             }
             float scale = boundedScale(GlassConfig.pubScale, 0.5f, 2f);
-            int width = Math.max(1, PublishGlassButton.width(density, scale, 0));
-            int height = Math.max(1, PublishGlassButton.height(density, scale, 0));
             int contentWidth = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
             int contentHeight = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+            WindowInsets insets = root.getRootWindowInsets();
+            int navBottom = insets == null ? 0 : Math.max(0, insets.getInsets(
+                    WindowInsets.Type.navigationBars()).bottom - root.getPaddingBottom());
+            int tabBottom = Math.min(contentHeight - navBottom - 1, Math.round(verticalOffset * density));
+            int availableHeight = contentHeight - navBottom - tabBottom;
+            int nativeHeight = cells.stream().mapToInt(View::getHeight).max().orElse(1);
+            int nominalTabHeight = XhsTabGlass.surfaceHeight(extreme, density, nativeHeight);
+            int tabHeight = Math.max(1, Math.min(availableHeight, Math.round(nominalTabHeight * pillScale)));
+            int width = Math.max(1, idlefish == null ? PublishGlassButton.width(density, scale, 0)
+                    : Math.round(tabHeight * scale));
+            int height = idlefish == null ? Math.max(1, PublishGlassButton.height(density, scale, 0)) : width;
+            int shortSide = Math.min(width, height);
             if (contentWidth < width || contentHeight < height) {
                 report("publish slot too small");
                 removeButton();
                 return;
             }
-            if (button != null && (buttonScale != scale || extremeMode != extreme)) {
+            if (button != null && (buttonScale != scale || extremeMode != extreme || buttonShortSide != shortSide)) {
                 removeButton();
             }
             // Keep reading native label colours after this binding hides the bar.
@@ -323,10 +334,9 @@ final class XhsHomeBar {
                             == Configuration.UI_MODE_NIGHT_YES;
             coverage.maintain(target.page, target.bar.getHeight());
             int rightInset = Math.round(Math.max(0, Math.min(64, GlassConfig.pubSideDp)) * density);
-            int bottomInset = Math.round(Math.max(0, Math.min(48, GlassConfig.pubBottomDp)) * density);
-            WindowInsets insets = root.getRootWindowInsets();
-            int navBottom = insets == null ? 0 : Math.max(0, insets.getInsets(
-                    WindowInsets.Type.navigationBars()).bottom - root.getPaddingBottom());
+            int publishOffset = Math.max(0, Math.min(48, GlassConfig.pubBottomDp));
+            int bottomInset = idlefish == null ? Math.round(publishOffset * density)
+                    : tabBottom + Math.round((publishOffset - GlassConfig.DEFAULT_PUB_BOTTOM_DP) * density);
             int left = contentWidth - width - rightInset;
             int top = contentHeight - height - bottomInset - navBottom;
             int gap = Math.round(8 * density);
@@ -338,13 +348,8 @@ final class XhsHomeBar {
                 report("Tab geometry unavailable; keeping native bar");
                 return;
             }
-            int nativeHeight = cells.stream().mapToInt(View::getHeight).max().orElse(1);
             int tabWidth = Math.max(minTabWidth, Math.min(tabSpace, Math.round(contentWidth * widthScale * pillScale)));
             int tabLeft = Math.max(0, Math.min(left - gap - tabWidth, baselineLeft + Math.round(horizontalOffset * density)));
-            int tabBottom = Math.min(contentHeight - navBottom - 1, Math.round(verticalOffset * density));
-            int availableHeight = contentHeight - navBottom - tabBottom;
-            int nominalTabHeight = XhsTabGlass.surfaceHeight(extreme, density, nativeHeight);
-            int tabHeight = Math.max(1, Math.min(availableHeight, Math.round(nominalTabHeight * pillScale)));
             int tabTop = availableHeight - tabHeight;
             int pubLeft = Math.max(0, Math.min(contentWidth - width, left));
             int pubTop = Math.max(0, Math.min(contentHeight - height, top));
@@ -377,7 +382,7 @@ final class XhsHomeBar {
             if (button == null) {
                 View action = target.action;
                 button = PublishGlassButton.create(root.getContext(), target.page, night, scale,
-                        accent, true, ignored -> action.performClick());
+                        accent, true, shortSide, ignored -> action.performClick());
                 if (button == null || button.panel() == null) {
                     report("glass host unavailable");
                     removeButton();
@@ -385,6 +390,7 @@ final class XhsHomeBar {
                     return;
                 }
                 buttonScale = scale;
+                buttonShortSide = shortSide;
                 extremeMode = extreme;
             }
             LiquidGlassHostLayout host = button.host();

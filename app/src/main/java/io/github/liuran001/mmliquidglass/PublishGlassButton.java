@@ -47,6 +47,14 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
     static PublishGlassButton create(Context context, ViewGroup page, boolean night,
                                      float scale, int color, boolean fillSurface,
                                      View.OnClickListener click) {
+        float density = context.getResources().getDisplayMetrics().density;
+        return create(context, page, night, scale, color, fillSurface,
+                Math.min(width(density, scale, 0), height(density, scale, 0)), click);
+    }
+
+    static PublishGlassButton create(Context context, ViewGroup page, boolean night,
+                                     float scale, int color, boolean fillSurface, int shortSide,
+                                     View.OnClickListener click) {
         if (glyph == null) {
             try {
                 try (InputStream stream = LiquidGlassModule.moduleResources(context)
@@ -63,8 +71,7 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
         float density = context.getResources().getDisplayMetrics().density;
         LiquidGlassHostLayout host = new LiquidGlassHostLayout(context, page, null);
         boolean reserveDragSpace = fillSurface && GlassConfig.extremePerformance;
-        int drawPad = reserveDragSpace ? dragOutset(context,
-                Math.min(width(density, scale, 0), height(density, scale, 0))) : 0;
+        int drawPad = reserveDragSpace ? dragOutset(context, shortSide) : 0;
         host.setupShadow(density, night, drawPad);
         host.setClipChildren(false);
         host.setClipToPadding(false);
