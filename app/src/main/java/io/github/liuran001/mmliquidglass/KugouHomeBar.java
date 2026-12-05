@@ -2,7 +2,6 @@ package io.github.liuran001.mmliquidglass;
 
 import android.app.Activity;
 import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
@@ -11,7 +10,6 @@ import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 
@@ -25,8 +23,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private static final String PLAYER = PREFIX + "playingbar.PlayingBarRootLayout";
     private static final String PLAYER_MENU = "com.kugou.android.app.playbar.PlayingBarMenu";
     private static final String PLAYER_BACKGROUND = PREFIX + "playingbar.KG12PlayingBarBackgroundV2";
-    private static final String LISTEN_PANEL = "com.kugou.android.app.player.musicpkg.PlayerListenPanel";
-    private static final String LISTEN_ARCH = PREFIX + "playingbar.vip.VipBarArchLayout";
+    private static final int PLAYER_HEIGHT_DP = 45;
     private static final String SECTION = PREFIX + "AdditionalLayout";
     private static final String PAGER = "com.kugou.common.base.MainFragmentViewPage";
     private static final WeakHashMap<View, Boolean> WATCHED = new WeakHashMap<>();
@@ -40,15 +37,11 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private GlassBackdropSurface playerGlass;
     private View playerMenu;
     private View hiddenMenuBackground;
-    private View hiddenListenArch;
-    private Drawable nativeListenBackground;
-    private Drawable nativeListenOverlay;
-    private Field listenOverlay;
     private final Rect playerBounds = new Rect();
     private final Rect placedPlayerBounds = new Rect();
     private boolean playerGlassExtreme;
     private boolean playerGlassFailed;
-    private Boolean reportedListenStrip;
+    private boolean reportedPlayer;
     private long playerGlassDeadline;
     private LinearLayout.LayoutParams liftedParams;
     private int nativeMargin;
@@ -189,17 +182,9 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             return;
         }
         int menuLeft = Math.round(menu.getX());
-        int menuTop = Math.round(menu.getY());
-        playerBounds.set(menuLeft, menuTop, menuLeft + menu.getWidth(), menuTop + menu.getHeight());
-        View listen = directChild(frame, LISTEN_PANEL);
-        View arch = directChild(listen, LISTEN_ARCH);
-        if (hasVisibleBounds(listen) && hasVisibleBounds(arch)) {
-            int left = Math.round(listen.getX() + arch.getX());
-            int top = Math.round(listen.getY() + arch.getY());
-            playerBounds.union(left, top, left + arch.getWidth(), top + arch.getHeight());
-        } else {
-            arch = null;
-        }
+        int menuBottom = Math.round(menu.getY()) + menu.getHeight();
+        int height = Math.round(PLAYER_HEIGHT_DP * frame.getResources().getDisplayMetrics().density);
+        playerBounds.set(menuLeft, menuBottom - height, menuLeft + menu.getWidth(), menuBottom);
         boolean night = (frame.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -213,7 +198,6 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         }
         playerGlass.place(playerBounds.left - frame.getPaddingLeft(), playerBounds.top - frame.getPaddingTop(),
                 playerBounds.width(), playerBounds.height(), night);
-        if (hiddenListenArch != arch) restoreListenBackground();
         if (hiddenMenuBackground != menuBackground) restoreMenuBackground();
         boolean drawn = playerGlass.drawn();
         if (playerGlass.failed() || (!drawn && playerGlassDeadline != 0
@@ -222,17 +206,13 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             playerGlassFailed = true;
         } else if (drawn) {
             playerGlassDeadline = 0;
-            if (arch != null) suppressListenBackground(arch);
             if (menuBackground.getVisibility() == View.VISIBLE) {
                 menuBackground.setVisibility(View.INVISIBLE);
                 hiddenMenuBackground = menuBackground;
             }
-            boolean listenShown = arch != null;
-            if (reportedListenStrip == null || reportedListenStrip != listenShown) {
-                reportedListenStrip = listenShown;
-                LiquidGlassModule.log(Log.INFO, "KugouPlayer glass drawn bounds=" + playerBounds
-                        + " upper=" + listenShown + " lowerBackgroundVisible="
-                        + (menuBackground.getVisibility() == View.VISIBLE));
+            if (!reportedPlayer) {
+                reportedPlayer = true;
+                LiquidGlassModule.log(Log.INFO, "KugouPlayer glass drawn bounds=" + playerBounds);
             }
         } else {
             root.postInvalidateOnAnimation();
@@ -244,9 +224,8 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         playerGlass = null;
         placedPlayerBounds.setEmpty();
         playerGlassDeadline = 0;
-        reportedListenStrip = null;
+        reportedPlayer = false;
         restoreMenuBackground();
-        restoreListenBackground();
     }
 
     private void restoreMenuBackground() {
@@ -254,64 +233,6 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             hiddenMenuBackground.setVisibility(View.VISIBLE);
         }
         hiddenMenuBackground = null;
-    }
-
-    private void suppressListenBackground(View arch) {
-        try {
-            if (listenOverlay == null || listenOverlay.getDeclaringClass() != arch.getClass()) {
-                Field field = arch.getClass().getDeclaredField("n");
-                if (field.getType() != Drawable.class) throw new NoSuchFieldException("VipBarArchLayout.n: Drawable");
-                field.setAccessible(true);
-                listenOverlay = field;
-            }
-            hiddenListenArch = arch;
-            Drawable overlay = (Drawable) listenOverlay.get(arch);
-            if (overlay != null) {
-                listenOverlay.set(arch, null);
-                nativeListenOverlay = overlay;
-                arch.invalidate();
-            }
-            Drawable background = arch.getBackground();
-            if (background != null) {
-                nativeListenBackground = background;
-                setPlayerBackground(arch, null);
-            }
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("Kugou listen-bar background is unavailable", error);
-        }
-    }
-
-    private void restoreListenBackground() {
-        View arch = hiddenListenArch;
-        hiddenListenArch = null;
-        if (arch != null) {
-            try {
-                if (nativeListenOverlay != null && listenOverlay.get(arch) == null) {
-                    nativeListenOverlay.setBounds(0, 0, arch.getWidth(), arch.getHeight());
-                    listenOverlay.set(arch, nativeListenOverlay);
-                    arch.invalidate();
-                }
-            } catch (IllegalAccessException error) {
-                LiquidGlassModule.logErr("Kugou listen-bar background restore", error);
-            }
-            if (nativeListenBackground != null && arch.getBackground() == null) {
-                setPlayerBackground(arch, nativeListenBackground);
-            }
-        }
-        nativeListenOverlay = null;
-        nativeListenBackground = null;
-    }
-
-    private static void setPlayerBackground(View view, Drawable background) {
-        int start = view.getPaddingStart();
-        int top = view.getPaddingTop();
-        int end = view.getPaddingEnd();
-        int bottom = view.getPaddingBottom();
-        view.setBackground(background);
-        if (view.getPaddingStart() != start || view.getPaddingTop() != top
-                || view.getPaddingEnd() != end || view.getPaddingBottom() != bottom) {
-            view.setPaddingRelative(start, top, end, bottom);
-        }
     }
 
     private void hideBottomBackground(ViewGroup section) {

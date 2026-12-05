@@ -26,9 +26,9 @@ content, and only the page is sampled. The original background remains until
 glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
 
-Kugou 20.9.2 sizes its single mini-player glass to `PlayingBarMenu` and expands it
-to include `VipBarArchLayout` when the upper strip is visible. It replaces only
-the two native backgrounds, retaining the strip content and player controls.
+Kugou 20.9.2 anchors a fixed 45 dp mini-player glass to the lower edge of
+`PlayingBarMenu`. Only its background is replaced; the upper strip and player
+controls remain native.
 
 NetEase Cloud Music 9.6.40 keeps native `bottomNav` label sizes and forwards
 clicks to the host. The shared renderers hide the native dock after the first

@@ -78,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -200,6 +201,10 @@ fun MainRoot(pager: PagerState) {
 
             // Overlay bars need a full-height backdrop. Reserve their height at
             // the end of the scroll content instead of shrinking the viewport.
+            var sliderTouches by remember { mutableIntStateOf(0) }
+            val onSliderTouch: (Boolean) -> Unit = remember {
+                { pressed -> sliderTouches = (sliderTouches + if (pressed) 1 else -1).coerceAtLeast(0) }
+            }
             val pagerContent: @Composable (PaddingValues) -> Unit = { pad ->
                 val layoutDirection = LocalLayoutDirection.current
                 val drawsBehindBar = liquid || enableFloating || blurBackdrop != null
@@ -231,6 +236,7 @@ fun MainRoot(pager: PagerState) {
                         HorizontalPager(
                             pager,
                             beyondViewportPageCount = 2,
+                            userScrollEnabled = sliderTouches == 0,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             when (page) {
@@ -242,7 +248,9 @@ fun MainRoot(pager: PagerState) {
                                         if (backStack.lastOrNull() !is RouteAbout) backStack.add(RouteAbout)
                                     },
                                 )
-                                1 -> AppsScreen(bottomOverlay)
+                                1 -> CompositionLocalProvider(LocalSliderTouch provides onSliderTouch) {
+                                    AppsScreen(bottomOverlay)
+                                }
                                 else -> io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsPage(
                                     bottomOverlay = bottomOverlay,
                                     onOpenTheme = {

@@ -1,6 +1,8 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,8 +21,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +46,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun miuixColors() = MiuixTheme.colorScheme
+
+internal val LocalSliderTouch = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
 
 @Composable
 fun stringResourceCompat(res: Int): String = androidx.compose.ui.res.stringResource(res)
@@ -170,8 +185,42 @@ fun LSliderRow(
         if (v == v.toInt().toFloat()) v.toInt().toString() else String.format("%.2f", v)
     },
     grouped: Boolean = false,
+    wholeNumber: Boolean = steps > 0,
     onChange: (Float) -> Unit
 ) {
+    var editorVisible by rememberSaveable { mutableStateOf(false) }
+    var editorMounted by remember { mutableStateOf(false) }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val openEditor: () -> Unit = {
+        val text = sliderInputText(value)
+        draft = TextFieldValue(text, TextRange(0, text.length))
+        editorMounted = true
+        editorVisible = true
+    }
+    if (editorMounted || editorVisible) {
+        SliderValueDialog(editorVisible, title, draft, range, wholeNumber,
+            onEdit = { draft = it }, onDismiss = { editorVisible = false }, onSave = {
+                onChange(it)
+                editorVisible = false
+            })
+    }
+    val onSliderTouch = LocalSliderTouch.current
+    val sliderModifier = Modifier.fillMaxWidth().then(
+        if (onSliderTouch == null) Modifier else Modifier.pointerInput(onSliderTouch) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                onSliderTouch(true)
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    onSliderTouch(false)
+                }
+            }
+        },
+    )
+    val editLabel = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = openEditor)
     if (LocalUiMode.current == UiMode.LiquidGlass) {
         val colors = io.github.neoruaa.glasmio.core.LocalGlassColors.current
         val typography = io.github.neoruaa.glasmio.core.IosTypography
@@ -179,12 +228,12 @@ fun LSliderRow(
             Column(Modifier.fillMaxWidth()
                 .glasmioGroupedListSeparator(colors.separator, visible = grouped, horizontalInset = 16.dp)
                 .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(editLabel, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(title, Modifier.weight(1f), color = colors.content, style = typography.headline)
                     Text(format(value), color = colors.secondaryContent, style = typography.body)
                 }
                 io.github.neoruaa.glasmio.ui.GlasmioSlider(
-                    value, onChange, Modifier.fillMaxWidth(), valueRange = range,
+                    value, onChange, sliderModifier, valueRange = range,
                 )
             }
         }
@@ -194,8 +243,7 @@ fun LSliderRow(
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = editLabel
                 .padding(horizontal = if (LocalUiMode.current == UiMode.Miuix) 12.dp else 0.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -209,16 +257,15 @@ fun LSliderRow(
                 onValueChange = onChange,
                 valueRange = range,
                 steps = steps,
-                modifier = Modifier.fillMaxWidth()
+                modifier = sliderModifier
             )
 
             UiMode.Miuix -> MiuixSlider(
                 value = value,
                 onValueChange = onChange,
                 valueRange = range,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 10.dp, start = 12.dp, end = 12.dp)
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp, start = 12.dp, end = 12.dp)
+                    .then(sliderModifier)
             )
         }
     }

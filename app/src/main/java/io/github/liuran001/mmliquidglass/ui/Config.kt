@@ -26,6 +26,8 @@ import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT
  * Keys are shared with GlassConfig (hook side) — keep both in sync.
  */
 object Config {
+    private const val GLOBAL_OPTICS = "global_optics"
+    private const val GLOBAL_OPTICS_PENDING = "global_optics_pending"
 
     data class AppCfg(
         val enabled: Boolean = true,
@@ -39,7 +41,13 @@ object Config {
         val gloss: Float = 1.0f,
         val border: Float = 1.0f,
         val performance: String = "follow",
-    )
+    ) {
+        internal val optics get() = GlassOptics(blur, tint, saturation, gloss, border)
+    }
+
+    internal data class GlassOptics(val blur: Int, val tint: Float, val saturation: Float, val gloss: Float, val border: Float) {
+        fun applyTo(cfg: AppCfg) = cfg.copy(blur = blur, tint = tint, saturation = saturation, gloss = gloss, border = border)
+    }
 
     data class BiliCfg(
         val base: AppCfg = AppCfg(widthScale = 0.7f),
@@ -197,10 +205,8 @@ object Config {
         uiPrefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
         hookPrefs = ctx.getSharedPreferences(REMOTE_NAME, Context.MODE_PRIVATE)
         _uiMode.value = uiPrefs.getString("ui_mode", UiMode.DEFAULT) ?: UiMode.DEFAULT
-        if (uiModeEnum == UiMode.Material) {
-            uiPrefs.edit().putBoolean("enable_global_shader_bg", false).apply()
-        }
         _colorMode.value = uiPrefs.getInt("color_mode", 0)
+        globalOptics = uiPrefs.readOptics(GLOBAL_OPTICS, AppCfg().optics)
         hookPrefs?.let { readHook(it) }
 
         try {
@@ -215,6 +221,10 @@ object Config {
                     _serviceConnected.value = remotePrefs != null
                     remotePrefs?.let { remote ->
                         hookPrefs?.let { local ->
+                            if (uiPrefs.getBoolean(GLOBAL_OPTICS_PENDING, false)) {
+                                remote.writeAllOptics { key -> local.readOptics(key, globalOptics) }
+                                uiPrefs.edit().remove(GLOBAL_OPTICS_PENDING).apply()
+                            }
                             // An empty service store after an update must receive persisted mode values.
                             val missing = local.all.filter { (key, value) ->
                                 (key == "performance_mode" || key.endsWith("_performance")) &&
@@ -258,23 +268,35 @@ object Config {
 
     // ------------------------------------------------------------ hook params
 
+    private val appStates by lazy {
+        mapOf("mm" to _mm, "qq" to _qq, "heybox" to _heybox, "kugou" to _kugou,
+            "qqmusic" to _qqmusic, "netease" to _netease, "pinduoduo" to _pinduoduo,
+            "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs, "steam" to _steam)
+    }
+
+    fun appConfig(key: String): AppCfg = if (key == "bili") bili.base else appStates.getValue(key).value
+
     fun setApp(key: String, cfg: AppCfg) {
-        when (key) {
-            "mm" -> _mm.value = cfg
-            "qq" -> _qq.value = cfg
-            "heybox" -> _heybox.value = cfg
-            "kugou" -> _kugou.value = cfg
-            "qqmusic" -> _qqmusic.value = cfg
-            "netease" -> _netease.value = cfg
-            "pinduoduo" -> _pinduoduo.value = cfg
-            "taobao" -> _taobao.value = cfg
-            "alipay" -> _alipay.value = cfg
-            "railway" -> _railway.value = cfg
-            "xhs" -> _xhs.value = cfg
-            "steam" -> _steam.value = cfg
-            "bili" -> _bili.value = _bili.value.copy(base = cfg)
-        }
+        if (key == "bili") _bili.value = _bili.value.copy(base = cfg) else appStates[key]?.value = cfg
         write(key, cfg)
+    }
+
+    internal var globalOptics by mutableStateOf(AppCfg().optics)
+        private set
+
+    internal fun applyGlobalOptics(optics: GlassOptics) {
+        val remote = remotePrefs
+        hookPrefs?.writeAllOptics { optics }
+        remote?.writeAllOptics { optics }
+        uiPrefs.edit().putBoolean(GLOBAL_OPTICS_PENDING, remote == null).apply()
+        appStates.values.forEach { it.value = optics.applyTo(it.value) }
+        _bili.value = _bili.value.copy(base = optics.applyTo(_bili.value.base))
+        saveGlobalOptics(optics)
+    }
+
+    private fun saveGlobalOptics(optics: GlassOptics) {
+        uiPrefs.edit().putOptics(GLOBAL_OPTICS, optics).apply()
+        globalOptics = optics
     }
 
     fun setBili(cfg: BiliCfg) {
@@ -335,6 +357,7 @@ object Config {
      * button look half-broken.
      */
     fun resetDefaults() {
+        saveGlobalOptics(AppCfg().optics)
         setPerformanceMode("standard")
         setApp("mm", AppCfg())
         setApp("qq", AppCfg())
@@ -361,6 +384,27 @@ object Config {
         }
     }
 
+    private fun SharedPreferences.Editor.putOptics(key: String, optics: GlassOptics) = apply {
+        putInt("${key}_blur", optics.blur)
+        putFloat("${key}_tint", optics.tint)
+        putFloat("${key}_saturation", optics.saturation)
+        putFloat("${key}_gloss", optics.gloss)
+        putFloat("${key}_border", optics.border)
+    }
+
+    private fun SharedPreferences.readOptics(key: String, defaults: GlassOptics) = GlassOptics(
+        getInt("${key}_blur", defaults.blur),
+        getFloat("${key}_tint", defaults.tint),
+        getFloat("${key}_saturation", defaults.saturation),
+        getFloat("${key}_gloss", defaults.gloss),
+        getFloat("${key}_border", defaults.border),
+    )
+
+    private fun SharedPreferences.writeAllOptics(opticsFor: (String) -> GlassOptics) = edit().apply {
+        appStates.keys.forEach { putOptics(it, opticsFor(it)) }
+        putOptics("bili", opticsFor("bili"))
+    }.apply()
+
     private fun write(key: String, cfg: AppCfg) {
         val editor = (remotePrefs ?: hookPrefs)?.edit() ?: return
         fun android.content.SharedPreferences.Editor.putApp(k: String, c: AppCfg) {
@@ -368,12 +412,8 @@ object Config {
             putFloat("${k}_width_scale", c.widthScale)
             putInt("${k}_offset_dp", c.offsetDp)
             putInt("${k}_offsetx_dp", c.offsetXdp)
-            putInt("${k}_blur", c.blur)
-            putFloat("${k}_tint", c.tint)
+            putOptics(k, c.optics)
             putFloat("${k}_pill_scale", c.pillScale)
-            putFloat("${k}_saturation", c.saturation)
-            putFloat("${k}_gloss", c.gloss)
-            putFloat("${k}_border", c.border)
             putString("${k}_performance", c.performance)
         }
         editor.putApp(key, cfg)

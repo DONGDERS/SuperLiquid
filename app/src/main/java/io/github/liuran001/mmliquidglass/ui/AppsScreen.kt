@@ -27,11 +27,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
@@ -40,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -67,6 +70,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Search
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
+import kotlin.math.roundToInt
 
 private data class Target(val key: String, val label: String, val pkg: String)
 
@@ -87,6 +91,11 @@ private val TARGETS = listOf(
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
+
+private val opticsSaver = listSaver<Config.GlassOptics, Float>(
+    save = { listOf(it.blur.toFloat(), it.tint, it.saturation, it.gloss, it.border) },
+    restore = { Config.GlassOptics(it[0].toInt(), it[1], it[2], it[3], it[4]) },
+)
 
 @Composable
 private fun rememberAppIdentities(): Map<String, AppIdentity> {
@@ -120,6 +129,9 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
     var tabDialogVisible by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var globalExpanded by rememberSaveable { mutableStateOf(false) }
+    val lastApplied = Config.globalOptics
+    var globalDraft by rememberSaveable(lastApplied, stateSaver = opticsSaver) { mutableStateOf(lastApplied) }
     val liquid = LocalUiMode.current == UiMode.LiquidGlass
     val identities = rememberAppIdentities()
     val cardState = rememberSaveableStateHolder()
@@ -153,21 +165,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
     val app: @Composable (Target) -> Unit = { t ->
         cardState.SaveableStateProvider(t.key) {
             AppCard(t, identities.getValue(t.key), t.key in expandedKeys, { toggleCard(t.key) }) {
-            val cfg = when (t.key) {
-                "mm" -> Config.mm
-                "qq" -> Config.qq
-                "heybox" -> Config.heybox
-                "kugou" -> Config.kugou
-                "qqmusic" -> Config.qqmusic
-                "netease" -> Config.netease
-                "xhs" -> Config.xhs
-                "pinduoduo" -> Config.pinduoduo
-                "taobao" -> Config.taobao
-                "alipay" -> Config.alipay
-                "railway" -> Config.railway
-                "steam" -> Config.steam
-                else -> Config.bili.base
-            }
+            val cfg = Config.appConfig(t.key)
             val tabs = RuntimeTabs.snapshot(t.key)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 LText(tabs.status, subtitle = true)
@@ -235,7 +233,15 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
         }
         }
     }
+    val globalCard: @Composable () -> Unit = {
+        GlobalGlassParams(globalDraft, globalExpanded, { globalExpanded = !globalExpanded },
+            { globalDraft = it }, { Config.applyGlobalOptics(globalDraft) })
+    }
     val list: @Composable ColumnScope.() -> Unit = {
+        if (floatingQuery == null) {
+            globalCard()
+            if (LocalUiMode.current != UiMode.Material) Spacer(Modifier.height(12.dp))
+        }
         if (targets.isEmpty()) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 LText(stringResourceCompat(R.string.apps_search_empty), subtitle = true)
@@ -262,6 +268,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
             verticalArrangement = Arrangement.spacedBy(20.dp),
             backgroundColor = if (effects) Color.Transparent else null,
         ) {
+            item(key = "global_optics") { globalCard() }
             items(targets, key = { it.key }) { app(it) }
         }
     } else {
@@ -323,13 +330,24 @@ private fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val title = t.label + (if (identity.installed) "" else " · " + stringResourceCompat(R.string.apps_not_installed))
-    val toggle = onToggle
+    ExpandableConfigCard(title, t.pkg, expanded, onToggle, { AppIcon(identity.icon) }, content)
+}
+
+@Composable
+private fun ExpandableConfigCard(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    icon: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     when (LocalUiMode.current) {
         UiMode.LiquidGlass -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlasmioGroupedList {
                 LiquidPreference(
-                    title, summary = t.pkg, startAction = { AppIcon(identity.icon) },
-                    onClick = toggle, showDisclosure = false, showTopSeparator = false,
+                    title, summary = summary, startAction = icon,
+                    onClick = onToggle, showDisclosure = false, showTopSeparator = false,
                     trailing = { Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
                 )
             }
@@ -340,9 +358,9 @@ private fun AppCard(
         UiMode.Miuix -> io.github.liuran001.mmliquidglass.ui.component.miuix.ShaderCard(modifier = Modifier.fillMaxWidth()) {
             ManagerArrow(
                 title = title,
-                summary = t.pkg,
-                startAction = { AppIcon(identity.icon) },
-                onClick = toggle,
+                summary = summary,
+                startAction = icon,
+                onClick = onToggle,
             )
             AnimatedVisibility(visible = expanded) {
                 Column(content = content)
@@ -353,18 +371,47 @@ private fun AppCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = toggle)
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle)
                     .heightIn(min = 70.dp).padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                AppIcon(identity.icon)
+                icon()
                 Column(Modifier.weight(1f)) {
                     LText(title)
-                    LText(t.pkg, subtitle = true)
+                    LText(summary, subtitle = true)
                 }
                 Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
             }
             AnimatedVisibility(visible = expanded) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlobalGlassParams(
+    optics: Config.GlassOptics,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onChange: (Config.GlassOptics) -> Unit,
+    onApply: () -> Unit,
+) {
+    val title = stringResourceCompat(R.string.apps_global_params)
+    val summary = stringResourceCompat(R.string.apps_global_params_summary)
+    val apply = stringResourceCompat(R.string.apps_apply_global_params)
+    ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
+        when (LocalUiMode.current) {
+            UiMode.LiquidGlass -> GlasmioGroupedList {
+                GlassOpticsSliders(optics, grouped = true, set = onChange)
+                LiquidPreference(apply, onClick = onApply)
+            }
+            UiMode.Miuix -> {
+                GlassOpticsSliders(optics, grouped = false, set = onChange)
+                ManagerArrow(title = apply, onClick = onApply)
+            }
+            UiMode.Material -> {
+                GlassOpticsSliders(optics, grouped = false, set = onChange)
+                Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(apply) }
             }
         }
     }
@@ -416,35 +463,20 @@ private fun AppParams(
     val sliders: @Composable (Boolean) -> Unit = { grouped ->
         if (!publishOnly) {
             LSliderRow(stringResourceCompat(R.string.apps_width_scale), cfg.widthScale, widthRange, grouped = grouped) {
-                set(cfg.copy(widthScale = (it * 100).toInt() / 100f))
+                set(cfg.copy(widthScale = (it * 100).roundToInt() / 100f))
             }
             LSliderRow(stringResourceCompat(R.string.apps_pill_scale), cfg.pillScale, 0.1f..3f, grouped = grouped) {
-                set(cfg.copy(pillScale = (it * 100).toInt() / 100f))
+                set(cfg.copy(pillScale = (it * 100).roundToInt() / 100f))
             }
             LSliderRow(stringResourceCompat(offsetLabel), cfg.offsetDp.toFloat(), 0f..24f, steps = 23, grouped = grouped) {
                 set(cfg.copy(offsetDp = it.toInt()))
             }
-            LSliderRow(stringResourceCompat(R.string.apps_bar_offset_x), cfg.offsetXdp.toFloat(), -120f..120f, grouped = grouped) {
+            LSliderRow(stringResourceCompat(R.string.apps_bar_offset_x), cfg.offsetXdp.toFloat(), -120f..120f,
+                grouped = grouped, wholeNumber = true) {
                 set(cfg.copy(offsetXdp = it.toInt()))
             }
         }
-        if (showMaterialTuning) {
-            LSliderRow(stringResourceCompat(R.string.apps_blur), cfg.blur.toFloat(), 1f..8f, steps = 6, grouped = grouped) {
-                set(cfg.copy(blur = it.toInt()))
-            }
-            LSliderRow(stringResourceCompat(R.string.apps_tint), cfg.tint, 0.2f..2f, grouped = grouped) {
-                set(cfg.copy(tint = (it * 100).toInt() / 100f))
-            }
-            LSliderRow(stringResourceCompat(R.string.apps_saturation), cfg.saturation, 1.0f..1.3f, grouped = grouped) {
-                set(cfg.copy(saturation = (it * 100).toInt() / 100f))
-            }
-            LSliderRow(stringResourceCompat(R.string.apps_gloss), cfg.gloss, 0f..2f, grouped = grouped) {
-                set(cfg.copy(gloss = (it * 100).toInt() / 100f))
-            }
-            LSliderRow(stringResourceCompat(R.string.apps_border), cfg.border, 0.5f..2f, grouped = grouped) {
-                set(cfg.copy(border = (it * 100).toInt() / 100f))
-            }
-        }
+        if (showMaterialTuning) GlassOpticsSliders(cfg.optics, grouped) { set(it.applyTo(cfg)) }
         extraSliders(grouped)
     }
     if (mode == UiMode.LiquidGlass) {
@@ -476,6 +508,25 @@ private fun AppParams(
 }
 
 @Composable
+private fun GlassOpticsSliders(optics: Config.GlassOptics, grouped: Boolean, set: (Config.GlassOptics) -> Unit) {
+    LSliderRow(stringResourceCompat(R.string.apps_blur), optics.blur.toFloat(), 1f..8f, steps = 6, grouped = grouped) {
+        set(optics.copy(blur = it.toInt()))
+    }
+    LSliderRow(stringResourceCompat(R.string.apps_tint), optics.tint, 0.2f..2f, grouped = grouped) {
+        set(optics.copy(tint = (it * 100).roundToInt() / 100f))
+    }
+    LSliderRow(stringResourceCompat(R.string.apps_saturation), optics.saturation, 1.0f..1.3f, grouped = grouped) {
+        set(optics.copy(saturation = (it * 100).roundToInt() / 100f))
+    }
+    LSliderRow(stringResourceCompat(R.string.apps_gloss), optics.gloss, 0f..2f, grouped = grouped) {
+        set(optics.copy(gloss = (it * 100).roundToInt() / 100f))
+    }
+    LSliderRow(stringResourceCompat(R.string.apps_border), optics.border, 0.5f..2f, grouped = grouped) {
+        set(optics.copy(border = (it * 100).roundToInt() / 100f))
+    }
+}
+
+@Composable
 private fun PlusParams(
     cfg: Config.PlusCfg,
     grouped: Boolean,
@@ -492,7 +543,7 @@ private fun PlusParams(
         LText(stringResourceCompat(R.string.apps_plus_section), subtitle = true)
     }
     LSliderRow(stringResourceCompat(R.string.apps_plus_scale), cfg.scale, 0.5f..2f, grouped = grouped) {
-        set(cfg.copy(scale = (it * 100).toInt() / 100f))
+        set(cfg.copy(scale = (it * 100).roundToInt() / 100f))
     }
     LSliderRow(stringResourceCompat(R.string.apps_plus_bottom), cfg.bottomDp.toFloat(), 0f..48f, steps = 47, grouped = grouped) {
         set(cfg.copy(bottomDp = it.toInt()))

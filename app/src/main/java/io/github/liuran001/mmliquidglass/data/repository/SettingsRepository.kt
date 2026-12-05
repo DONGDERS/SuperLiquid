@@ -27,12 +27,7 @@ class SettingsRepositoryImpl : SettingsRepository {
 
     override var uiMode: String
         get() = p.getString("ui_mode", "miuix") ?: "miuix"
-        set(value) {
-            p.edit().apply {
-                putString("ui_mode", value)
-                if (value == "material") putBoolean("enable_global_shader_bg", false)
-            }.apply()
-        }
+        set(value) { p.edit().putString("ui_mode", value).apply() }
 
     override var themeMode: Int
         get() = p.getInt("color_mode", 0)
@@ -72,7 +67,11 @@ class SettingsRepositoryImpl : SettingsRepository {
     private val shaderKey get() = if (uiMode == "liquid_glass") "liquid_glass_light_effects" else "enable_global_shader_bg"
     override var enableGlobalShaderBg: Boolean
         get() = io.github.liuran001.mmliquidglass.ui.UiMode.fromValue(uiMode).supportsLightEffects && p.getBoolean(shaderKey, true)
-        set(value) { p.edit().putBoolean(shaderKey, value && io.github.liuran001.mmliquidglass.ui.UiMode.fromValue(uiMode).supportsLightEffects).apply() }
+        set(value) {
+            if (io.github.liuran001.mmliquidglass.ui.UiMode.fromValue(uiMode).supportsLightEffects) {
+                p.edit().putBoolean(shaderKey, value).apply()
+            }
+        }
     override var enableAppExpandLimit: Boolean
         get() = p.getBoolean("enable_app_expand_limit", true)
         set(value) { p.edit().putBoolean("enable_app_expand_limit", value).apply() }
