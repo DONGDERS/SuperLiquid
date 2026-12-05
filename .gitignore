@@ -11,3 +11,15 @@ apk/*.sha256
 *.keystore
 *.jks
 build*.log
+
+AGENTS.md
+AGENTS.local.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.codex/
+.claude/
+.cursor/
+.github/copilot-instructions.md
+.github/instructions/*.instructions.md
