@@ -11,3 +11,5 @@ apk/*.sha256
 *.keystore
 *.jks
 build*.log
+
+AGENTS.md
