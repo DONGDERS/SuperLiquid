@@ -11,7 +11,7 @@ LSPosed 模块（libxposed API 102），为支持的应用提供 iOS 26 风格�
 | 微信 | `com.tencent.mm` | 8.0.72+ (3085+) | 标准玻璃 |
 | QQ | `com.tencent.mobileqq` | 9.2.85+ (13860+) | 标准玻璃 |
 | **Bilibili** | `tv.danmaku.bili` | 9.13.0 (9130500+) | 左右双玻璃 |
-| **小黑盒** | `com.max.xiaoheihe` | 主页底栏 View 版 | 左右双玻璃 |
+| **小黑盒** | `com.max.xiaoheihe` | 1.3.396 (1135) | 左右双玻璃 |
 | **酷狗音乐** | `com.kugou.android` | 20.5.3 (20539) | 标准玻璃 |
 | **淘宝** | `com.taobao.taobao` | 10.62.20 (849) | 标准玻璃 |
 | **拼多多** | `com.xunmeng.pinduoduo` | 7.96.0 (79600) | 标准玻璃 |
