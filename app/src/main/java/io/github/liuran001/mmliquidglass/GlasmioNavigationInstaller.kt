@@ -37,6 +37,7 @@ internal class GlasmioNavigationInstaller(
         scale: Float,
         selection: Int = TabBarBridge.selectedIndex(row),
         fitHost: Boolean = false,
+        adaptive: Boolean = false,
     ): Boolean {
         if (!requested || failed) {
             close()
@@ -101,6 +102,7 @@ internal class GlasmioNavigationInstaller(
             }, ::fail)
                 .also {
                     panel = it
+                    it.setAdaptiveAppearance(adaptive)
                     it.updateNavigationGeometry(height, outset)
                     it.update(items, selected, night, accent, content)
                     container.addView(it, FrameLayout.LayoutParams(frameWidth, frameHeight, gravity).apply {
@@ -126,6 +128,7 @@ internal class GlasmioNavigationInstaller(
             view.scaleX = scale
             view.scaleY = scale
             view.updateNavigationGeometry(height, outset)
+            view.setAdaptiveAppearance(adaptive)
             view.update(items, selected, night, accent, content)
             view.visibility = View.VISIBLE
             return true

@@ -14,6 +14,7 @@ internal class GlassBackdropSurface(
     private val standard: LiquidGlassPanel?
     private val host: LiquidGlassHostLayout?
     private val extreme: GlasmioPanel?
+    private val appearance = if (extremeMode) null else StandardGlassAppearance(this, page)
     private var dark = night
 
     init {
@@ -48,7 +49,8 @@ internal class GlassBackdropSurface(
         }
     }
 
-    fun place(left: Int, top: Int, width: Int, height: Int, night: Boolean) {
+    @JvmOverloads
+    fun place(left: Int, top: Int, width: Int, height: Int, night: Boolean, adaptive: Boolean = false) {
         val pad = host?.shadowPad() ?: 0
         val nextWidth = width + 2 * pad
         val nextHeight = height + 2 * pad
@@ -64,11 +66,13 @@ internal class GlassBackdropSurface(
                 topMargin = top - pad
             }
         }
-        if (dark != night) {
-            dark = night
-            standard?.setTheme(night)
-            host?.syncExternalTheme(night)
+        val resolved = appearance?.resolve(pad, pad, width, height, night, adaptive) ?: night
+        if (dark != resolved) {
+            dark = resolved
+            standard?.setTheme(resolved)
+            host?.syncExternalTheme(resolved)
         }
+        extreme?.setAdaptiveAppearance(adaptive)
         extreme?.updateButton(night)
     }
 
@@ -76,6 +80,6 @@ internal class GlassBackdropSurface(
         width == layoutParams?.width && height == layoutParams?.height &&
         (standard?.hasDrawnGlass() == true || extreme?.hasDrawnSurface == true)
     fun failed(): Boolean = failure || standard?.isRenderingSupported() == false
-    fun close() { (parent as? ViewGroup)?.removeView(this) }
+    fun close() { appearance?.close(); (parent as? ViewGroup)?.removeView(this) }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 }

@@ -3,6 +3,7 @@ package io.github.liuran001.mmliquidglass
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.Log
@@ -15,30 +16,62 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
+import java.lang.reflect.Method
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 internal object NeteaseHomeBar {
     private const val KEY = "netease"
     private const val PACKAGE = "com.netease.cloudmusic"
-    private var current = WeakReference<Binding>(null)
+    private const val NATIVE_PLAYER = "$PACKAGE.ui.MiniNewStyleRootView"
+    private val bindings = WeakHashMap<FrameLayout, WeakReference<Binding>>()
 
-    @JvmStatic fun onHomeResume(activity: Activity) {
-        val root = activity.findViewById<View>(android.R.id.content) as? FrameLayout ?: return
-        if (current.get()?.root !== root) {
-            current.get()?.dispose()
-            current = WeakReference(Binding(root))
+    private class HostTheme(root: View) {
+        private data class Router(val instance: Method, val night: Method, val customDark: Method)
+
+        private val router = runCatching {
+            val type = root.context.classLoader.loadClass("$PACKAGE.theme.core.ResourceRouter")
+            Router(type.getMethod("getInstance"), type.getMethod("isNightTheme"), type.getMethod("isCustomDarkTheme"))
+        }.getOrNull()
+        private var nextRead = 0L
+        private var night = false
+
+        fun night(root: View): Boolean {
+            val now = SystemClock.uptimeMillis()
+            if (now >= nextRead) {
+                nextRead = now + 250
+                night = router?.let { methods ->
+                    runCatching {
+                        val current = methods.instance.invoke(null)
+                        methods.night.invoke(current) == true || methods.customDark.invoke(current) == true
+                    }.getOrNull()
+                } ?: (root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+            }
+            return night
         }
-        refreshConfig()
     }
 
-    @JvmStatic fun refreshConfig() { current.get()?.refresh() }
+    @JvmStatic fun onActivityResume(activity: Activity) {
+        val root = activity.findViewById<View>(android.R.id.content) as? FrameLayout ?: return
+        val binding = bindings[root]?.get() ?: Binding(root, activity.javaClass.simpleName).also {
+            bindings[root] = WeakReference(it)
+        }
+        binding.refresh()
+    }
 
-    private class Binding(val root: FrameLayout) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    @JvmStatic fun refreshConfig() { bindings.values.forEach { it.get()?.refresh() } }
+
+    private class Binding(val root: FrameLayout, private val windowName: String) : ViewTreeObserver.OnPreDrawListener,
+        ViewTreeObserver.OnGlobalLayoutListener, View.OnAttachStateChangeListener {
         private val observer = root.viewTreeObserver
         private val ids = HashMap<String, Int>()
         private var dock: Dock? = null
         private var failedMode: Boolean? = null
+        private var player: Player? = null
+        private var nextPlayerScan = 0L
+        private val bounds = Rect()
+        private val theme = HostTheme(root)
         private val guard = object : Runnable {
             override fun run() {
                 if (!root.isAttachedToWindow) return
@@ -49,6 +82,7 @@ internal object NeteaseHomeBar {
 
         init {
             observer.addOnPreDrawListener(this)
+            observer.addOnGlobalLayoutListener(this)
             root.addOnAttachStateChangeListener(this)
             root.post(guard)
         }
@@ -59,59 +93,145 @@ internal object NeteaseHomeBar {
         fun refresh() {
             failedMode = null
             dock?.standard?.refresh()
+            player?.retry()
+            nextPlayerScan = 0L
             root.postInvalidateOnAnimation()
         }
 
+        override fun onGlobalLayout() { nextPlayerScan = 0L }
+
         override fun onPreDraw(): Boolean {
+            if (!root.hasWindowFocus()) return true
             val mode = GlassConfig.extremePerformance
+            if (!GlassConfig.enabled || root.width <= 0 || root.height <= root.width ||
+                find(root, "mainDrawerContainer")?.isShown == true) {
+                clearDock()
+                clearPlayer()
+                failedMode = null
+                return true
+            }
+            val container = find(root, "mainActivityRealContainer") as? RelativeLayout
+            val page = container?.let { find(it, "mainActivityViewPager") } as? ViewGroup
+            val night = theme.night(root)
+            val adaptive = page?.let { find(it, "quickListenRootContainer") }?.let { visible(it) } == true
             try {
-                if (!GlassConfig.enabled || root.width <= 0 || root.height <= root.width ||
-                    root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
-                    clear()
-                    failedMode = null
-                    return true
-                }
-                if (failedMode == mode) return true
-                val container = find(root, "mainActivityRealContainer") as? RelativeLayout
-                val page = container?.let { find(it, "mainActivityViewPager") } as? ViewGroup
+                updatePlayer(container, page, mode, night, adaptive)
+            } catch (error: Throwable) {
+                clearPlayer()
+                nextPlayerScan = SystemClock.uptimeMillis() + 1000
+                LiquidGlassModule.logErr("Netease mini-player glass", error)
+            }
+            if (root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                clearDock()
+                return true
+            }
+            if (failedMode == mode) return true
+            try {
                 val nav = container?.let { find(it, "bottomNav") } as? ViewGroup
                 val header = page?.parent as? ViewGroup
                 if (container == null || page == null || nav == null || header?.parent !== container ||
                     nav.parent !== container || nav.visibility == View.GONE || nav.width <= 0 || nav.height <= 0 ||
-                    !page.isShown || find(root, "mainDrawerContainer")?.isShown == true) {
-                    clear()
+                    !page.isShown) {
+                    clearDock()
                     return true
                 }
                 if (dock?.matches(page, nav, mode) != true) {
-                    clear()
+                    clearDock()
                     val chrome = listOf("bottomNavDividerLine", "navCenterBackground", "navigationBarBackground",
                         "navigationBarBackgroundPadLand").mapNotNull { find(container, it) }.filter { it.parent === container }
                     dock = Dock(root, page, nav, chrome, mode)
                 }
-                val player = find(container, "minPlayerBarContainer")?.takeIf { it.parent === container }
-                val content = player?.takeIf { it.isShown }?.let { find(it, "minibarContentContainerNew") } as? FrameLayout
-                val foreground = content?.let { find(it, "miniPlayBarReallyRoot") }?.takeIf { it.parent === content }
-                val decorations = content?.let { parent ->
-                    listOf("v4ShadowView", "v4ShadowViewMask", "shadowView")
-                        .mapNotNull { find(parent, it) }.filter { it.parent === parent }
-                }.orEmpty()
-                dock?.update(id("desc"), player, content, foreground, decorations)
+                dock?.update(id("desc"), night, adaptive)
             } catch (error: Throwable) {
-                clear()
+                clearDock()
                 failedMode = mode
                 LiquidGlassModule.logErr("Netease home glass", error)
             }
             return true
         }
 
-        private fun clear() { dock?.close(); dock = null }
+        private fun visible(view: View): Boolean {
+            if (!view.isShown || !view.isLaidOut || !view.getGlobalVisibleRect(bounds) ||
+                bounds.width() < view.width / 2 || bounds.height() < view.height / 2) return false
+            var ancestor: View? = view
+            while (ancestor != null && ancestor !== root) {
+                if (ancestor.alpha <= .01f || ancestor.width <= 0 || ancestor.height <= 0) return false
+                ancestor = ancestor.parent as? View
+            }
+            return ancestor === root
+        }
+
+        private fun findPlayer(view: View, resolve: (View) -> Player?): Player? {
+            if (view.visibility != View.VISIBLE || view.alpha <= .01f || view.width <= 0 || view.height <= 0) return null
+            if ((view.id == id("miniPlayBarReallyRoot") || view.javaClass.name == NATIVE_PLAYER) &&
+                view.parent is FrameLayout && visible(view)) return resolve(view)
+            if (view is ViewGroup) for (index in view.childCount - 1 downTo 0) {
+                findPlayer(view.getChildAt(index), resolve)?.let { return it }
+            }
+            return null
+        }
+
+        private fun findBackdrop(stack: View): ViewGroup? {
+            var branch = stack
+            while (branch !== root) {
+                val parent = branch.parent as? ViewGroup ?: return null
+                val index = parent.indexOfChild(branch)
+                val source = (0 until index).mapNotNull { parent.getChildAt(it) as? ViewGroup }
+                    .filter { it !is GlassBackdropSurface && visible(it) }
+                    .maxByOrNull { it.width.toLong() * it.height }
+                if (source != null) return source
+                branch = parent
+            }
+            return null
+        }
+
+        private fun updatePlayer(container: ViewGroup?, page: ViewGroup?, mode: Boolean, night: Boolean, adaptive: Boolean) {
+            val now = SystemClock.uptimeMillis()
+            val active = player
+            if (active != null && (!visible(active.foreground) || !visible(active.page) || active.extreme != mode)) {
+                clearPlayer()
+                nextPlayerScan = 0L
+            }
+            if (now >= nextPlayerScan) {
+                nextPlayerScan = now + 250
+                val next = findPlayer(root) { foreground ->
+                    val content = foreground.parent as FrameLayout
+                    var stack: View = content
+                    var ancestor = content.parent as? View
+                    while (ancestor != null && ancestor !== root) {
+                        if (ancestor.javaClass.name == "$PACKAGE.module.minibar.widget.MiniBarContainer") stack = ancestor
+                        if (ancestor.id == id("minPlayerBarContainer")) { stack = ancestor; break }
+                        ancestor = ancestor.parent as? View
+                    }
+                    val source = page?.takeIf { stack.parent === container && visible(it) }
+                        ?: findBackdrop(stack) ?: return@findPlayer null
+                    player?.takeIf { it.matches(stack, content, foreground, source) }
+                        ?: Player(stack, content, foreground, source, mode, windowName)
+                }
+                if (next !== player) {
+                    clearPlayer()
+                    player = next
+                }
+            }
+            val bound = player ?: return
+            val decorations = (0 until bound.content.childCount).map { bound.content.getChildAt(it) }.filter {
+                it.id == id("v4ShadowView") || it.id == id("v4ShadowViewMask") || it.id == id("shadowView")
+            }
+            bound.update(decorations, night, adaptive, (GlassConfig.neteasePlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
+        }
+
+        private fun clearDock() { dock?.close(); dock = null }
+        private fun clearPlayer() { player?.close(); player = null }
         fun dispose() {
             root.removeCallbacks(guard)
-            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+            val attachedObserver = if (observer.isAlive) observer else root.viewTreeObserver
+            attachedObserver.removeOnPreDrawListener(this)
+            attachedObserver.removeOnGlobalLayoutListener(this)
             root.removeOnAttachStateChangeListener(this)
-            clear()
+            clearDock()
+            clearPlayer()
         }
-        override fun onViewDetachedFromWindow(view: View) { dispose(); if (current.get() === this) current.clear() }
+        override fun onViewDetachedFromWindow(view: View) { dispose(); bindings.remove(root) }
         override fun onViewAttachedToWindow(view: View) = Unit
     }
 
@@ -135,7 +255,7 @@ internal object NeteaseHomeBar {
         private var firstFrame = false
         private var handoff = NavigationSelectionHandoff<View>()
         private val pageHeight = PageHeight(page)
-        private var player: Player? = null
+        private val appearance = StandardGlassAppearance(layer, page)
 
         init {
             root.addView(layer, FrameLayout.LayoutParams(-1, -1))
@@ -152,7 +272,7 @@ internal object NeteaseHomeBar {
         fun matches(page: ViewGroup, nav: ViewGroup, extreme: Boolean) =
             this.page === page && this.nav === nav && this.extreme == extreme
 
-        fun update(titleId: Int, stack: View?, content: FrameLayout?, foreground: View?, decorations: List<View>) {
+        fun update(titleId: Int, night: Boolean, adaptive: Boolean) {
             val native = (0 until nav.childCount).mapNotNull { index ->
                 val frame = nav.getChildAt(index) as? ViewGroup ?: return@mapNotNull null
                 val button = frame.getChildAt(0) ?: return@mapNotNull null
@@ -203,7 +323,6 @@ internal object NeteaseHomeBar {
             if (active < 0 || tabs.size < 2) { restore(); layer.visibility = View.INVISIBLE; return }
             val accent = native.firstOrNull { it.button === actual }?.title?.currentTextColor ?: 0
             if (accent != 0) HostApp.NETEASE.accentOverride = accent
-            val night = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             val density = root.resources.displayMetrics.density
             val scale = GlassConfig.pillScale.takeIf { it.isFinite() }?.coerceIn(.1f, 3f) ?: 1f
             val widthScale = GlassConfig.widthScale.takeIf { it.isFinite() }?.coerceIn(.5f, 1.2f) ?: 1f
@@ -219,15 +338,16 @@ internal object NeteaseHomeBar {
                 .roundToInt().coerceIn(1, (root.width - side).coerceAtLeast(1))
             val height = if (extreme) (NavigationBarSurfaceHeight.value * density).roundToInt().coerceAtLeast(1)
                 else (nav.height * scale).roundToInt().coerceIn(1, bottom)
-            standard?.layout(((root.width - width) / 2 + offsetX).coerceIn(0, root.width - width),
-                bottom - height, width, height, night)
+            val left = ((root.width - width) / 2 + offsetX).coerceIn(0, root.width - width)
+            standard?.layout(left, bottom - height, width, height,
+                appearance.resolve(left, bottom - height, width, height, night, adaptive))
             glasmio?.let { renderer ->
                 if (row.width != width || row.height != height || row.isLayoutRequested) {
                     row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     row.layout(0, 0, width, height)
                 }
-                renderer.show(true, true, night, root.height - bottom, offsetX, widthScale, scale, active)
+                renderer.show(true, true, night, root.height - bottom, offsetX, widthScale, scale, active, adaptive = adaptive)
             }
             check(standard?.isFailed() != true && glasmio?.hasFailed() != true)
             val drawn = standard?.hasDrawn() == true || (glasmio?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
@@ -244,11 +364,6 @@ internal object NeteaseHomeBar {
             }
             page.getLocationInWindow(position)
             pageHeight.fill(rootPosition[1] + nativeBottom - position[1])
-            if (player?.matches(stack, content, foreground) != true) {
-                player?.close()
-                player = if (stack != null && content != null && foreground != null) Player(stack, content, foreground, page, extreme) else null
-            }
-            player?.update(decorations, night, (GlassConfig.neteasePlayerLiftDp * density).roundToInt())
         }
 
         private fun click(tab: Tab) {
@@ -266,7 +381,7 @@ internal object NeteaseHomeBar {
         }
 
         private fun restore() {
-            player?.close(); player = null
+            appearance.close()
             pageHeight.restore()
             hidden.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
             hidden.clear()
@@ -282,23 +397,49 @@ internal object NeteaseHomeBar {
 
     private data class NativeTab(val frame: ViewGroup, val button: View, val title: TextView)
 
-    private class Tab(val native: NativeTab, label: String, private val nav: View, click: (Tab) -> Unit) : View(nav.context) {
+    internal interface NativeSizedTab {
+        fun drawArt(canvas: Canvas, width: Float, height: Float)
+    }
+
+    private class Tab(val native: NativeTab, label: String, private val nav: View, click: (Tab) -> Unit) : View(nav.context), NativeSizedTab {
+        private val titleBounds = Rect()
+
         init {
             contentDescription = label
             setOnClickListener { click(this) }
         }
 
-        override fun onDraw(canvas: Canvas) {
+        override fun onDraw(canvas: Canvas) = drawArt(canvas, width.toFloat(), height.toFloat())
+
+        override fun drawArt(canvas: Canvas, width: Float, height: Float) {
             val frame = native.frame
+            val title = native.title
             val top = maxOf(0, -frame.top)
             val bottom = minOf(frame.height, nav.height - frame.top)
             if (frame.width <= 0 || bottom <= top) return
-            val scale = minOf(width.toFloat() / frame.width, height.toFloat() / (bottom - top))
+            val scale = minOf(width / frame.width, height / (bottom - top))
+            val left = (width - frame.width * scale) / 2f
+            val y = (height - (bottom - top) * scale) / 2f - top * scale
+            titleBounds.set(0, 0, title.width, title.height)
+            frame.offsetDescendantRectToMyCoords(title, titleBounds)
+            val hasTitle = title.visibility == View.VISIBLE && !titleBounds.isEmpty
             val save = canvas.save()
-            canvas.translate((width - frame.width * scale) / 2f, (height - (bottom - top) * scale) / 2f - top * scale)
-            canvas.scale(scale, scale)
-            canvas.clipRect(0, top, frame.width, bottom)
-            try { frame.draw(canvas) } finally { canvas.restoreToCount(save) }
+            try {
+                canvas.translate(left, y)
+                canvas.scale(scale, scale)
+                canvas.clipRect(0, top, frame.width, bottom)
+                if (hasTitle) canvas.clipOutRect(titleBounds)
+                frame.draw(canvas)
+            } finally { canvas.restoreToCount(save) }
+            if (!hasTitle) return
+            val textSave = canvas.save()
+            try {
+                canvas.clipRect(0f, 0f, width, height)
+                canvas.translate(left + titleBounds.exactCenterX() * scale - title.width / 2f,
+                    (y + titleBounds.exactCenterY() * scale - title.height / 2f)
+                        .coerceIn(0f, (height - title.height).coerceAtLeast(0f)))
+                title.draw(canvas)
+            } finally { canvas.restoreToCount(textSave) }
         }
     }
 
@@ -327,8 +468,8 @@ internal object NeteaseHomeBar {
     }
 
     private class Player(
-        private val stack: View, private val content: FrameLayout, private val foreground: View,
-        private val page: ViewGroup, private val extreme: Boolean,
+        private val stack: View, val content: FrameLayout, val foreground: View,
+        val page: ViewGroup, val extreme: Boolean, private val windowName: String,
     ) {
         private val hidden = LinkedHashSet<View>()
         private var surface: GlassBackdropSurface? = null
@@ -337,30 +478,39 @@ internal object NeteaseHomeBar {
         private var offset = 0f
         private var deadline = 0L
         private var failed = false
+        private var reported = false
 
-        fun matches(stack: View?, content: FrameLayout?, foreground: View?) =
-            this.stack === stack && this.content === content && this.foreground === foreground
+        fun matches(stack: View, content: FrameLayout, foreground: View, page: ViewGroup) =
+            this.stack === stack && this.content === content && this.foreground === foreground && this.page === page
 
-        fun update(decorations: List<View>, night: Boolean, lift: Int) {
+        fun retry() { failed = false }
+
+        fun update(decorations: List<View>, night: Boolean, adaptive: Boolean, lift: Int) {
             if (!foreground.isShown || foreground.width <= 0 || foreground.height <= 0) { close(); return }
+            if (failed) return
             if (stack.translationY != nativeTranslation - offset) nativeTranslation = stack.translationY
             offset = lift.toFloat()
             val translation = nativeTranslation - offset
             if (stack.translationY != translation) stack.translationY = translation
-            if (failed) return
             val glass = surface ?: GlassBackdropSurface(content, page, extreme, night).also {
                 surface = it
-                deadline = SystemClock.uptimeMillis() + 1800
                 content.addView(it, 0, FrameLayout.LayoutParams(1, 1))
             }
-            glass.place(foreground.left, foreground.top, foreground.width, foreground.height, night)
-            if (glass.failed() || !glass.drawn() && SystemClock.uptimeMillis() > deadline) {
+            glass.place(foreground.left, foreground.top, foreground.width, foreground.height, night, adaptive)
+            val now = SystemClock.uptimeMillis()
+            val drawn = glass.drawn()
+            if (drawn) deadline = 0L else if (deadline == 0L) deadline = now + 1800
+            if (glass.failed() || !drawn && now > deadline) {
                 close()
                 failed = true
-                LiquidGlassModule.log(Log.WARN, "Netease mini-player glass did not render")
+                LiquidGlassModule.log(Log.WARN, "Netease mini-player glass did not render: $windowName extreme=$extreme")
                 return
             }
-            if (!glass.drawn()) { content.postInvalidateOnAnimation(); return }
+            if (!drawn) { content.postInvalidateOnAnimation(); return }
+            if (!reported) {
+                reported = true
+                LiquidGlassModule.log(Log.INFO, "Netease mini-player ready: $windowName extreme=$extreme ${foreground.width}x${foreground.height}")
+            }
             decorations.filter { it.visibility == View.VISIBLE }.forEach { hidden.add(it); it.visibility = View.INVISIBLE }
             foreground.background?.let { background = it; setBackground(null) }
         }
@@ -376,6 +526,7 @@ internal object NeteaseHomeBar {
 
         fun close() {
             surface?.close(); surface = null
+            deadline = 0L
             if (foreground.background == null && background != null) setBackground(background)
             background = null
             hidden.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }

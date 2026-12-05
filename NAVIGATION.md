@@ -26,19 +26,27 @@ content, and only the page is sampled. The original background remains until
 glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
 
-NetEase Cloud Music 9.6.40 uses the native `bottomNav` cells and forwards clicks
-to the host. The shared renderers hide the native dock after the first frame and
-give its reserved space back to `mainActivityViewPager`. The mini-player uses a
-single shared glass surface behind `miniPlayBarReallyRoot` and keeps the native
-controls. Its lift is independent of navigation height and defaults to 20 dp.
+Kugou 20.9.2 sizes its single mini-player glass to `PlayingBarMenu` and expands it
+to include `VipBarArchLayout` when the upper strip is visible. It replaces only
+the two native backgrounds, retaining the strip content and player controls.
+
+NetEase Cloud Music 9.6.40 keeps native `bottomNav` label sizes and forwards
+clicks to the host. The shared renderers hide the native dock after the first
+frame and give its reserved space back to `mainActivityViewPager`. Each resumed
+window discovers its visible native mini-player independently of the dock,
+including the separate `MainProcessRNActivity` opened by the search field.
+It replaces only the background and keeps the controls and independent 20 dp
+default lift. Both surfaces follow the host resource router's theme and use
+Glasmio's local luminance adaptation when the Quick Listen page is visible.
 
 QQ Music's portrait video feed uses `QqMusicVideoLayout` independently of
-navigation rendering. Its verified `iqx` / `ir8` / `fkb` ancestry is extended to
-fill the page and the sibling `bw3` bottom reserve is removed from layout. The `f4n`
+navigation rendering. Its verified `iqx` / `ir8` / `fkb` ancestry, including the
+outer `main_desk_fragment_pager`, fills the page and the sibling `bw3` bottom
+reserve is removed from layout. The `f4n`
 control cover keeps its native touch handling; its bottom margin uses the
 configured lift directly without automatic clearance. The video surface itself
 remains full height. QQ Music settings expose a 0–96 dp video control lift
-defaulting to 20 dp. Navigation and player glass use dark mode while the
+defaulting to 80 dp. Navigation and player glass use dark mode while the
 portrait video page is visible, and follow the host theme otherwise.
 The lift is independent of mini-player lift and participates in preference
 reload, defaults, backup and restore. Pre-draw reasserts the video layout, which

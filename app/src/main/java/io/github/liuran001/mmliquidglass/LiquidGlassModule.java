@@ -121,7 +121,7 @@ public class LiquidGlassModule extends XposedModule {
                                             "resume seen: " + name);
                                 }
                                 // Both Pinduoduo activities can host the same native tab bar.
-                                if (app.launcherActivity.equals(name)
+                                if (app == HostApp.NETEASE || app.launcherActivity.equals(name)
                                         || (app == HostApp.PINDUODUO
                                         && "com.xunmeng.pinduoduo.ui.activity.MainFrameActivity"
                                                 .equals(name))) {
@@ -148,7 +148,7 @@ public class LiquidGlassModule extends XposedModule {
                                         return result;
                                     }
                                     if (app == HostApp.NETEASE) {
-                                        NeteaseHomeBar.onHomeResume(activity);
+                                        NeteaseHomeBar.onActivityResume(activity);
                                         return result;
                                     }
                                     if (app == HostApp.QQMUSIC) {

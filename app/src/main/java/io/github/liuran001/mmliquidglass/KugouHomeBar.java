@@ -1,14 +1,17 @@
 package io.github.liuran001.mmliquidglass;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 
@@ -20,6 +23,10 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private static final String ROW = PREFIX + "playingbar.BottomMainTabLayout";
     private static final String BOTTOM_BACKGROUND = PREFIX + "playingbar.BottomBackgroundView";
     private static final String PLAYER = PREFIX + "playingbar.PlayingBarRootLayout";
+    private static final String PLAYER_MENU = "com.kugou.android.app.playbar.PlayingBarMenu";
+    private static final String PLAYER_BACKGROUND = PREFIX + "playingbar.KG12PlayingBarBackgroundV2";
+    private static final String LISTEN_PANEL = "com.kugou.android.app.player.musicpkg.PlayerListenPanel";
+    private static final String LISTEN_ARCH = PREFIX + "playingbar.vip.VipBarArchLayout";
     private static final String SECTION = PREFIX + "AdditionalLayout";
     private static final String PAGER = "com.kugou.common.base.MainFragmentViewPage";
     private static final WeakHashMap<View, Boolean> WATCHED = new WeakHashMap<>();
@@ -31,9 +38,17 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private View player;
     private ViewGroup playerPage;
     private GlassBackdropSurface playerGlass;
-    private Drawable nativePlayerBackground;
+    private View playerMenu;
+    private View hiddenMenuBackground;
+    private View hiddenListenArch;
+    private Drawable nativeListenBackground;
+    private Drawable nativeListenOverlay;
+    private Field listenOverlay;
+    private final Rect playerBounds = new Rect();
+    private final Rect placedPlayerBounds = new Rect();
     private boolean playerGlassExtreme;
     private boolean playerGlassFailed;
+    private Boolean reportedListenStrip;
     private long playerGlassDeadline;
     private LinearLayout.LayoutParams liftedParams;
     private int nativeMargin;
@@ -131,6 +146,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         closePlayerGlass();
         player = nextPlayer;
         playerPage = nextPage;
+        playerMenu = null;
         playerGlassFailed = false;
     }
 
@@ -159,29 +175,64 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
             }
         }
         boolean extreme = GlassConfig.extremePerformance;
-        if (playerGlassExtreme != extreme) {
+        View menu = directChild(frame, PLAYER_MENU);
+        if (playerGlassExtreme != extreme || playerMenu != menu) {
             closePlayerGlass();
             playerGlassExtreme = extreme;
+            playerMenu = menu;
             playerGlassFailed = false;
         }
         if (playerGlassFailed) return;
+        View menuBackground = directChild(menu, PLAYER_BACKGROUND);
+        if (!hasVisibleBounds(menu) || menuBackground == null) {
+            closePlayerGlass();
+            return;
+        }
+        int menuLeft = Math.round(menu.getX());
+        int menuTop = Math.round(menu.getY());
+        playerBounds.set(menuLeft, menuTop, menuLeft + menu.getWidth(), menuTop + menu.getHeight());
+        View listen = directChild(frame, LISTEN_PANEL);
+        View arch = directChild(listen, LISTEN_ARCH);
+        if (hasVisibleBounds(listen) && hasVisibleBounds(arch)) {
+            int left = Math.round(listen.getX() + arch.getX());
+            int top = Math.round(listen.getY() + arch.getY());
+            playerBounds.union(left, top, left + arch.getWidth(), top + arch.getHeight());
+        } else {
+            arch = null;
+        }
         boolean night = (frame.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if (playerGlass == null) {
             playerGlass = new GlassBackdropSurface(frame, playerPage, extreme, night);
             frame.addView(playerGlass, 0, new RelativeLayout.LayoutParams(1, 1));
+        }
+        if (!placedPlayerBounds.equals(playerBounds)) {
+            placedPlayerBounds.set(playerBounds);
             playerGlassDeadline = SystemClock.uptimeMillis() + 1800;
         }
-        playerGlass.place(0, 0, frame.getWidth(), frame.getHeight(), night);
-        if (playerGlass.failed() || !playerGlass.drawn() && SystemClock.uptimeMillis() > playerGlassDeadline) {
+        playerGlass.place(playerBounds.left - frame.getPaddingLeft(), playerBounds.top - frame.getPaddingTop(),
+                playerBounds.width(), playerBounds.height(), night);
+        if (hiddenListenArch != arch) restoreListenBackground();
+        if (hiddenMenuBackground != menuBackground) restoreMenuBackground();
+        boolean drawn = playerGlass.drawn();
+        if (playerGlass.failed() || (!drawn && playerGlassDeadline != 0
+                && SystemClock.uptimeMillis() > playerGlassDeadline)) {
             closePlayerGlass();
             playerGlassFailed = true;
-        } else if (playerGlass.drawn()) {
-            Drawable current = frame.getBackground();
-            if (current != null) {
-                nativePlayerBackground = current;
-                setPlayerBackground(frame, null);
+        } else if (drawn) {
+            playerGlassDeadline = 0;
+            if (arch != null) suppressListenBackground(arch);
+            if (menuBackground.getVisibility() == View.VISIBLE) {
+                menuBackground.setVisibility(View.INVISIBLE);
+                hiddenMenuBackground = menuBackground;
+            }
+            boolean listenShown = arch != null;
+            if (reportedListenStrip == null || reportedListenStrip != listenShown) {
+                reportedListenStrip = listenShown;
+                LiquidGlassModule.log(Log.INFO, "KugouPlayer glass drawn bounds=" + playerBounds
+                        + " upper=" + listenShown + " lowerBackgroundVisible="
+                        + (menuBackground.getVisibility() == View.VISIBLE));
             }
         } else {
             root.postInvalidateOnAnimation();
@@ -191,10 +242,64 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private void closePlayerGlass() {
         if (playerGlass != null) playerGlass.close();
         playerGlass = null;
-        if (nativePlayerBackground != null && player != null && player.getBackground() == null) {
-            setPlayerBackground(player, nativePlayerBackground);
+        placedPlayerBounds.setEmpty();
+        playerGlassDeadline = 0;
+        reportedListenStrip = null;
+        restoreMenuBackground();
+        restoreListenBackground();
+    }
+
+    private void restoreMenuBackground() {
+        if (hiddenMenuBackground != null && hiddenMenuBackground.getVisibility() == View.INVISIBLE) {
+            hiddenMenuBackground.setVisibility(View.VISIBLE);
         }
-        nativePlayerBackground = null;
+        hiddenMenuBackground = null;
+    }
+
+    private void suppressListenBackground(View arch) {
+        try {
+            if (listenOverlay == null || listenOverlay.getDeclaringClass() != arch.getClass()) {
+                Field field = arch.getClass().getDeclaredField("n");
+                if (field.getType() != Drawable.class) throw new NoSuchFieldException("VipBarArchLayout.n: Drawable");
+                field.setAccessible(true);
+                listenOverlay = field;
+            }
+            hiddenListenArch = arch;
+            Drawable overlay = (Drawable) listenOverlay.get(arch);
+            if (overlay != null) {
+                listenOverlay.set(arch, null);
+                nativeListenOverlay = overlay;
+                arch.invalidate();
+            }
+            Drawable background = arch.getBackground();
+            if (background != null) {
+                nativeListenBackground = background;
+                setPlayerBackground(arch, null);
+            }
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Kugou listen-bar background is unavailable", error);
+        }
+    }
+
+    private void restoreListenBackground() {
+        View arch = hiddenListenArch;
+        hiddenListenArch = null;
+        if (arch != null) {
+            try {
+                if (nativeListenOverlay != null && listenOverlay.get(arch) == null) {
+                    nativeListenOverlay.setBounds(0, 0, arch.getWidth(), arch.getHeight());
+                    listenOverlay.set(arch, nativeListenOverlay);
+                    arch.invalidate();
+                }
+            } catch (IllegalAccessException error) {
+                LiquidGlassModule.logErr("Kugou listen-bar background restore", error);
+            }
+            if (nativeListenBackground != null && arch.getBackground() == null) {
+                setPlayerBackground(arch, nativeListenBackground);
+            }
+        }
+        nativeListenOverlay = null;
+        nativeListenBackground = null;
     }
 
     private static void setPlayerBackground(View view, Drawable background) {
@@ -299,6 +404,19 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
                 View match = findShown(group.getChildAt(i), className);
                 if (match != null) return match;
             }
+        }
+        return null;
+    }
+
+    private static boolean hasVisibleBounds(View view) {
+        return view != null && view.isShown() && view.getAlpha() > 0 && view.getWidth() > 0 && view.getHeight() > 0;
+    }
+
+    private static View directChild(View parent, String className) {
+        if (!(parent instanceof ViewGroup group)) return null;
+        for (int index = 0; index < group.getChildCount(); index++) {
+            View child = group.getChildAt(index);
+            if (className.equals(child.getClass().getName())) return child;
         }
         return null;
     }

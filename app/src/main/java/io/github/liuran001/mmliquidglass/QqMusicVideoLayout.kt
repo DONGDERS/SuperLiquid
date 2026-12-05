@@ -110,7 +110,9 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
             close()
             return false
         }
-        val path = generateSequence<View>(port) { it.parent as? View }.takeWhile { it !== outerPager }.toList()
+        val path = generateSequence<View>(port) {
+            if (it === outerPager) null else it.parent as? View
+        }.toList()
         if (video !== port) { close(); video = port }
         if (reserve.visibility == View.VISIBLE || reserve in hidden) {
             if (reserve.visibility != View.GONE) reserve.visibility = View.GONE

@@ -91,7 +91,7 @@ public final class GlassConfig {
     static volatile boolean enabled = true;
     public static final int DEFAULT_KUGOU_PLAYER_LIFT_DP = 20;
     public static final int DEFAULT_QQMUSIC_PLAYER_LIFT_DP = 20;
-    public static final int DEFAULT_QQMUSIC_VIDEO_LIFT_DP = 20;
+    public static final int DEFAULT_QQMUSIC_VIDEO_LIFT_DP = 80;
     public static final int DEFAULT_NETEASE_PLAYER_LIFT_DP = 20;
     public static final int DEFAULT_RAILWAY_OFFSET_DP = 3;
     public static final int DEFAULT_RAILWAY_NOTICE_LIFT_DP = 16;

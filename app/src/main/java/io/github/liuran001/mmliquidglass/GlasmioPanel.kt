@@ -43,9 +43,16 @@ import android.view.View
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
+import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
+
+private val fixedGlassAppearance = GlassAppearance()
+private val adaptiveGlassAppearance = GlassAppearance(adaptiveColorScheme = true)
 
 /** The complete Glasmio bottom navigation, including its own input handling. */
 internal class GlasmioPanel(
@@ -57,6 +64,7 @@ internal class GlasmioPanel(
     private val actionDrawOutsetPx: Int = 0,
     private val navigationTextOnly: Boolean = false,
     private val backgroundOnly: Boolean = false,
+    private val onProbedDark: ((Boolean) -> Unit)? = null,
 
 ) : FrameLayout(context) {
     var hasDrawnAction = false
@@ -66,6 +74,8 @@ internal class GlasmioPanel(
     var hasDrawnSurface = false
         private set
     private var dark by mutableStateOf(night)
+    private var adaptive by mutableStateOf(false)
+    fun setAdaptiveAppearance(enabled: Boolean) { adaptive = enabled }
     private var blur by mutableStateOf(configuredBlur())
     private var surfaceHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
     private var navigationOutsetPx by androidx.compose.runtime.mutableIntStateOf(0)
@@ -156,8 +166,18 @@ internal class GlasmioPanel(
             compose.setContent {
                 val tabs = items
                 val expanded = remember { mutableStateOf(0f) }
+                val appearance = if (adaptive) adaptiveGlassAppearance else fixedGlassAppearance
+                if (onProbedDark != null) {
+                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
+                        val material = rememberGlassMaterialContext(inheritLuminance = false)
+                        val probe = material.luminanceState
+                        if (probe != null) Box(Modifier.fillMaxSize().sampleBackdropLuminance(source, probe))
+                        SideEffect { onProbedDark.invoke(material.isDark) }
+                    }
+                    return@setContent
+                }
                 if (backgroundOnly) {
-                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark)) {
+                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
                         io.github.neoruaa.glasmio.glass.GlassSurface(
                             modifier = Modifier.fillMaxSize().drawWithContent {
                                 drawContent()
@@ -207,7 +227,7 @@ internal class GlasmioPanel(
                     content = contentColor?.let { Color(it) } ?: defaults.content,
                     accent = if (navigationTextOnly) accent?.let { Color(it) } ?: defaults.accent else defaults.accent,
                 )
-                GlasmioTheme(isDark = dark, colorScheme = scheme, colors = colors) {
+                GlasmioTheme(isDark = dark, colorScheme = scheme, colors = colors, appearance = appearance) {
                     val drawCell: @androidx.compose.runtime.Composable (Any?) -> Unit = { key ->
                         if (key is View) ComposeCanvas(Modifier.fillMaxSize()) {
                             // Read in the draw phase to invalidate every recorded tab on selection changes.
@@ -218,6 +238,10 @@ internal class GlasmioPanel(
                             if (key.visibility == View.VISIBLE && width > 0 && height > 0) {
                                 val app = LiquidGlassModule.app()
                                 val canvas = drawContext.canvas.nativeCanvas
+                                if (key is NeteaseHomeBar.NativeSizedTab) {
+                                    key.drawArt(canvas, size.width, size.height)
+                                    return@ComposeCanvas
+                                }
                                 val snapshot = (key as? ViewGroup)?.getChildAt(0)
                                 if (app == HostApp.BILIBILI && key is ViewGroup &&
                                     drawBiliTab(canvas, key, size.width, size.height)) return@ComposeCanvas
@@ -303,6 +327,7 @@ internal class GlasmioPanel(
         else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (onProbedDark != null) return false
         if (actionDrawOutsetPx > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             val radius = (minOf(width, height) - 2 * actionDrawOutsetPx) / 2f
             if (radius <= 0f || kotlin.math.abs(event.x - width / 2f) >= radius ||
