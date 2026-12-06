@@ -7,6 +7,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 final class IdlefishDock {
@@ -24,7 +25,6 @@ final class IdlefishDock {
     private final int cityId;
     private final int cityFeedId;
     private final int personalRefreshId;
-    private final int personalListId;
     private final Rect bounds = new Rect();
     private Method currentItem;
     private Object fragments;
@@ -34,6 +34,8 @@ final class IdlefishDock {
     private View extendedViewport;
     private FrameLayout.LayoutParams original;
     private FrameLayout.LayoutParams applied;
+    private View personalRoot;
+    private int personalBottomPadding;
     private View parkedIndicator;
     private float originalTranslation;
     private float parkedTranslation;
@@ -52,19 +54,18 @@ final class IdlefishDock {
         cityId = resources.getIdentifier("intercept_main_layout", "id", pkg);
         cityFeedId = resources.getIdentifier("home_swipe_refresh", "id", pkg);
         personalRefreshId = resources.getIdentifier("personal_refresh_layout", "id", pkg);
-        personalListId = resources.getIdentifier("personal_parent_recycler_view", "id", pkg);
     }
 
     XhsHomeBar.Target find() {
         for (int index = 0; index < root.getChildCount(); index++) {
             if (!(root.getChildAt(index) instanceof FrameLayout parent)) continue;
-            if (!(direct(parent, indicatorId) instanceof ViewGroup bar) || !bar.isShown()
+            if (!(direct(parent, indicatorId) instanceof ViewGroup bar)
                     || !(direct(parent, pagerId) instanceof ViewGroup page) || !page.isShown()
-                    || !(bar.findViewById(rowId) instanceof ViewGroup row) || !row.isShown()
+                    || !(bar.findViewById(rowId) instanceof ViewGroup row)
                     || !(bar.findViewById(postId) instanceof ViewGroup post)) continue;
             View action = post.getChildAt(0);
             View placeholder = row.getChildAt(2);
-            if (!(action instanceof FrameLayout) || !action.isShown() || !action.isClickable()
+            if (!(action instanceof FrameLayout) || !action.isEnabled() || !action.isClickable()
                     || placeholder == null || !PLACEHOLDER.equals(placeholder.getClass().getName())) continue;
             XhsHomeBar.Target target = new XhsHomeBar.Target(bar, row, placeholder, action, page);
             if (!isCurrent(target)) continue;
@@ -144,21 +145,41 @@ final class IdlefishDock {
         }
     }
 
-    boolean maintain(XhsHomeBar.Target target, int bottom) {
+    boolean maintain(XhsHomeBar.Target target, int bottom, boolean personalSelected, boolean dockHidden) {
         ViewGroup page = target.page();
         View city = direct(page, cityId);
         boolean cityVisible = city instanceof ViewGroup && city.isShown()
                 && city.getGlobalVisibleRect(bounds) && bounds.width() >= page.getWidth() * .9f;
-        View personal = cityVisible ? null : visibleViewport(page, personalRefreshId);
+        View personal = personalSelected ? visibleViewport(page, personalRefreshId) : null;
+        if (personalRoot != null && (personal == null || personal.getParent() != personalRoot || !dockHidden)) {
+            restorePersonalPadding();
+        }
+        if (personal != null) {
+            restoreViewport();
+            if (dockHidden && personal.getParent() instanceof FrameLayout container) {
+                int bottomPadding = container.getPaddingBottom();
+                if (bottomPadding > 0 && bottomPadding == target.row().getHeight()) {
+                    personalRoot = container;
+                    personalBottomPadding = bottomPadding;
+                    container.setPaddingRelative(container.getPaddingStart(), container.getPaddingTop(),
+                            container.getPaddingEnd(), 0);
+                    LiquidGlassModule.log(Log.INFO, "idlefish: removed personal root bottom padding: " + bottomPadding);
+                }
+            }
+            return personal.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
+        }
+        if (personalSelected) {
+            restoreViewport();
+            return false;
+        }
         View viewport = cityVisible ? direct((ViewGroup) city, cityFeedId)
-                : personal != null ? personal : visibleViewport(page, homeId);
+                : visibleViewport(page, homeId);
         if (!(viewport instanceof ViewGroup container) || !viewport.isShown()) {
             restore();
             return !cityVisible;
         }
         if (extendedViewport != null && extendedViewport != viewport) restore();
-        View content = cityVisible ? direct(container, homeId)
-                : personal != null ? direct(container, personalListId) : container.findViewById(contentId);
+        View content = cityVisible ? direct(container, homeId) : container.findViewById(contentId);
         if (content == null || !viewport.getGlobalVisibleRect(bounds)) return false;
         int gap = bottom - bounds.bottom;
         if (gap <= 0) return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
@@ -176,9 +197,38 @@ final class IdlefishDock {
             return false;
         }
         viewport.setLayoutParams(applied);
-        if (cityVisible || personal != null) {
-            LiquidGlassModule.log(Log.INFO, "idlefish: extending " + (cityVisible ? "city feed" : "personal list")
-                    + " by " + gap + "px");
+        if (cityVisible) {
+            LiquidGlassModule.log(Log.INFO, "idlefish: extending city feed by " + gap + "px");
+        }
+        return false;
+    }
+
+    boolean logMessageViewport(ViewGroup page) {
+        for (int index = 0; index < page.getChildCount(); index++) {
+            if (!(page.getChildAt(index) instanceof ViewGroup splash) || !splash.isShown()
+                    || !"io.flutter.embedding.android.FlutterSplashView".equals(splash.getClass().getName())) {
+                continue;
+            }
+            for (int childIndex = 0; childIndex < splash.getChildCount(); childIndex++) {
+                View flutter = splash.getChildAt(childIndex);
+                if (!"io.flutter.embedding.android.FlutterView".equals(flutter.getClass().getName())
+                        || !flutter.isShown() || !flutter.isLaidOut()) continue;
+                try {
+                    Field viewportMetrics = flutter.getClass().getDeclaredField("viewportMetrics");
+                    viewportMetrics.setAccessible(true);
+                    Object metrics = viewportMetrics.get(flutter);
+                    Class<?> type = metrics.getClass();
+                    int height = type.getField("height").getInt(metrics);
+                    if (height <= 0) return false;
+                    LiquidGlassModule.log(Log.INFO, "idlefish: message viewport height=" + height
+                            + " paddingBottom=" + type.getField("viewPaddingBottom").getInt(metrics)
+                            + " insetBottom=" + type.getField("viewInsetBottom").getInt(metrics)
+                            + " gestureBottom=" + type.getField("systemGestureInsetBottom").getInt(metrics));
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    LiquidGlassModule.log(Log.INFO, "idlefish: message viewport metrics unavailable: " + error);
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -193,15 +243,13 @@ final class IdlefishDock {
         return null;
     }
 
-    boolean parkIndicator(View indicator) {
+    void parkIndicator(View indicator) {
         if (parkedIndicator != indicator) restoreIndicator();
         float current = indicator.getTranslationX();
-        boolean restored = parkedIndicator == indicator && current != parkedTranslation;
         if (parkedIndicator == null || current != parkedTranslation) originalTranslation = current;
         parkedIndicator = indicator;
         parkedTranslation = Math.min(originalTranslation, 0f) - root.getWidth() - indicator.getWidth();
         if (current != parkedTranslation) indicator.setTranslationX(parkedTranslation);
-        return restored;
     }
 
     void restoreIndicator() {
@@ -212,6 +260,19 @@ final class IdlefishDock {
     }
 
     void restore() {
+        restorePersonalPadding();
+        restoreViewport();
+    }
+
+    private void restorePersonalPadding() {
+        if (personalRoot != null && personalRoot.getPaddingBottom() == 0) {
+            personalRoot.setPaddingRelative(personalRoot.getPaddingStart(), personalRoot.getPaddingTop(),
+                    personalRoot.getPaddingEnd(), personalBottomPadding);
+        }
+        personalRoot = null;
+    }
+
+    private void restoreViewport() {
         if (extendedViewport != null && extendedViewport.getLayoutParams() == applied) {
             extendedViewport.setLayoutParams(original);
         }

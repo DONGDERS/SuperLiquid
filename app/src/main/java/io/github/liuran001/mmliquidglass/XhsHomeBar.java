@@ -203,6 +203,7 @@ final class XhsHomeBar {
         private long nextSearch;
         private View lastIdlefishSelection;
         private boolean hiddenOnPage;
+        private boolean messageViewportLogged;
         private final Runnable dockCheck = new Runnable() {
             @Override public void run() {
                 if (!root.isAttachedToWindow() || !root.hasWindowFocus()) return;
@@ -309,11 +310,9 @@ final class XhsHomeBar {
             if (idlefish != null && lastIdlefishSelection != idlefishSelection) {
                 lastIdlefishSelection = idlefishSelection;
                 hiddenOnPage = false;
+                messageViewportLogged = false;
                 coverageLostAt = -1;
                 report("checking dock on page " + idlefishSelection.getClass().getSimpleName());
-            }
-            if (idlefish != null && hidden && idlefish.parkIndicator(target.bar) && hiddenOnPage) {
-                report("native dock restored by host; hidden again on " + idlefishSelection.getClass().getSimpleName());
             }
             if (target.page == null || !target.page.isShown() || !target.page.isAttachedToWindow()) {
                 if (button != null) removeButton();
@@ -326,7 +325,8 @@ final class XhsHomeBar {
                 }
                 target = new Target(target.bar, target.row, target.placeholder, target.action, page);
             }
-            if (!hidden && (!target.action.getGlobalVisibleRect(actionBounds) || !actionBounds.intersect(rootBounds))) {
+            if (idlefish == null && !hidden
+                    && (!target.action.getGlobalVisibleRect(actionBounds) || !actionBounds.intersect(rootBounds))) {
                 report("native publish slot not visible");
                 removeButton();
                 return;
@@ -382,7 +382,8 @@ final class XhsHomeBar {
             int pubTop = Math.max(0, Math.min(contentHeight - height, top));
             int originX = rootOrigin.x + root.getPaddingLeft();
             int originY = rootOrigin.y + root.getPaddingTop();
-            boolean dockCovered = idlefish == null || idlefish.maintain(target, rootBounds.bottom);
+            boolean dockCovered = idlefish == null || idlefish.maintain(target, rootBounds.bottom,
+                    idlefishSelection == tabs.pageCell(3), hidden);
             boolean covered = dockCovered && coverage.hasContentAtBottom(target.page, rootBounds.bottom)
                     && coverage.covers(target.page, originX + tabLeft + tabWidth / 2,
                             originY + tabTop + tabHeight / 2)
@@ -499,21 +500,35 @@ final class XhsHomeBar {
                 return;
             }
             if (idlefish != null) {
+                boolean wasVisible = idlefishDockVisible();
                 idlefish.parkIndicator(target.bar);
-                boolean nativeVisible = target.bar.isShown() && target.bar.getGlobalVisibleRect(barBounds);
+                boolean nativeVisible = idlefishDockVisible();
+                String pageName = idlefishSelection.getClass().getSimpleName();
                 if (!hiddenOnPage && !nativeVisible) {
                     hiddenOnPage = true;
-                    report("native dock hidden on " + idlefishSelection.getClass().getSimpleName());
+                    report("native dock hidden on " + pageName);
+                } else if (hiddenOnPage && wasVisible && !nativeVisible) {
+                    report("native dock became visible; hidden again on " + pageName);
                 } else if (nativeVisible) {
                     report((hiddenOnPage ? "native dock visible again on " : "initial native dock hide failed on ")
-                            + idlefishSelection.getClass().getSimpleName());
+                            + pageName);
                 }
+                hidden = !nativeVisible;
+                if (hidden && !messageViewportLogged && idlefishSelection == tabs.pageCell(2)) {
+                    messageViewportLogged = idlefish.logMessageViewport(target.page);
+                }
+                return;
             }
-            if (!hidden || (idlefish == null && target.bar.getVisibility() == View.VISIBLE)) {
-                if (idlefish == null) target.bar.setVisibility(View.INVISIBLE);
+            if (!hidden || target.bar.getVisibility() == View.VISIBLE) {
+                target.bar.setVisibility(View.INVISIBLE);
                 hidden = true;
                 report("left Tab and right publish glass ready");
             }
+        }
+
+        private boolean idlefishDockVisible() {
+            return target.bar.isShown() && target.bar.getGlobalVisibleRect(barBounds)
+                    && Rect.intersects(barBounds, rootBounds);
         }
 
         private void report(String status) {
@@ -555,6 +570,7 @@ final class XhsHomeBar {
         }
 
         private void removeButton() {
+            messageViewportLogged = false;
             if (idlefish != null && hiddenOnPage) {
                 report("previously hidden dock released");
                 hiddenOnPage = false;
