@@ -201,6 +201,15 @@ final class XhsHomeBar {
         private boolean hidden;
         private String lastStatus;
         private long nextSearch;
+        private View lastIdlefishSelection;
+        private boolean hiddenOnPage;
+        private final Runnable dockCheck = new Runnable() {
+            @Override public void run() {
+                if (!root.isAttachedToWindow() || !root.hasWindowFocus()) return;
+                if (GlassConfig.enabled || hidden) root.invalidate();
+                root.postDelayed(this, 350);
+            }
+        };
 
         Binding(FrameLayout root, Activity activity) {
             this.root = root;
@@ -210,6 +219,10 @@ final class XhsHomeBar {
         }
 
         void refresh() {
+            if (idlefish != null) {
+                root.removeCallbacks(dockCheck);
+                if (root.hasWindowFocus()) root.postDelayed(dockCheck, 350);
+            }
             nextSearch = 0;
             rendererBlocked = false;
             if (button != null) button.panel().invalidate();
@@ -222,7 +235,7 @@ final class XhsHomeBar {
                 sync();
             } catch (Throwable error) {
                 clear();
-                nextSearch = Long.MAX_VALUE;
+                nextSearch = idlefish == null ? Long.MAX_VALUE : SystemClock.uptimeMillis() + 500;
                 LiquidGlassModule.logErr((idlefish == null ? "xhs" : "idlefish") + ": publish button binding failed", error);
             }
             return true;
@@ -235,7 +248,7 @@ final class XhsHomeBar {
                 clear();
                 return;
             }
-            if (target != null && ((!hidden && !drawerHidNative && !target.action.isShown()) || !target.action.isEnabled()
+            if (target != null && ((idlefish == null && !hidden && !drawerHidNative && !target.action.isShown()) || !target.action.isEnabled()
                     || (target.bar.getParent() instanceof View parent && !parent.isShown())
                     || !tabs.isCurrent() || !target.bar.isAttachedToWindow()
                     || (idlefish != null && !idlefish.isCurrent(target)))) {
@@ -265,7 +278,6 @@ final class XhsHomeBar {
                 return;
             }
             resumeAfterDrawer();
-            if (idlefish != null && hidden) idlefish.parkIndicator(target.bar);
             float density = root.getResources().getDisplayMetrics().density;
             float pillScale = boundedScale(GlassConfig.pillScale, 0.1f, 3f);
             float widthScale = boundedScale(GlassConfig.widthScale, 0.5f, 1.2f);
@@ -294,6 +306,15 @@ final class XhsHomeBar {
                 return;
             }
             selectionLostAt = -1;
+            if (idlefish != null && lastIdlefishSelection != idlefishSelection) {
+                lastIdlefishSelection = idlefishSelection;
+                hiddenOnPage = false;
+                coverageLostAt = -1;
+                report("checking dock on page " + idlefishSelection.getClass().getSimpleName());
+            }
+            if (idlefish != null && hidden && idlefish.parkIndicator(target.bar) && hiddenOnPage) {
+                report("native dock restored by host; hidden again on " + idlefishSelection.getClass().getSimpleName());
+            }
             if (target.page == null || !target.page.isShown() || !target.page.isAttachedToWindow()) {
                 if (button != null) removeButton();
                 if (idlefish != null) { clear(); return; }
@@ -367,7 +388,12 @@ final class XhsHomeBar {
                             originY + tabTop + tabHeight / 2)
                     && coverage.covers(target.page, originX + pubLeft + width / 2,
                             originY + pubTop + height / 2);
-            if (!covered) {
+            if (idlefish != null && !covered && coverageLostAt < 0) {
+                coverageLostAt = SystemClock.uptimeMillis();
+                LiquidGlassModule.log(Log.INFO, "idlefish: bottom coverage incomplete on "
+                        + idlefishSelection.getClass().getSimpleName());
+            }
+            if (!covered && idlefish == null) {
                 if (coverageLostAt < 0) {
                     coverageLostAt = SystemClock.uptimeMillis();
                     report("waiting for content to cover glass and bottom strip");
@@ -381,7 +407,7 @@ final class XhsHomeBar {
                 }
                 return;
             }
-            coverageLostAt = -1;
+            if (covered) coverageLostAt = -1;
             int accent = idlefish == null ? THEME_ACCENT : IdlefishDock.THEME_ACCENT;
             View selected = idlefish == null ? cells.stream().filter(View::isSelected).findFirst().orElse(null)
                     : idlefishSelection;
@@ -472,7 +498,17 @@ final class XhsHomeBar {
                 }
                 return;
             }
-            if (idlefish != null && !hidden) idlefish.parkIndicator(target.bar);
+            if (idlefish != null) {
+                idlefish.parkIndicator(target.bar);
+                boolean nativeVisible = target.bar.isShown() && target.bar.getGlobalVisibleRect(barBounds);
+                if (!hiddenOnPage && !nativeVisible) {
+                    hiddenOnPage = true;
+                    report("native dock hidden on " + idlefishSelection.getClass().getSimpleName());
+                } else if (nativeVisible) {
+                    report((hiddenOnPage ? "native dock visible again on " : "initial native dock hide failed on ")
+                            + idlefishSelection.getClass().getSimpleName());
+                }
+            }
             if (!hidden || (idlefish == null && target.bar.getVisibility() == View.VISIBLE)) {
                 if (idlefish == null) target.bar.setVisibility(View.INVISIBLE);
                 hidden = true;
@@ -519,6 +555,10 @@ final class XhsHomeBar {
         }
 
         private void removeButton() {
+            if (idlefish != null && hiddenOnPage) {
+                report("previously hidden dock released");
+                hiddenOnPage = false;
+            }
             restoreDrawerNative();
             drawerSuppressed = false;
             if (idlefish == null && hidden && target != null && target.bar.getVisibility() == View.INVISIBLE) {
@@ -550,6 +590,7 @@ final class XhsHomeBar {
             target = null;
         }
         private void dispose() {
+            root.removeCallbacks(dockCheck);
             ViewTreeObserver attached = root.getViewTreeObserver();
             removeListeners(attached);
             if (observer != attached) removeListeners(observer);
@@ -566,6 +607,7 @@ final class XhsHomeBar {
 
         @Override public void onWindowFocusChanged(boolean hasFocus) {
             if (hasFocus) refresh();
+            else root.removeCallbacks(dockCheck);
         }
 
         @Override public void onViewAttachedToWindow(View view) {}

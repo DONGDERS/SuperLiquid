@@ -166,12 +166,15 @@ final class IdlefishDock {
                 || !(viewport.getParent() instanceof ViewGroup parent) || parent.getParent() != page
                 || !(viewport.getLayoutParams() instanceof FrameLayout.LayoutParams params)
                 || !parent.getGlobalVisibleRect(bounds) || bounds.bottom != bottom) return false;
-        if (params == applied) return false;
-        original = new FrameLayout.LayoutParams(params);
+        if (params != applied) original = new FrameLayout.LayoutParams(params);
         applied = new FrameLayout.LayoutParams(params);
         applied.height = viewport.getHeight() + gap;
         applied.bottomMargin = 0;
         extendedViewport = viewport;
+        if (params.height == applied.height && params.bottomMargin == applied.bottomMargin) {
+            applied = params;
+            return false;
+        }
         viewport.setLayoutParams(applied);
         if (cityVisible || personal != null) {
             LiquidGlassModule.log(Log.INFO, "idlefish: extending " + (cityVisible ? "city feed" : "personal list")
@@ -190,13 +193,15 @@ final class IdlefishDock {
         return null;
     }
 
-    void parkIndicator(View indicator) {
+    boolean parkIndicator(View indicator) {
         if (parkedIndicator != indicator) restoreIndicator();
         float current = indicator.getTranslationX();
+        boolean restored = parkedIndicator == indicator && current != parkedTranslation;
         if (parkedIndicator == null || current != parkedTranslation) originalTranslation = current;
         parkedIndicator = indicator;
         parkedTranslation = Math.min(originalTranslation, 0f) - root.getWidth() - indicator.getWidth();
         if (current != parkedTranslation) indicator.setTranslationX(parkedTranslation);
+        return restored;
     }
 
     void restoreIndicator() {

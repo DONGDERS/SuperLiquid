@@ -1,6 +1,8 @@
 package io.github.liuran001.mmliquidglass
 
 import android.graphics.Canvas
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.os.SystemClock
@@ -194,6 +196,7 @@ internal class XhsTabGlass(
 
     private inner class TabArtwork(private val source: View) {
         private val iconBounds = Rect()
+        private var animationFrame: Bitmap? = null
 
         private fun animation(): ImageView? = if (animationId != 0) {
             (source.findViewById<View>(animationId) as? ImageView)?.takeIf { it.isShown }
@@ -210,11 +213,11 @@ internal class XhsTabGlass(
                 canvas.scale(scale, scale)
                 val animation = animation()
                 val drawable = animation?.drawable
-                if (source !is ViewGroup || animation == null || drawable !is Animatable || drawable.bounds.isEmpty) {
+                if (source !is ViewGroup || animation == null || animation.width <= 0 || animation.height <= 0) {
                     source.draw(canvas)
                     return
                 }
-                val staticIcon = if (iconId != 0) source.findViewById<View>(iconId) else null
+                val staticIcon = if (iconId != 0) source.findViewById<View>(iconId) as? ImageView else null
                 if (staticIcon?.parent !== animation.parent) {
                     source.draw(canvas)
                     return
@@ -226,9 +229,28 @@ internal class XhsTabGlass(
                 source.draw(canvas)
                 canvas.restoreToCount(cellSave)
                 canvas.clipRect(iconBounds)
-                canvas.translate(iconBounds.left + animation.paddingLeft.toFloat(), iconBounds.top + animation.paddingTop.toFloat())
-                canvas.concat(animation.imageMatrix)
-                drawable.draw(canvas)
+                val frame = animationFrame?.takeIf { it.width == animation.width && it.height == animation.height }
+                    ?: Bitmap.createBitmap(animation.width, animation.height, Bitmap.Config.ARGB_8888).also { animationFrame = it }
+                frame.eraseColor(Color.TRANSPARENT)
+                if (drawable is Animatable && !drawable.bounds.isEmpty) {
+                    val frameCanvas = Canvas(frame)
+                    frameCanvas.translate(animation.paddingLeft.toFloat(), animation.paddingTop.toFloat())
+                    frameCanvas.concat(animation.imageMatrix)
+                    drawable.draw(frameCanvas)
+                }
+                val opaqueCorners = Color.alpha(frame.getPixel(0, 0)) > 0 &&
+                    Color.alpha(frame.getPixel(frame.width - 1, 0)) > 0 &&
+                    Color.alpha(frame.getPixel(0, frame.height - 1)) > 0 &&
+                    Color.alpha(frame.getPixel(frame.width - 1, frame.height - 1)) > 0
+                if (drawable !is Animatable || drawable.bounds.isEmpty || opaqueCorners) {
+                    staticIcon?.let { icon ->
+                        canvas.translate(iconBounds.left + icon.paddingLeft.toFloat(), iconBounds.top + icon.paddingTop.toFloat())
+                        canvas.concat(icon.imageMatrix)
+                        icon.drawable?.draw(canvas)
+                    }
+                } else {
+                    canvas.drawBitmap(frame, iconBounds.left.toFloat(), iconBounds.top.toFloat(), null)
+                }
             } finally {
                 canvas.restoreToCount(save)
             }
