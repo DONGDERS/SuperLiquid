@@ -203,7 +203,6 @@ final class XhsHomeBar {
         private long nextSearch;
         private View lastIdlefishSelection;
         private boolean hiddenOnPage;
-        private boolean messageViewportLogged;
         private final Runnable dockCheck = new Runnable() {
             @Override public void run() {
                 if (!root.isAttachedToWindow() || !root.hasWindowFocus()) return;
@@ -310,7 +309,6 @@ final class XhsHomeBar {
             if (idlefish != null && lastIdlefishSelection != idlefishSelection) {
                 lastIdlefishSelection = idlefishSelection;
                 hiddenOnPage = false;
-                messageViewportLogged = false;
                 coverageLostAt = -1;
                 report("checking dock on page " + idlefishSelection.getClass().getSimpleName());
             }
@@ -383,7 +381,8 @@ final class XhsHomeBar {
             int originX = rootOrigin.x + root.getPaddingLeft();
             int originY = rootOrigin.y + root.getPaddingTop();
             boolean dockCovered = idlefish == null || idlefish.maintain(target, rootBounds.bottom,
-                    idlefishSelection == tabs.pageCell(0), idlefishSelection == tabs.pageCell(3), hidden);
+                    idlefishSelection == tabs.pageCell(0), idlefishSelection == tabs.pageCell(2),
+                    idlefishSelection == tabs.pageCell(3), hidden);
             boolean covered = dockCovered && coverage.hasContentAtBottom(target.page, rootBounds.bottom)
                     && coverage.covers(target.page, originX + tabLeft + tabWidth / 2,
                             originY + tabTop + tabHeight / 2)
@@ -514,9 +513,6 @@ final class XhsHomeBar {
                             + pageName);
                 }
                 hidden = !nativeVisible;
-                if (hidden && !messageViewportLogged && idlefishSelection == tabs.pageCell(2)) {
-                    messageViewportLogged = idlefish.logMessageViewport(target.page);
-                }
                 return;
             }
             if (!hidden || target.bar.getVisibility() == View.VISIBLE) {
@@ -570,7 +566,6 @@ final class XhsHomeBar {
         }
 
         private void removeButton() {
-            messageViewportLogged = false;
             if (idlefish != null && hiddenOnPage) {
                 report("previously hidden dock released");
                 hiddenOnPage = false;

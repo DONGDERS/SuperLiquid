@@ -6,8 +6,8 @@ import android.graphics.Rect;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 final class IdlefishDock {
@@ -31,6 +31,7 @@ final class IdlefishDock {
     private final Rect bounds = new Rect();
     private final FeedHeight homeTabHeight = new FeedHeight();
     private final FeedHeight homeRecyclerHeight = new FeedHeight();
+    private final FeedHeight messageHeight = new FeedHeight();
     private Method currentItem;
     private Object fragments;
     private Method findFragment;
@@ -153,9 +154,17 @@ final class IdlefishDock {
         }
     }
 
-    boolean maintain(XhsHomeBar.Target target, int bottom, boolean homeSelected, boolean personalSelected,
-            boolean dockHidden) {
+    boolean maintain(XhsHomeBar.Target target, int bottom, boolean homeSelected,
+            boolean messageSelected, boolean personalSelected, boolean dockHidden) {
         ViewGroup page = target.page();
+        if (messageSelected) {
+            restoreHomeFeed();
+            restorePersonalPadding();
+            restoreViewport();
+            maintainMessage(page, bottom, target.row().getHeight(), dockHidden);
+            return true;
+        }
+        messageHeight.restore();
         View city = direct(page, cityId);
         boolean cityVisible = city instanceof ViewGroup && city.isShown()
                 && city.getGlobalVisibleRect(bounds) && bounds.width() >= page.getWidth() * .9f;
@@ -248,34 +257,34 @@ final class IdlefishDock {
         return false;
     }
 
-    boolean logMessageViewport(ViewGroup page) {
+    private void maintainMessage(ViewGroup page, int bottom, int dockHeight, boolean dockHidden) {
+        WindowInsets insets = root.getRootWindowInsets();
+        if (!dockHidden || dockHeight <= 0
+                || (insets != null && insets.isVisible(WindowInsets.Type.ime()))) {
+            messageHeight.restore();
+            return;
+        }
         for (int index = 0; index < page.getChildCount(); index++) {
-            if (!(page.getChildAt(index) instanceof ViewGroup splash) || !splash.isShown()
-                    || !"io.flutter.embedding.android.FlutterSplashView".equals(splash.getClass().getName())) {
-                continue;
-            }
+            if (!(page.getChildAt(index) instanceof FrameLayout splash) || !splash.isShown()
+                    || !"io.flutter.embedding.android.FlutterSplashView".equals(splash.getClass().getName())
+                    || !splash.getGlobalVisibleRect(bounds) || bounds.bottom != bottom
+                    || bounds.width() < root.getWidth() * .9f) continue;
             for (int childIndex = 0; childIndex < splash.getChildCount(); childIndex++) {
                 View flutter = splash.getChildAt(childIndex);
                 if (!"io.flutter.embedding.android.FlutterView".equals(flutter.getClass().getName())
-                        || !flutter.isShown() || !flutter.isLaidOut()) continue;
-                try {
-                    Field viewportMetrics = flutter.getClass().getDeclaredField("viewportMetrics");
-                    viewportMetrics.setAccessible(true);
-                    Object metrics = viewportMetrics.get(flutter);
-                    Class<?> type = metrics.getClass();
-                    int height = type.getField("height").getInt(metrics);
-                    if (height <= 0) return false;
-                    LiquidGlassModule.log(Log.INFO, "idlefish: message viewport height=" + height
-                            + " paddingBottom=" + type.getField("viewPaddingBottom").getInt(metrics)
-                            + " insetBottom=" + type.getField("viewInsetBottom").getInt(metrics)
-                            + " gestureBottom=" + type.getField("systemGestureInsetBottom").getInt(metrics));
-                } catch (ReflectiveOperationException | RuntimeException error) {
-                    LiquidGlassModule.log(Log.INFO, "idlefish: message viewport metrics unavailable: " + error);
+                        || !flutter.isShown() || !flutter.isLaidOut() || flutter.getTop() != 0
+                        || flutter.getWidth() != splash.getWidth()) continue;
+                if (messageHeight.view != flutter) messageHeight.restore();
+                int height = splash.getHeight();
+                if ((messageHeight.view == flutter || flutter.getHeight() == height)
+                        && messageHeight.setHeight(flutter, height + dockHeight)) {
+                    LiquidGlassModule.log(Log.INFO, "idlefish: extended message Flutter viewport by "
+                            + dockHeight + "px");
                 }
-                return true;
+                return;
             }
         }
-        return false;
+        messageHeight.restore();
     }
 
     private View visibleViewport(ViewGroup page, int viewportId) {
@@ -305,6 +314,7 @@ final class IdlefishDock {
     }
 
     void restore() {
+        messageHeight.restore();
         restoreHomeFeed();
         restorePersonalPadding();
         restoreViewport();
@@ -340,11 +350,22 @@ final class IdlefishDock {
         boolean extend(View view, int missing) {
             ViewGroup.LayoutParams current = view.getLayoutParams();
             if (current == null || current.height <= 0 || current.height != view.getHeight()
-                    || (params == current && current.height == appliedHeight)) return false;
+                    || isApplied(view)) return false;
+            return setHeight(view, current.height + missing);
+        }
+
+        boolean isApplied(View target) {
+            return view == target && params != null && target.getLayoutParams() == params
+                    && params.height == appliedHeight;
+        }
+
+        boolean setHeight(View view, int height) {
+            ViewGroup.LayoutParams current = view.getLayoutParams();
+            if (current == null || current.height == height) return false;
+            if (!isApplied(view)) originalHeight = current.height;
             this.view = view;
             params = current;
-            originalHeight = current.height;
-            appliedHeight = originalHeight + missing;
+            appliedHeight = height;
             current.height = appliedHeight;
             view.requestLayout();
             return true;
