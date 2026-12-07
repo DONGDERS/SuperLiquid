@@ -22,10 +22,15 @@ final class IdlefishDock {
     private final int postId;
     private final int homeId;
     private final int contentId;
+    private final int homeScrollId;
+    private final int homeTabParentId;
+    private final int homeRecyclerParentId;
     private final int cityId;
     private final int cityFeedId;
     private final int personalRefreshId;
     private final Rect bounds = new Rect();
+    private final FeedHeight homeTabHeight = new FeedHeight();
+    private final FeedHeight homeRecyclerHeight = new FeedHeight();
     private Method currentItem;
     private Object fragments;
     private Method findFragment;
@@ -51,6 +56,9 @@ final class IdlefishDock {
         postId = resources.getIdentifier("post_wrapper", "id", pkg);
         homeId = resources.getIdentifier("home_container", "id", pkg);
         contentId = resources.getIdentifier("content_container", "id", pkg);
+        homeScrollId = resources.getIdentifier("outer_nested_scroll_view", "id", pkg);
+        homeTabParentId = resources.getIdentifier("tab_parent", "id", pkg);
+        homeRecyclerParentId = resources.getIdentifier("recycler_parent_view", "id", pkg);
         cityId = resources.getIdentifier("intercept_main_layout", "id", pkg);
         cityFeedId = resources.getIdentifier("home_swipe_refresh", "id", pkg);
         personalRefreshId = resources.getIdentifier("personal_refresh_layout", "id", pkg);
@@ -145,11 +153,14 @@ final class IdlefishDock {
         }
     }
 
-    boolean maintain(XhsHomeBar.Target target, int bottom, boolean personalSelected, boolean dockHidden) {
+    boolean maintain(XhsHomeBar.Target target, int bottom, boolean homeSelected, boolean personalSelected,
+            boolean dockHidden) {
         ViewGroup page = target.page();
         View city = direct(page, cityId);
         boolean cityVisible = city instanceof ViewGroup && city.isShown()
                 && city.getGlobalVisibleRect(bounds) && bounds.width() >= page.getWidth() * .9f;
+        boolean extendHome = homeSelected && !cityVisible && dockHidden;
+        if (!extendHome) restoreHomeFeed();
         View personal = personalSelected ? visibleViewport(page, personalRefreshId) : null;
         if (personalRoot != null && (personal == null || personal.getParent() != personalRoot || !dockHidden)) {
             restorePersonalPadding();
@@ -182,7 +193,10 @@ final class IdlefishDock {
         View content = cityVisible ? direct(container, homeId) : container.findViewById(contentId);
         if (content == null || !viewport.getGlobalVisibleRect(bounds)) return false;
         int gap = bottom - bounds.bottom;
-        if (gap <= 0) return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
+        if (gap <= 0) {
+            return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom
+                    && (!extendHome || maintainHomeFeed(container, bottom, target.row().getHeight()));
+        }
         if (viewport.isLayoutRequested() || gap != target.row().getHeight()
                 || !(viewport.getParent() instanceof ViewGroup parent) || parent.getParent() != page
                 || !(viewport.getLayoutParams() instanceof FrameLayout.LayoutParams params)
@@ -199,6 +213,37 @@ final class IdlefishDock {
         viewport.setLayoutParams(applied);
         if (cityVisible) {
             LiquidGlassModule.log(Log.INFO, "idlefish: extending city feed by " + gap + "px");
+        }
+        return false;
+    }
+
+    private boolean maintainHomeFeed(ViewGroup home, int bottom, int dockHeight) {
+        View scroll = home.findViewById(homeScrollId);
+        View tabs = scroll == null ? null : scroll.findViewById(homeTabParentId);
+        if (!(tabs instanceof ViewGroup tabParent) || !tabParent.isShown()) {
+            restoreHomeFeed();
+            return true;
+        }
+        if (!coverHomeBottom(tabParent, homeTabHeight, bottom, dockHeight)) return false;
+        View recycler = tabParent.findViewById(homeRecyclerParentId);
+        if (recycler == null || !recycler.isShown()) {
+            homeRecyclerHeight.restore();
+            return true;
+        }
+        return coverHomeBottom(recycler, homeRecyclerHeight, bottom, dockHeight);
+    }
+
+    private boolean coverHomeBottom(View view, FeedHeight height, int bottom, int dockHeight) {
+        if (height.view != view) height.restore();
+        if (!view.getGlobalVisibleRect(bounds) || bounds.width() < root.getWidth() * .9f) return false;
+        int missing = bottom - bounds.bottom;
+        if (missing <= 0) return true;
+        if (missing != dockHeight || view.isLayoutRequested()
+                || !(view.getParent() instanceof View parent) || !parent.getGlobalVisibleRect(bounds)
+                || bounds.bottom < bottom) return false;
+        if (height.extend(view, missing)) {
+            LiquidGlassModule.log(Log.INFO, "idlefish: extended home "
+                    + view.getResources().getResourceEntryName(view.getId()) + " by " + missing + "px");
         }
         return false;
     }
@@ -260,8 +305,14 @@ final class IdlefishDock {
     }
 
     void restore() {
+        restoreHomeFeed();
         restorePersonalPadding();
         restoreViewport();
+    }
+
+    private void restoreHomeFeed() {
+        homeRecyclerHeight.restore();
+        homeTabHeight.restore();
     }
 
     private void restorePersonalPadding() {
@@ -278,6 +329,35 @@ final class IdlefishDock {
         }
         extendedViewport = null;
         original = applied = null;
+    }
+
+    private static final class FeedHeight {
+        private View view;
+        private ViewGroup.LayoutParams params;
+        private int originalHeight;
+        private int appliedHeight;
+
+        boolean extend(View view, int missing) {
+            ViewGroup.LayoutParams current = view.getLayoutParams();
+            if (current == null || current.height <= 0 || current.height != view.getHeight()
+                    || (params == current && current.height == appliedHeight)) return false;
+            this.view = view;
+            params = current;
+            originalHeight = current.height;
+            appliedHeight = originalHeight + missing;
+            current.height = appliedHeight;
+            view.requestLayout();
+            return true;
+        }
+
+        void restore() {
+            if (view != null && view.getLayoutParams() == params && params.height == appliedHeight) {
+                params.height = originalHeight;
+                view.requestLayout();
+            }
+            view = null;
+            params = null;
+        }
     }
 
     private static View direct(ViewGroup parent, int id) {

@@ -383,7 +383,7 @@ final class XhsHomeBar {
             int originX = rootOrigin.x + root.getPaddingLeft();
             int originY = rootOrigin.y + root.getPaddingTop();
             boolean dockCovered = idlefish == null || idlefish.maintain(target, rootBounds.bottom,
-                    idlefishSelection == tabs.pageCell(3), hidden);
+                    idlefishSelection == tabs.pageCell(0), idlefishSelection == tabs.pageCell(3), hidden);
             boolean covered = dockCovered && coverage.hasContentAtBottom(target.page, rootBounds.bottom)
                     && coverage.covers(target.page, originX + tabLeft + tabWidth / 2,
                             originY + tabTop + tabHeight / 2)
