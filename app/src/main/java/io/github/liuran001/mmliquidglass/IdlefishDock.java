@@ -203,8 +203,8 @@ final class IdlefishDock {
         if (content == null || !viewport.getGlobalVisibleRect(bounds)) return false;
         int gap = bottom - bounds.bottom;
         if (gap <= 0) {
-            return content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom
-                    && (!extendHome || maintainHomeFeed(container, bottom, target.row().getHeight()));
+            boolean feedCovered = !extendHome || maintainHomeFeed(container, bottom, target.row().getHeight());
+            return feedCovered && content.getGlobalVisibleRect(bounds) && bounds.bottom >= bottom;
         }
         if (viewport.isLayoutRequested() || gap != target.row().getHeight()
                 || !(viewport.getParent() instanceof ViewGroup parent) || parent.getParent() != page
@@ -243,18 +243,29 @@ final class IdlefishDock {
     }
 
     private boolean coverHomeBottom(View view, FeedHeight height, int bottom, int dockHeight) {
-        if (height.view != view) height.restore();
-        if (!view.getGlobalVisibleRect(bounds) || bounds.width() < root.getWidth() * .9f) return false;
+        if (height.view != null && height.view != view) height.restore();
+        if (!view.getGlobalVisibleRect(bounds) || bounds.width() < root.getWidth() * .9f) {
+            return height.blocked(view, "container not fully visible across the screen");
+        }
         int missing = bottom - bounds.bottom;
-        if (missing <= 0) return true;
-        if (missing != dockHeight || view.isLayoutRequested()
-                || !(view.getParent() instanceof View parent) || !parent.getGlobalVisibleRect(bounds)
-                || bounds.bottom < bottom) return false;
-        if (height.extend(view, missing)) {
+        if (missing <= 0) {
+            height.lastBlock = null;
+            return true;
+        }
+        if (missing != dockHeight) {
+            return height.blocked(view, "gap=" + missing + "px dock=" + dockHeight + "px");
+        }
+        if (!(view.getParent() instanceof View parent) || !parent.getGlobalVisibleRect(bounds)
+                || bounds.bottom < bottom) return height.blocked(view, "parent does not reach window bottom");
+        if (view.isLayoutRequested()) return height.blocked(view, "layout pending");
+        if (height.isApplied(view)) return height.blocked(view, "explicit height applied but gap remains");
+        if (height.setHeight(view, view.getHeight() + missing)) {
+            height.lastBlock = null;
             LiquidGlassModule.log(Log.INFO, "idlefish: extended home "
                     + view.getResources().getResourceEntryName(view.getId()) + " by " + missing + "px");
+            return false;
         }
-        return false;
+        return height.blocked(view, "height unchanged after layout");
     }
 
     private void maintainMessage(ViewGroup page, int bottom, int dockHeight, boolean dockHidden) {
@@ -346,12 +357,15 @@ final class IdlefishDock {
         private ViewGroup.LayoutParams params;
         private int originalHeight;
         private int appliedHeight;
+        private String lastBlock;
 
-        boolean extend(View view, int missing) {
-            ViewGroup.LayoutParams current = view.getLayoutParams();
-            if (current == null || current.height <= 0 || current.height != view.getHeight()
-                    || isApplied(view)) return false;
-            return setHeight(view, current.height + missing);
+        boolean blocked(View view, String reason) {
+            if (!reason.equals(lastBlock)) {
+                lastBlock = reason;
+                LiquidGlassModule.log(Log.INFO, "idlefish: home "
+                        + view.getResources().getResourceEntryName(view.getId()) + " extension skipped: " + reason);
+            }
+            return false;
         }
 
         boolean isApplied(View target) {
@@ -378,6 +392,7 @@ final class IdlefishDock {
             }
             view = null;
             params = null;
+            lastBlock = null;
         }
     }
 
