@@ -471,11 +471,18 @@ final class LiquidGlassPanel extends View {
             // Undo the scale this view is drawn at — its own and every ancestor's
             // — or the sampled backdrop comes out stretched instead of revealing
             // more of what sits behind.
+            int extraX = 0;
+            int extraY = 0;
             if (Math.abs(captureScale - 1f) > 0.001f) {
                 rc.scale(1f / captureScale, 1f / captureScale,
                         nw * 0.5f, nh * 0.5f);
+                float extraFraction = Math.max(0f, (captureScale - 1f) * 0.5f);
+                extraX = (int) Math.ceil(nw * extraFraction);
+                extraY = (int) Math.ceil(nh * extraFraction);
+                rc.translate(-extraX, -extraY);
             }
-            Backdrop.draw(rc, pager, mNight, self[0] - mPad, self[1] - mPad, nw, nh);
+            Backdrop.draw(rc, pager, mNight, self[0] - mPad - extraX, self[1] - mPad - extraY,
+                    nw + extraX * 2, nh + extraY * 2);
         } finally {
             node.endRecording();
         }
