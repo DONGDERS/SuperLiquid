@@ -207,7 +207,7 @@ final class XhsHomeBar {
             @Override public void run() {
                 if (!root.isAttachedToWindow() || !root.hasWindowFocus()) return;
                 if (GlassConfig.enabled || hidden) root.invalidate();
-                root.postDelayed(this, 350);
+                root.postDelayed(this, IdlefishDock.CHECK_INTERVAL_MS);
             }
         };
 
@@ -221,7 +221,7 @@ final class XhsHomeBar {
         void refresh() {
             if (idlefish != null) {
                 root.removeCallbacks(dockCheck);
-                if (root.hasWindowFocus()) root.postDelayed(dockCheck, 350);
+                if (root.hasWindowFocus()) root.postDelayed(dockCheck, IdlefishDock.CHECK_INTERVAL_MS);
             }
             nextSearch = 0;
             rendererBlocked = false;

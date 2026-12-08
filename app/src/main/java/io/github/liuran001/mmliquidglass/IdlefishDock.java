@@ -3,6 +3,7 @@ package io.github.liuran001.mmliquidglass;
 import android.app.Activity;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,6 +13,7 @@ import java.lang.reflect.Method;
 
 final class IdlefishDock {
     static final int THEME_ACCENT = 0xFFFFE000;
+    static final long CHECK_INTERVAL_MS = 350;
     private static final String PLACEHOLDER = "com.taobao.idlefish.mine.provider.ThirdMainTabView";
 
     private final Activity activity;
@@ -249,7 +251,7 @@ final class IdlefishDock {
         }
         int missing = bottom - bounds.bottom;
         if (missing <= 0) {
-            height.lastBlock = null;
+            height.confirmHomeCoverage(view);
             return true;
         }
         if (missing != dockHeight) {
@@ -257,15 +259,14 @@ final class IdlefishDock {
         }
         if (!(view.getParent() instanceof View parent) || !parent.getGlobalVisibleRect(bounds)
                 || bounds.bottom < bottom) return height.blocked(view, "parent does not reach window bottom");
-        if (view.isLayoutRequested()) return height.blocked(view, "layout pending");
-        if (height.isApplied(view)) return height.blocked(view, "explicit height applied but gap remains");
-        if (height.setHeight(view, view.getHeight() + missing)) {
-            height.lastBlock = null;
-            LiquidGlassModule.log(Log.INFO, "idlefish: extended home "
-                    + view.getResources().getResourceEntryName(view.getId()) + " by " + missing + "px");
-            return false;
+        ViewGroup.LayoutParams params = view.getLayoutParams();
+        if (params == null) return height.blocked(view, "no layout params");
+        int desiredHeight = view.getHeight() + missing;
+        if (height.isApplied(view) && params.height != desiredHeight) {
+            return height.blocked(view, "explicit height applied but visible coverage is still short");
         }
-        return height.blocked(view, "height unchanged after layout");
+        if (!view.isLayoutRequested()) height.requestHomeLayout(view, params, desiredHeight);
+        return false;
     }
 
     private void maintainMessage(ViewGroup page, int bottom, int dockHeight, boolean dockHidden) {
@@ -358,6 +359,32 @@ final class IdlefishDock {
         private int originalHeight;
         private int appliedHeight;
         private String lastBlock;
+        private View homeLayoutView;
+        private long nextHomeLayoutAt;
+
+        void requestHomeLayout(View target, ViewGroup.LayoutParams params, int desiredHeight) {
+            long now = SystemClock.uptimeMillis();
+            boolean firstRequest = homeLayoutView != target;
+            if (!firstRequest && now < nextHomeLayoutAt) return;
+            homeLayoutView = target;
+            nextHomeLayoutAt = now + CHECK_INTERVAL_MS;
+            if (firstRequest) {
+                LiquidGlassModule.log(Log.INFO, "idlefish: requesting home layout for "
+                        + target.getResources().getResourceEntryName(target.getId()) + ": actual="
+                        + target.getHeight() + "px params=" + params.height + "px target=" + desiredHeight + "px");
+            }
+            if (params.height == desiredHeight) target.requestLayout();
+            else setHeight(target, desiredHeight);
+        }
+
+        void confirmHomeCoverage(View target) {
+            if (homeLayoutView == target) {
+                LiquidGlassModule.log(Log.INFO, "idlefish: home "
+                        + target.getResources().getResourceEntryName(target.getId()) + " reaches window bottom");
+            }
+            homeLayoutView = null;
+            lastBlock = null;
+        }
 
         boolean blocked(View view, String reason) {
             if (!reason.equals(lastBlock)) {
@@ -392,6 +419,7 @@ final class IdlefishDock {
             }
             view = null;
             params = null;
+            homeLayoutView = null;
             lastBlock = null;
         }
     }
