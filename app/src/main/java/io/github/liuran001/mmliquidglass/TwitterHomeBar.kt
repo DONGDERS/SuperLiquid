@@ -25,6 +25,7 @@ internal object TwitterHomeBar {
     private const val KEY = "twitter"
     private const val VERSION = 312490001L
     private const val SLOT_GROUP = 0x32580001
+    private const val COMPACT_SLOT_GROUP = 0x32580002
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
     private const val ACCENT = 0xff1d9bf0.toInt()
@@ -40,10 +41,18 @@ internal object TwitterHomeBar {
         var hidden = false
     }
 
+    private class CompactPass(val composer: Any, val model: Model?) {
+        var slot: Slot? = null
+        var hide = false
+    }
+
     private class Slot(val api: HostApi) : InvocationHandler {
         val state = api.newState.newInstance(0)
         var model: Model? = null
         var suppressed = false
+        var compactHeight: Any? = null
+        val isHidden: Boolean get() = suppressed &&
+            (compactHeight?.let { (api.stateValue.invoke(it) as Number).toInt() == 0 } ?: true)
         val requested: Boolean get() = api.readState.invoke(state) == 1
 
         fun request(hide: Boolean) {
@@ -105,6 +114,7 @@ internal object TwitterHomeBar {
         val newState = state.getConstructor(int)
         val readState = state.getMethod("j")
         val writeState = state.getMethod("k", int)
+        val stateValue = type("androidx.compose.runtime.i3").getMethod("getValue")
         val click = function1.getMethod("invoke", Any::class.java)
 
         init {
@@ -116,8 +126,12 @@ internal object TwitterHomeBar {
 
         fun model(target: Any): Model? {
             if (hiddenArg.getBoolean(target) || !idleUpload.isInstance(uploadArg.get(target))) return null
-            val entries = tabs.get(landingArg.get(target)) as? Map<*, *> ?: return null
-            val selected = selectedArg.get(target) as? Enum<*> ?: return null
+            return model(landingArg.get(target), selectedArg.get(target), clickArg.get(target))
+        }
+
+        fun model(landingValue: Any?, selection: Any?, callback: Any?): Model? {
+            val entries = tabs.get(landingValue) as? Map<*, *> ?: return null
+            val selected = selection as? Enum<*> ?: return null
             if (entries.keys.map { (it as? Enum<*>)?.name } != tabNames || selected !in entries.keys) return null
             val items = entries.map { (key, value) ->
                 if (key !is Enum<*> || !tab.isInstance(key) || !badge.isInstance(value)) return null
@@ -125,14 +139,136 @@ internal object TwitterHomeBar {
                     drawable.getInt(outline.invoke(null, key)), count.getInt(value))
             }
             if (items.any { it.title == 0 || it.icon == 0 || it.selectedIcon == 0 }) return null
-            val tabClick = clickArg.get(target)?.takeIf(function1::isInstance) ?: return null
+            val tabClick = callback?.takeIf(function1::isInstance) ?: return null
             return Model(items, selected, tabClick)
+        }
+
+        fun rememberCompactSlot(currentComposer: Any): Slot {
+            start.invoke(currentComposer, COMPACT_SLOT_GROUP)
+            return try {
+                val existing = remembered.invoke(currentComposer)
+                if (existing === empty) Slot(this).also { remember.invoke(currentComposer, it.observer) }
+                else Proxy.getInvocationHandler(existing) as Slot
+            } finally {
+                end.invoke(currentComposer, false)
+            }
+        }
+    }
+
+    private class CompactApi(private val loader: ClassLoader) {
+        private fun type(name: String) = Class.forName(name, false, loader)
+        private val composer = type("androidx.compose.runtime.Composer")
+        private val composable = type("androidx.compose.runtime.internal.h")
+        private val modifier = type("androidx.compose.ui.Modifier")
+        private val exit = type("androidx.compose.animation.v1")
+        private val tabContent = type("com.x.main.q")
+        private val uploadContent = type("com.x.main.p")
+        private val navContent = type("com.x.ui.common.n3")
+        private val idleUpload = type("com.x.upload.d")
+        private val branch = tabContent.getField("a")
+        private val landing = tabContent.getField("b")
+        private val selected = tabContent.getField("c")
+        private val callback = tabContent.getField("e")
+        private val upload = uploadContent.getField("b")
+        private val key = composable.getField("a")
+        private val block = composable.getField("c")
+        private val int = Int::class.javaPrimitiveType!!
+        private val bool = Boolean::class.javaPrimitiveType!!
+        val chrome = type("com.x.ui.common.q3").getDeclaredMethod("a", composable,
+            type("dev.chrisbanes.haze.e1"), type("kotlin.jvm.functions.Function1"), modifier,
+            composable, bool, bool, bool, composable, composer, int)
+        val height = type("androidx.compose.animation.core.g").getDeclaredMethod("c", int,
+            type("androidx.compose.animation.core.y"), composer, int, int)
+        val visibility = type("androidx.compose.animation.p").getDeclaredMethod("h",
+            type("androidx.compose.foundation.layout.g0"), bool, modifier, type("androidx.compose.animation.u1"),
+            exit, String::class.java, composable, composer, int, int)
+        val noExit: Any = checkNotNull(exit.getField("b").get(null))
+
+        fun tabBlock(value: Any?): Any? = composableBlock(value, 0x031d8056, tabContent)
+            ?.takeIf { branch.getByte(it).toInt() == 0 }
+
+        fun model(api: HostApi, target: Any, uploadValue: Any?): Model? {
+            val uploadBlock = composableBlock(uploadValue, 0xacff7c7a.toInt(), uploadContent) ?: return null
+            if (!idleUpload.isInstance(upload.get(uploadBlock))) return null
+            return api.model(landing.get(target), selected.get(target), callback.get(target))
+        }
+
+        fun isNavigation(value: Any?): Boolean = composableBlock(value, 0x083c6017, navContent) != null
+
+        private fun composableBlock(value: Any?, expectedKey: Int, expectedType: Class<*>): Any? {
+            if (!composable.isInstance(value) || key.getInt(value) != expectedKey) return null
+            return block.get(value)?.takeIf(expectedType::isInstance)
+        }
+    }
+
+    private fun installCompact(loader: ClassLoader, api: HostApi) {
+        val compact = CompactApi(loader)
+        val activePass = ThreadLocal<CompactPass>()
+        LiquidGlassModule.hookIntercept(compact.height) { chain ->
+            val pass = activePass.get()
+            if (pass == null || pass.slot != null || pass.composer !== chain.args[2] ||
+                chain.args[3] != 384 || chain.args[4] != 8) return@hookIntercept chain.proceed()
+            val slot = api.rememberCompactSlot(pass.composer)
+            pass.slot = slot
+            pass.hide = slot.requested && pass.model != null && binding?.canSuppress(slot) == true
+            val result = if (pass.hide && chain.args[0] != 0) {
+                val args = chain.args.toTypedArray()
+                args[0] = 0
+                chain.proceed(args)
+            } else chain.proceed()
+            slot.compactHeight = result
+            result
+        }
+        LiquidGlassModule.hookIntercept(compact.visibility) { chain ->
+            val pass = activePass.get() ?: return@hookIntercept chain.proceed()
+            val slot = pass.slot ?: return@hookIntercept chain.proceed()
+            if (pass.composer !== chain.args[7] || !compact.isNavigation(chain.args[6])) {
+                return@hookIntercept chain.proceed()
+            }
+            val model = pass.model?.takeIf { chain.args[1] == true }
+            val hide = pass.hide && model != null
+            val result = if (hide) {
+                val args = chain.args.toTypedArray()
+                args[1] = false
+                args[4] = compact.noExit
+                args[8] = (args[8] as Int) and (0x30 or 0xe000).inv()
+                chain.proceed(args)
+            } else chain.proceed()
+            if (slot.suppressed != hide || slot.model != model) {
+                slot.suppressed = hide
+                slot.model = model
+                binding?.schedule()
+            }
+            result
+        }
+        var logged = false
+        LiquidGlassModule.hookIntercept(compact.chrome) { chain ->
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+            val target = compact.tabBlock(chain.args[0]) ?: return@hookIntercept chain.proceed()
+            val composer = chain.args[9] ?: return@hookIntercept chain.proceed()
+            val model = runCatching { compact.model(api, target, chain.args[4]) }.getOrNull()
+            if (!logged) {
+                logged = true
+                LiquidGlassModule.log(Log.INFO, "X 56dp navigation matched; model=${if (model != null) "ready" else "unavailable"}")
+            }
+            val previous = activePass.get()
+            activePass.set(CompactPass(composer, model))
+            try {
+                chain.proceed()
+            } finally {
+                if (previous == null) activePass.remove() else activePass.set(previous)
+            }
         }
     }
 
     @JvmStatic fun install(loader: ClassLoader) {
         try {
             val api = HostApi(loader)
+            try {
+                installCompact(loader, api)
+            } catch (error: Throwable) {
+                LiquidGlassModule.logErr("X 56dp navigation hook unavailable; keeping native", error)
+            }
             val activePass = ThreadLocal<ChromePass>()
             LiquidGlassModule.hookIntercept(api.chrome) { chain ->
                 val pass = activePass.get()
@@ -240,7 +376,7 @@ internal object TwitterHomeBar {
             GlassConfig.extremePerformance == dock?.extreme && root.isAttachedToWindow && root.hasWindowFocus()
 
         private fun update() {
-            val next = slots.singleOrNull()?.takeIf { it.model != null }
+            val next = slots.filter { it.model != null }.singleOrNull()
             val model = next?.model
             val page = (0 until root.childCount).map(root::getChildAt).filterIsInstance<ViewGroup>()
                 .singleOrNull { it.javaClass.name == "androidx.compose.ui.platform.ComposeView" && it.isShown }
@@ -262,8 +398,9 @@ internal object TwitterHomeBar {
                 return
             }
             if (!current.drawn()) return
-            current.setInteractive(next.suppressed)
-            if (!next.suppressed) {
+            val hidden = next.isHidden
+            current.setInteractive(hidden)
+            if (!hidden) {
                 if (confirmed) {
                     LiquidGlassModule.log(Log.WARN, "X native slot restored; requesting suppression again")
                     confirmed = false
@@ -316,9 +453,9 @@ internal object TwitterHomeBar {
         private fun activate(tab: Enum<*>) {
             val active = slot ?: return
             val model = active.model ?: return
-            if (!active.suppressed || !canSuppress(active)) return
+            if (!canSuppress(active)) return
             try {
-                if (model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
+                if (active.isHidden && model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
             } catch (error: Throwable) {
                 LiquidGlassModule.logErr("X native action failed", error)
                 fallback("native action unavailable")
