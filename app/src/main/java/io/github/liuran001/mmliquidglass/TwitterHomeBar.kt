@@ -28,6 +28,7 @@ internal object TwitterHomeBar {
     private const val COMPACT_SLOT_GROUP = 0x32580002
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
+    private const val WARMUP_ALPHA = 1f / 255f
     private const val ACCENT = 0xff1d9bf0.toInt()
     private val tabNames = listOf("HOME", "EXPLORE", "GROK", "NOTIFICATIONS", "DM")
     private val main = Handler(Looper.getMainLooper())
@@ -264,6 +265,7 @@ internal object TwitterHomeBar {
     @JvmStatic fun install(loader: ClassLoader) {
         try {
             val api = HostApi(loader)
+            TwitterPublishGlass.install(loader)
             try {
                 installCompact(loader, api)
             } catch (error: Throwable) {
@@ -393,13 +395,14 @@ internal object TwitterHomeBar {
             val current = dock ?: Dock(this, page, model, now).also { dock = it }
             current.update(model, configDirty)
             configDirty = false
-            if (current.failed() || (!current.drawn() && now - current.createdAt >= DRAW_TIMEOUT_MS)) {
+            val drawn = current.drawn()
+            if (current.failed() || (!drawn && now - current.createdAt >= DRAW_TIMEOUT_MS)) {
                 fallback(if (confirmed) "renderer lost; native restored" else "renderer never became ready; native kept")
                 return
             }
-            if (!current.drawn()) return
-            val hidden = next.isHidden
-            current.setInteractive(hidden)
+            val hidden = drawn && next.isHidden
+            current.setPresented(hidden)
+            if (!drawn) return
             if (!hidden) {
                 if (confirmed) {
                     LiquidGlassModule.log(Log.WARN, "X native slot restored; requesting suppression again")
@@ -485,6 +488,7 @@ internal object TwitterHomeBar {
             }
             private var standard: LiquidGlassInstaller.StandardTabBinding? = null
             private var glasmio: GlasmioNavigationInstaller? = null
+            private var publish: TwitterPublishGlass.Binding? = null
             private var installed = false
 
             private fun dp(value: Number) = (value.toFloat() * density).roundToInt()
@@ -492,7 +496,7 @@ internal object TwitterHomeBar {
             fun update(model: Model, refresh: Boolean) {
                 model.tabs.forEach { tab -> cells.getValue(tab.value).update(tab.badge, tab.value == model.selected, night) }
                 if (!installed) {
-                    setInteractive(false)
+                    setPresented(false)
                     root.addView(mount, FrameLayout.LayoutParams(-1, -1))
                     mount.addView(lane, FrameLayout.LayoutParams(1, -1))
                     if (extreme) {
@@ -538,20 +542,29 @@ internal object TwitterHomeBar {
                 }
             }
 
-            fun setInteractive(active: Boolean) {
+            fun setPresented(active: Boolean) {
                 interactive = active
+                val alpha = if (active) 1f else WARMUP_ALPHA
+                if (mount.alpha != alpha) mount.alpha = alpha
                 mount.importantForAccessibility = if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                if (active) {
+                    val action = publish ?: TwitterPublishGlass.Binding(root, page, extreme).also { publish = it }
+                    action.update()
+                } else {
+                    publish?.close()
+                    publish = null
+                }
             }
 
             fun drawn(): Boolean = if (extreme) {
-                val panel = glasmio?.activePanel() as? GlasmioPanel
-                panel?.hasDrawnNavigation == true && panel.hasDrawnSurface
+                (glasmio?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
             } else standard?.hasDrawn() == true
 
             fun failed(): Boolean = if (extreme) glasmio?.hasFailed() == true else standard?.isFailed() == true
 
             fun close() {
+                publish?.close()
                 standard?.close()
                 glasmio?.close()
                 root.removeView(mount)

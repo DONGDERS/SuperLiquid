@@ -21,13 +21,17 @@ missing host selection. Run these through the existing CI unit-test task.
 
 X 12.49.0-prod.01 (312490001) uses one Compose view for the feed and five-tab
 dock. For the 56 dp dock, the adapter targets only the native dock's visibility
-and animated bottom offset, leaving the feed and publish action in place. It
-waits for glass to draw before hiding the native dock and for the native offset
-to reach zero before enabling glass clicks. The separate 80 dp dock still uses
+and animated bottom offset, leaving the feed in place. It
+warms up the glass dock without presenting it or accepting input. Extreme mode
+uses the navigation draw signal, not the background-only surface signal. The
+glass dock is presented and made clickable only after native suppression and
+the zero offset are confirmed. The separate 80 dp dock still uses
 its native hidden branch. Both renderers reuse native resources, badge counts,
 selection and click callbacks. A 250 ms guard distinguishes unconfirmed initial
 suppression from subsequent restoration. Uploads and unrecognized layouts keep
-their native controls. The replacement still needs on-device verification.
+their native controls. The floating publish button is tracked at its native
+Compose bounds. Its glass layer only replaces drawing, leaving the host's tap
+and accessibility action in place. Verify the dock and publish action on-device.
 
 QQ Music's mini-player uses `GlassBackdropSurface` behind its existing controls.
 The standard surface reuses `LiquidGlassPanel`/`LiquidGlassHostLayout`; the extreme
