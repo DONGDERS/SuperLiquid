@@ -140,6 +140,7 @@ object Config {
     private val _xhs = mutableStateOf(AppCfg(widthScale = 0.7f))
     val xhs: AppCfg get() = _xhs.value
     private val _idlefish = mutableStateOf(AppCfg(widthScale = 0.7f))
+    private val _twitter = mutableStateOf(AppCfg())
     private val _steam = mutableStateOf(AppCfg())
     val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
@@ -172,6 +173,7 @@ object Config {
         "pinduoduo" to TabLayout(),
         "railway" to TabLayout(),
         "steam" to TabLayout(),
+        "twitter" to TabLayout(),
         "alipay" to TabLayout(), "taobao" to TabLayout(),
     ))
     fun tabLayout(key: String): TabLayout = _tabs.value[key] ?: TabLayout()
@@ -276,7 +278,7 @@ object Config {
         mapOf("mm" to _mm, "qq" to _qq, "heybox" to _heybox, "kugou" to _kugou,
             "qqmusic" to _qqmusic, "netease" to _netease, "pinduoduo" to _pinduoduo,
             "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs,
-            "idlefish" to _idlefish, "steam" to _steam)
+            "idlefish" to _idlefish, "steam" to _steam, "twitter" to _twitter)
     }
 
     fun appConfig(key: String): AppCfg = if (key == "bili") bili.base else appStates.getValue(key).value
@@ -354,6 +356,7 @@ object Config {
         _idlefishPlus.value = cfg
         writePlus("idlefish", cfg)
     }
+
     fun setHeyboxPlus(cfg: PlusCfg) {
         _heyboxPlus.value = cfg
         writePlus("heybox", cfg)
@@ -385,6 +388,7 @@ object Config {
         setApp("idlefish", AppCfg(widthScale = 0.7f))
         setIdlefishPlus(PlusCfg())
         setApp("steam", AppCfg())
+        setApp("twitter", AppCfg())
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
@@ -481,6 +485,7 @@ object Config {
         _xhs.value = app("xhs", AppCfg(widthScale = 0.7f))
         _idlefish.value = app("idlefish", AppCfg(widthScale = 0.7f))
         _steam.value = app("steam", AppCfg())
+        _twitter.value = app("twitter", AppCfg())
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
         _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
@@ -499,6 +504,7 @@ object Config {
             "pinduoduo" to readTabLayout(p, "pinduoduo"),
             "railway" to readTabLayout(p, "railway"),
             "steam" to readTabLayout(p, "steam"),
+            "twitter" to readTabLayout(p, "twitter"),
             "alipay" to readTabLayout(p, "alipay"), "taobao" to readTabLayout(p, "taobao"),
         )
         _bili.value = BiliCfg(

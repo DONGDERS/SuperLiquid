@@ -179,7 +179,11 @@ final class HostApp {
             "com.valvesoftware.android.steam.community", "com.valvesoftware.android.steam.community.MainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.valvesoftware.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM};
+    static final HostApp TWITTER = new HostApp(
+            "com.twitter.android", "com.x.android.main.MainActivity",
+            new String[0], new String[0], "", new String[0], new String[0],
+            false, "com.x.");
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER};
 
     static {
         XHS.accentOverride = XhsHomeBar.THEME_ACCENT;

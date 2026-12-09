@@ -107,7 +107,10 @@ public class LiquidGlassModule extends XposedModule {
             Method callOnPause = Instrumentation.class.getMethod(
                     "callActivityOnPause", Activity.class);
             hookAfter(callOnPause, chain -> {
-                if (chain.getArg(0) instanceof Activity activity) GlassPreview.onPause(activity);
+                if (chain.getArg(0) instanceof Activity activity) {
+                    GlassPreview.onPause(activity);
+                    if (app == HostApp.TWITTER) TwitterHomeBar.onPause(activity);
+                }
             });
         } catch (Throwable t) {
             logErr("install glass preview pause hook failed", t);
@@ -155,6 +158,10 @@ public class LiquidGlassModule extends XposedModule {
                                     }
                                     if (app == HostApp.STEAM) {
                                         SteamHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
+                                    if (app == HostApp.TWITTER) {
+                                        TwitterHomeBar.onHomeResume(activity);
                                         return result;
                                     }
                                     if (app == HostApp.XHS || app == HostApp.IDLEFISH) {
@@ -231,14 +238,16 @@ public class LiquidGlassModule extends XposedModule {
         GlassConfig.setModule(this, param.getPackageName());
         log(android.util.Log.INFO, "glass dispatch: " + app
                 + " enabled=" + GlassConfig.enabled);
-        if (!GlassConfig.enabled) {
+        if (!GlassConfig.enabled && app != HostApp.TWITTER) {
             log(android.util.Log.INFO,
                     "manager config: disabled for " + app + ", skipping install");
             return;
         }
         // The tab bar bridge needs the app's own classes, so it can only be
         // wired once the app class loader exists.
-        if (app == HostApp.BILIBILI) {
+        if (app == HostApp.TWITTER) {
+            TwitterHomeBar.install(param.getDefaultClassLoader());
+        } else if (app == HostApp.BILIBILI) {
             // Compose bar: the service bridge does its own hooking and later
             // feeds a self-built row through the ordinary installer entry.
             BiliHomeBar.install(app, param.getDefaultClassLoader());

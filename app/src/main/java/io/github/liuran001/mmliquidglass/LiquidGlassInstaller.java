@@ -64,6 +64,10 @@ final class LiquidGlassInstaller {
             SteamHomeBar.refreshConfig();
             return;
         }
+        if (LiquidGlassModule.app() == HostApp.TWITTER) {
+            TwitterHomeBar.refreshConfig();
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.XHS || LiquidGlassModule.app() == HostApp.IDLEFISH) {
             XhsHomeBar.refreshConfig();
             return;

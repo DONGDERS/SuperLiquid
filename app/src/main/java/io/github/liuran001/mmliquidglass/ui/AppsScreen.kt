@@ -89,6 +89,7 @@ private val TARGETS = listOf(
     Target("alipay", "支付宝", "com.eg.android.AlipayGphone"),
     Target("railway", "铁路 12306", "com.MobileTicket"),
     Target("steam", "Steam", "com.valvesoftware.android.steam.community"),
+    Target("twitter", "X", "com.twitter.android"),
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)

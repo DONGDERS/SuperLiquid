@@ -230,6 +230,7 @@ final class DropletPanel extends View {
         if (app == HostApp.KUGOU) return mNight ? 0xFFFFFFFF : 0xFF1C1C1E;
         if (mAccentCache != 0) return mAccentCache;
         if (app == HostApp.ALIPAY) return 0xFF1677FF;
+        if (app == HostApp.TWITTER) return mNight ? 0xFFEFF3F4 : 0xFF0F1419;
         return app == HostApp.TAOBAO ? 0xFFFF5000 : 0xFF07C160;
     }
 

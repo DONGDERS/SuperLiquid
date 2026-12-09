@@ -161,6 +161,7 @@ public final class GlassConfig {
         if (HostApp.XHS.pkg.equals(pkg)) return "xhs";
         if (HostApp.IDLEFISH.pkg.equals(pkg)) return "idlefish";
         if (HostApp.STEAM.pkg.equals(pkg)) return "steam";
+        if (HostApp.TWITTER.pkg.equals(pkg)) return "twitter";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";

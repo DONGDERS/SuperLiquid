@@ -19,6 +19,15 @@ Regression tests in `NavigationSelectionHandoffTest` cover delayed confirmation,
 timeout, rapid requests, external navigation, duplicate click forwarding and
 missing host selection. Run these through the existing CI unit-test task.
 
+X 12.49.0-prod.01 (312490001) uses one Compose view for the feed and its normal
+five-tab dock. The adapter uses the regular dock's own hidden branch so it omits
+the tab row and divider without removing the feed, publish action or upload UI.
+Standard and extreme renderers share native drawable resources, badge counts,
+host selection and click callbacks. A 250 ms guard distinguishes an unconfirmed
+first replacement from a later return to the native branch. Uploads, other
+builds and unrecognized layouts keep their native controls. This integration
+has not yet been verified on-device.
+
 QQ Music's mini-player uses `GlassBackdropSurface` behind its existing controls.
 The standard surface reuses `LiquidGlassPanel`/`LiquidGlassHostLayout`; the extreme
 surface uses Glasmio `GlassSurface`. Bounds come from the native background and
