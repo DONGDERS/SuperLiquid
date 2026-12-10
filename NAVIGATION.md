@@ -28,7 +28,16 @@ glass dock is presented and made clickable only after native suppression and
 the zero offset are confirmed. The separate 80 dp dock still uses
 its native hidden branch. Both renderers reuse native resources, badge counts,
 selection and click callbacks. A 250 ms guard distinguishes unconfirmed initial
-suppression from subsequent restoration. Uploads and unrecognized layouts keep
+suppression from subsequent restoration and reissues a pending request without
+briefly asking Compose to restore the native dock. While the 56 dp host dock is
+hidden by scrolling, the glass dock stays mounted but is neither presented nor
+clickable. A transient focus loss releases native suppression without discarding
+the warmed renderer; focus return immediately schedules a new handoff. Pausing
+the activity still removes the binding. In `LiquidGlass` logcat, `X dock`
+messages share a binding/mount ID and monotonic elapsed time. Confirmation and
+fallback include retry counts, host calls, suppression attempts and the last
+native offset, so a skipped host recomposition can be distinguished from an
+offset that has not settled. Uploads and unrecognized layouts keep
 their native controls. The floating publish button is tracked at its native
 Compose bounds. Its glass layer only replaces drawing, leaving the host's tap
 and accessibility action in place. Verify the dock and publish action on-device.

@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -34,6 +35,7 @@ internal object TwitterHomeBar {
     private val main = Handler(Looper.getMainLooper())
     private val slots = mutableSetOf<Slot>()
     private var binding: Binding? = null
+    private var bindingSequence = 0
 
     private data class Tab(val value: Enum<*>, val title: Int, val selectedIcon: Int, val icon: Int, val badge: Int)
     private data class Model(val tabs: List<Tab>, val selected: Enum<*>, val click: Any)
@@ -52,12 +54,30 @@ internal object TwitterHomeBar {
         var model: Model? = null
         var suppressed = false
         var compactHeight: Any? = null
-        val isHidden: Boolean get() = suppressed &&
-            (compactHeight?.let { (api.stateValue.invoke(it) as Number).toInt() == 0 } ?: true)
-        val requested: Boolean get() = api.readState.invoke(state) == 1
+        var hostVisible = true
+        var hostPasses = 0
+        var suppressionPasses = 0
+        val offset: Int? get() = compactHeight?.let { (api.stateValue.invoke(it) as Number).toInt() }
+        val isHidden: Boolean get() = suppressed && (offset ?: 0) == 0
+        private val revision: Int get() = api.readState.invoke(state) as Int
+        val requested: Boolean get() = (revision and 1) == 1
 
         fun request(hide: Boolean) {
-            if (requested != hide) api.writeState.invoke(state, if (hide) 1 else 0)
+            val current = revision
+            if (((current and 1) == 1) == hide) return
+            suppressed = false
+            api.writeState.invoke(state, current + 1)
+        }
+
+        fun refreshRequest() {
+            val current = revision
+            if ((current and 1) == 1) api.writeState.invoke(state, current + 2)
+        }
+
+        fun recordPass(hide: Boolean): Boolean {
+            hostPasses++
+            if (hide) suppressionPasses++
+            return hide
         }
 
         val observer: Any = Proxy.newProxyInstance(api.observer.classLoader, arrayOf(api.observer), this)
@@ -211,7 +231,11 @@ internal object TwitterHomeBar {
                 chain.args[3] != 384 || chain.args[4] != 8) return@hookIntercept chain.proceed()
             val slot = api.rememberCompactSlot(pass.composer)
             pass.slot = slot
-            pass.hide = slot.requested && pass.model != null && binding?.canSuppress(slot) == true
+            if (slot.model != pass.model) {
+                slot.model = pass.model
+                binding?.schedule()
+            }
+            pass.hide = slot.recordPass(slot.requested && pass.model != null && binding?.canSuppress(slot) == true)
             val result = if (pass.hide && chain.args[0] != 0) {
                 val args = chain.args.toTypedArray()
                 args[0] = 0
@@ -226,8 +250,8 @@ internal object TwitterHomeBar {
             if (pass.composer !== chain.args[7] || !compact.isNavigation(chain.args[6])) {
                 return@hookIntercept chain.proceed()
             }
-            val model = pass.model?.takeIf { chain.args[1] == true }
-            val hide = pass.hide && model != null
+            val hostVisible = chain.args[1] == true
+            val hide = pass.hide
             val result = if (hide) {
                 val args = chain.args.toTypedArray()
                 args[1] = false
@@ -235,9 +259,9 @@ internal object TwitterHomeBar {
                 args[8] = (args[8] as Int) and (0x30 or 0xe000).inv()
                 chain.proceed(args)
             } else chain.proceed()
-            if (slot.suppressed != hide || slot.model != model) {
+            if (slot.suppressed != hide || slot.hostVisible != hostVisible) {
                 slot.suppressed = hide
-                slot.model = model
+                slot.hostVisible = hostVisible
                 binding?.schedule()
             }
             result
@@ -301,7 +325,8 @@ internal object TwitterHomeBar {
                         else Proxy.getInvocationHandler(existing) as Slot
                     val changed = slot.model != model
                     slot.model = model
-                    val pass = ChromePass(composer, slot.requested && model != null && binding?.canSuppress(slot) == true)
+                    val pass = ChromePass(composer,
+                        slot.recordPass(slot.requested && model != null && binding?.canSuppress(slot) == true))
                     val previous = activePass.get()
                     activePass.set(pass)
                     try {
@@ -332,7 +357,7 @@ internal object TwitterHomeBar {
         val version = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode }.getOrNull()
         if (version != VERSION) return
         val root = activity.findViewById<FrameLayout>(android.R.id.content) ?: return
-        binding = Binding(activity, root).also { it.schedule() }
+        binding = Binding(activity, root, ++bindingSequence).also { it.schedule() }
     }
 
     @JvmStatic fun onPause(activity: Activity) {
@@ -345,14 +370,24 @@ internal object TwitterHomeBar {
         main.post { binding?.refresh() }
     }
 
-    private class Binding(val activity: Activity, private val root: FrameLayout) : View.OnAttachStateChangeListener {
+    private class Binding(val activity: Activity, private val root: FrameLayout, private val id: Int) : View.OnAttachStateChangeListener {
+        private val startedAt = SystemClock.uptimeMillis()
         private var dock: Dock? = null
         private var slot: Slot? = null
+        private var mountSequence = 0
+        private var rendererDrawn = false
         private var ready = false
         private var retryAt = 0L
         private var requestedAt = 0L
+        private var lastRetry = 0L
+        private var retries = 0
+        private var passesAtRequest = 0
+        private var suppressionPassesAtRequest = 0
         private var confirmed = false
+        private var stage: String? = null
         private var configDirty = false
+        private val observer = root.viewTreeObserver
+        private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { schedule() }
         private val pulse = object : Runnable {
             override fun run() {
                 try { update() } catch (error: Throwable) {
@@ -364,7 +399,11 @@ internal object TwitterHomeBar {
             }
         }
 
-        init { root.addOnAttachStateChangeListener(this) }
+        init {
+            root.addOnAttachStateChangeListener(this)
+            observer.addOnWindowFocusChangeListener(focusListener)
+            report("binding started; focused=${root.hasWindowFocus()}")
+        }
 
         fun schedule() { main.removeCallbacks(pulse); main.post(pulse) }
 
@@ -378,21 +417,47 @@ internal object TwitterHomeBar {
             GlassConfig.extremePerformance == dock?.extreme && root.isAttachedToWindow && root.hasWindowFocus()
 
         private fun update() {
-            val next = slots.filter { it.model != null }.singleOrNull()
+            val candidates = slots.filter { it.model != null }
+            val next = candidates.singleOrNull()
             val model = next?.model
             val page = (0 until root.childCount).map(root::getChildAt).filterIsInstance<ViewGroup>()
                 .singleOrNull { it.javaClass.name == "androidx.compose.ui.platform.ComposeView" && it.isShown }
-            if (next == null || model == null || page == null || !root.hasWindowFocus() ||
-                !root.isHardwareAccelerated || !GlassConfig.enabled || root.width <= 0 || root.height <= 0 ||
-                root.width / root.resources.displayMetrics.density >= 600f || activity.isInMultiWindowMode) {
+            val blocked = when {
+                next == null || model == null -> "eligible Compose slots=${candidates.size}"
+                page == null -> "Compose page unavailable"
+                !GlassConfig.enabled -> "disabled"
+                !root.isAttachedToWindow -> "window detached"
+                !root.isHardwareAccelerated || root.width <= 0 || root.height <= 0 -> "window not drawable"
+                root.width / root.resources.displayMetrics.density >= 600f || activity.isInMultiWindowMode -> "unsupported window"
+                else -> null
+            }
+            if (blocked != null || next == null || model == null || page == null) {
+                trace("waiting: $blocked")
                 clear()
                 return
             }
             val now = SystemClock.uptimeMillis()
-            if (slot !== next || dock?.page !== page || dock?.extreme != GlassConfig.extremePerformance) clear()
-            if (now < retryAt) return
+            if (dock != null && (slot !== next || dock?.page !== page || dock?.extreme != GlassConfig.extremePerformance)) {
+                trace("clearing: Compose slot, page, or renderer changed")
+                clear()
+            }
+            if (!root.hasWindowFocus()) {
+                dock?.setPresented(false)
+                if (requestedAt > 0L) report("handoff interrupted by window focus loss; ${evidence(now)}")
+                releaseSuppression()
+                trace("waiting: X window not focused")
+                return
+            }
+            if (now < retryAt) {
+                trace("waiting: fallback cooldown")
+                return
+            }
             slot = next
-            val current = dock ?: Dock(this, page, model, now).also { dock = it }
+            val current = dock ?: Dock(this, page, model, now).also {
+                dock = it
+                mountSequence++
+                report("renderer mounted; path=${if (next.compactHeight != null) "56dp" else "80dp"}; extreme=${it.extreme}")
+            }
             current.update(model, configDirty)
             configDirty = false
             val drawn = current.drawn()
@@ -400,53 +465,107 @@ internal object TwitterHomeBar {
                 fallback(if (confirmed) "renderer lost; native restored" else "renderer never became ready; native kept")
                 return
             }
-            val hidden = drawn && next.isHidden
-            current.setPresented(hidden)
-            if (!drawn) return
+            val hidden = drawn && next.requested && next.isHidden
+            current.setPresented(hidden && next.hostVisible)
+            if (!drawn) {
+                trace("waiting: renderer first draw")
+                return
+            }
+            if (!rendererDrawn) {
+                rendererDrawn = true
+                report("renderer first draw after ${now - current.createdAt} ms")
+            }
             if (!hidden) {
                 if (confirmed) {
-                    LiquidGlassModule.log(Log.WARN, "X native slot restored; requesting suppression again")
+                    report("native suppression lost; ${evidence(now)}", Log.WARN)
                     confirmed = false
+                    requestedAt = 0L
+                }
+                if (requestedAt == 0L) {
                     requestedAt = now
-                    next.request(false)
-                    return
+                    lastRetry = now
+                    retries = 0
+                    passesAtRequest = next.hostPasses
+                    suppressionPassesAtRequest = next.suppressionPasses
                 }
-                if (requestedAt == 0L) requestedAt = now
+                trace(if (next.suppressed) "waiting: native offset to settle" else "waiting: host to acknowledge suppression")
                 if (now - requestedAt >= DRAW_TIMEOUT_MS) {
-                    fallback("first suppression not confirmed; native kept")
+                    fallback("suppression not confirmed")
                     return
                 }
-            } else if (!confirmed) {
-                confirmed = true
-                LiquidGlassModule.log(Log.INFO, "X suppression branch confirmed")
+                if (next.requested && !next.suppressed && now - lastRetry >= GUARD_MS) {
+                    lastRetry = now
+                    retries++
+                    next.refreshRequest()
+                }
+            } else {
+                if (!confirmed) {
+                    confirmed = true
+                    report("suppression branch confirmed; ${evidence(now)}")
+                }
+                trace(if (next.hostVisible) "presented: ${model.selected.name}" else "hidden: host visibility off")
             }
             ready = true
-            next.request(true)
+            if (!next.requested) {
+                report("native suppression requested; selected=${model.selected.name}")
+                next.request(true)
+            }
+        }
+
+        private fun trace(next: String) {
+            if (stage == next) return
+            stage = next
+            report(next)
+        }
+
+        private fun report(message: String, priority: Int = Log.INFO) {
+            LiquidGlassModule.log(priority, "X dock [$id/$mountSequence +${SystemClock.uptimeMillis() - startedAt}ms] $message")
+        }
+
+        private fun evidence(now: Long): String {
+            val active = slot ?: return "no active slot"
+            val elapsed = if (requestedAt > 0L) now - requestedAt else 0L
+            val offset = runCatching { active.offset?.toString() ?: "n/a" }.getOrDefault("unreadable")
+            return "elapsed=${elapsed}ms retries=$retries hostPasses=${active.hostPasses - passesAtRequest} " +
+                "suppressionPasses=${active.suppressionPasses - suppressionPassesAtRequest} " +
+                "hostVisible=${active.hostVisible} suppressed=${active.suppressed} offset=$offset"
         }
 
         private fun fallback(reason: String) {
-            LiquidGlassModule.log(Log.WARN, "X glass fallback: $reason")
-            retryAt = SystemClock.uptimeMillis() + 3000L
-            clear()
+            val now = SystemClock.uptimeMillis()
+            retryAt = now + 3000L
+            try {
+                report("fallback: $reason; ${evidence(now)}", Log.WARN)
+            } finally {
+                clear()
+            }
         }
 
-        private fun clear() {
+        private fun releaseSuppression() {
             ready = false
             confirmed = false
             requestedAt = 0L
-            val previous = slot
-            slot = null
+            lastRetry = 0L
+            slot?.request(false)
+        }
+
+        private fun clear() {
             try {
-                previous?.request(false)
+                releaseSuppression()
             } finally {
+                slot = null
                 dock?.close()
                 dock = null
+                rendererDrawn = false
             }
         }
 
         fun close() {
             main.removeCallbacks(pulse)
             root.removeOnAttachStateChangeListener(this)
+            root.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focusListener)
+            if (observer.isAlive && observer !== root.viewTreeObserver) observer.removeOnWindowFocusChangeListener(focusListener)
+            trace("binding stopped: activity paused or root detached")
             clear()
         }
 
@@ -456,9 +575,9 @@ internal object TwitterHomeBar {
         private fun activate(tab: Enum<*>) {
             val active = slot ?: return
             val model = active.model ?: return
-            if (!canSuppress(active)) return
+            if (!canSuppress(active) || !active.hostVisible) return
             try {
-                if (active.isHidden && model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
+                if (active.requested && active.isHidden && model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
             } catch (error: Throwable) {
                 LiquidGlassModule.logErr("X native action failed", error)
                 fallback("native action unavailable")
@@ -531,8 +650,12 @@ internal object TwitterHomeBar {
                 }
                 if (extreme) {
                     val maxOffset = dp(10)
+                    val selected = cells[model.selected]
+                    val selectedIndex = (0 until TabBarBridge.tabCount(row)).firstOrNull {
+                        TabBarBridge.tabAt(row, it) === selected
+                    } ?: -1
                     glasmio?.show(true, true, night, bottom, offsetX.coerceIn(-maxOffset, maxOffset),
-                        GlassConfig.widthScale, GlassConfig.pillScale)
+                        GlassConfig.widthScale, GlassConfig.pillScale, selection = selectedIndex)
                 } else {
                     val maxWidth = (laneWidth - dp(16)).coerceAtLeast(1)
                     val width = (dp(82 * TabBarBridge.tabCount(row) + 8) * GlassConfig.widthScale).roundToInt().coerceIn(1, maxWidth)
