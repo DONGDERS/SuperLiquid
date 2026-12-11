@@ -91,6 +91,8 @@ internal object TwitterPublishGlass {
     fun install(loader: ClassLoader) {
         try {
             val api = Api(loader)
+            runCatching { installCurrent(api) }
+                .onFailure { LiquidGlassModule.logErr("X current publish hook unavailable", it) }
             val owner = ThreadLocal<Boolean>()
             val helpers = listOf("e4", "p7").map { name ->
                 api.type("com.x.android.main.helpers.$name").getDeclaredMethod("d", api.modifier, api.composer, api.int)
@@ -128,6 +130,46 @@ internal object TwitterPublishGlass {
             }
         } catch (error: Throwable) {
             LiquidGlassModule.logErr("X publish hook unavailable; keeping native", error)
+        }
+    }
+
+    private fun installCurrent(api: Api) {
+        val function0 = api.type("kotlin.jvm.functions.Function0")
+        val bool = Boolean::class.javaPrimitiveType!!
+        val long = Long::class.javaPrimitiveType!!
+        val float = Float::class.javaPrimitiveType!!
+        val scope = api.type("com.x.subscriptions.j").getDeclaredMethod("e", function0, bool,
+            function0, function0, api.function, List::class.java, api.type("com.x.composer.fab.zoom.d"),
+            api.modifier, api.composer, api.int)
+        val button = api.type("com.x.main.largescreen.r").getDeclaredMethod("g",
+            api.type("androidx.compose.foundation.y"), long, long, String::class.java, bool,
+            api.type("com.x.icons.b"), function0, api.type("androidx.compose.foundation.interaction.m"),
+            function0, float, bool, api.modifier, api.composer, api.int)
+        val plus = api.type("com.x.icons.a").getDeclaredField("p9").apply { isAccessible = true }.get(null)
+        val inScope = ThreadLocal<Boolean>()
+        LiquidGlassModule.hookIntercept(scope) { chain ->
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+            val previous = inScope.get()
+            inScope.set(true)
+            try { chain.proceed() } finally {
+                if (previous == null) inScope.remove() else inScope.set(previous)
+            }
+        }
+        var logged = false
+        LiquidGlassModule.hookIntercept(button) { chain ->
+            if (inScope.get() != true || chain.args[5] !== plus) return@hookIntercept chain.proceed()
+            val click = chain.args[8] ?: return@hookIntercept chain.proceed()
+            val modifier = chain.args[11] ?: return@hookIntercept chain.proceed()
+            val decorated = runCatching { slots.getOrPut(click) { Slot(api) }.augment(modifier) }
+                .onFailure { LiquidGlassModule.logErr("X current publish modifier unavailable", it) }
+                .getOrNull() ?: return@hookIntercept chain.proceed()
+            if (!logged) {
+                logged = true
+                LiquidGlassModule.log(Log.INFO, "X native publish button matched (current FAB)")
+            }
+            val args = chain.args.toTypedArray()
+            args[11] = decorated
+            chain.proceed(args)
         }
     }
 

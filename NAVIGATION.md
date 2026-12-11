@@ -15,19 +15,32 @@ reset handoff state when replacing the tab hierarchy. Android proxy views that
 draw their own selected artwork can reuse the same handoff policy, as QQ Music
 does, without mutating the native host's selected flags.
 
+Treat native visibility and page clearance independently. By default, replacing
+the dock should preserve the host's existing layout and hide only native visuals
+and hit targets. Do not add a second reserve on top of native insets. If an
+adapter's native reserve creates a blank strip, reclaim it only for the affected
+page, after verifying the content and dock bounds. Keep that exception when
+migrating an existing adapter; recheck it on tab switches and renderer fallback.
+
 Regression tests in `NavigationSelectionHandoffTest` cover delayed confirmation,
 timeout, rapid requests, external navigation, duplicate click forwarding and
 missing host selection. Run these through the existing CI unit-test task.
 
 X 12.49.0-prod.01 (312490001) uses one Compose view for the feed and five-tab
 dock. For the 56 dp dock, the adapter targets only the native dock's visibility
-and animated bottom offset, leaving the feed in place. It
+and animated bottom offset, leaving the feed in place. On Grok, it preserves
+the host's animated offset and adds only the clearance missing between the
+tagged input group and the glass. It removes that extra clearance while the
+keyboard or drawer is open, or when glass is not presented. It
 warms up the glass dock without presenting it or accepting input. Extreme mode
 uses the navigation draw signal, not the background-only surface signal. The
-glass dock is presented and made clickable only after native suppression and
-the zero offset are confirmed. The separate 80 dp dock still uses
-its native hidden branch. Both renderers reuse native resources, badge counts,
-selection and click callbacks. A 250 ms guard distinguishes unconfirmed initial
+glass dock is presented and made clickable only after native suppression is
+confirmed; pages reclaiming the offset also wait for it to reach zero. The
+separate 80 dp dock still uses its native hidden branch. Both renderers reuse
+native resources, badge counts, selection and click callbacks. The landing
+selection is also read when the compact layout is skipped. The host drawer
+state temporarily hides the glass and disables its input without remounting it.
+A 250 ms guard distinguishes unconfirmed initial
 suppression from subsequent restoration and reissues a pending request without
 briefly asking Compose to restore the native dock. While the 56 dp host dock is
 hidden by scrolling, the glass dock stays mounted but is neither presented nor
@@ -39,7 +52,7 @@ fallback include retry counts, host calls, suppression attempts and the last
 native offset, so a skipped host recomposition can be distinguished from an
 offset that has not settled. Uploads and unrecognized layouts keep
 their native controls. The floating publish button is tracked at its native
-Compose bounds. Its glass layer only replaces drawing, leaving the host's tap
+Compose bounds, including the current scoped FAB path. Its glass layer only replaces drawing, leaving the host's tap
 and accessibility action in place. Verify the dock and publish action on-device.
 
 QQ Music's mini-player uses `GlassBackdropSurface` behind its existing controls.
