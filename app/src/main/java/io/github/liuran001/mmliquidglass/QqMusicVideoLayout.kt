@@ -5,7 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 internal class QqMusicVideoLayout(private val root: FrameLayout) {
     private class SizeState(view: View) {
@@ -72,12 +72,21 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
     private val hidden = LinkedHashSet<View>()
     private val visible = Rect()
     private var video: ViewGroup? = null
+    private var glassTop: Float? = null
     private val portId = id("iqx")
     private val coverId = id("f4n")
     private val pagerId = id("main_desk_fragment_pager")
     private val childPagerId = id("fkb")
     private val reserveId = id("bw3")
     private val videoFrameId = id("ir8")
+
+    fun setGlassTop(top: Float?) {
+        val next = if (video != null) top else null
+        if (glassTop != next) {
+            glassTop = next
+            root.postInvalidateOnAnimation()
+        }
+    }
 
     private fun findVideo(group: ViewGroup): ViewGroup? {
         if (!group.isShown || !group.getGlobalVisibleRect(visible) || visible.width() < root.width / 2) return null
@@ -126,8 +135,6 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
             resize(view, ViewGroup.LayoutParams.MATCH_PARENT, 0, if (view === pager) reserveId else 0)
             sizes[view]?.clearBottomPadding(view)
         }
-        val lift = (GlassConfig.qqMusicVideoLiftDp * root.resources.displayMetrics.density).roundToInt()
-            .coerceIn(0, port.height - 1)
         fun fitCovers(group: ViewGroup) {
             for (slot in 0 until group.childCount) {
                 val child = group.getChildAt(slot)
@@ -135,6 +142,11 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
                     val parent = child.parent as ViewGroup
                     if (child.width > 0 && parent.height > 0) {
                         retained.add(child)
+                        val naturalBottom = BottomClearance.edge(parent, parent.height - parent.paddingBottom)
+                        val scale = BottomClearance.scaleY(parent)
+                        val extra = GlassConfig.qqMusicVideoLiftDp * root.resources.displayMetrics.density
+                        val lift = ceil(BottomClearance.lift(naturalBottom, glassTop, scale, extra))
+                            .toInt().coerceIn(0, parent.height - 1)
                         resize(child, ViewGroup.LayoutParams.MATCH_PARENT, lift)
                     }
                 } else if (child is ViewGroup) fitCovers(child)
@@ -160,6 +172,7 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
         hidden.forEach { if (it.visibility == View.GONE) it.visibility = View.VISIBLE }
         hidden.clear()
         video = null
+        glassTop = null
     }
 
     private fun id(name: String): Int = root.resources.getIdentifier(name, "id", "com.tencent.qqmusic")

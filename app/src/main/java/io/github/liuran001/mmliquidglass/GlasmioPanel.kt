@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.ContextWrapper
 
 import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import android.view.ViewTreeObserver
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -17,7 +20,6 @@ import androidx.compose.ui.Alignment
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,10 +44,13 @@ import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import android.view.View
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
@@ -66,6 +71,7 @@ internal class GlasmioPanel(
     private val backgroundOnly: Boolean = false,
     private val navigationArt: ((View, Canvas, Float, Float) -> Unit)? = null,
     private val onProbedDark: ((Boolean) -> Unit)? = null,
+    private val actionLabel: String = "发布",
 
 ) : FrameLayout(context) {
     var hasDrawnAction = false
@@ -75,6 +81,18 @@ internal class GlasmioPanel(
     var hasDrawnSurface = false
         private set
     private var dark by mutableStateOf(night)
+    private var actionArtwork by mutableStateOf<Drawable?>(null)
+    private var actionLongClick by mutableStateOf<Runnable?>(null)
+    private var compactRequested by mutableStateOf(false)
+    private var expandedByTap by mutableStateOf(false)
+
+    fun setActionDrawable(drawable: Drawable?) { actionArtwork = drawable }
+    fun updateActionLongClick(callback: Runnable?) { actionLongClick = callback }
+    fun setNativeCompact(compact: Boolean) {
+        if (compactRequested == compact) return
+        compactRequested = compact
+        expandedByTap = false
+    }
     private var adaptive by mutableStateOf(false)
     fun setAdaptiveAppearance(enabled: Boolean) { adaptive = enabled }
     private var blur by mutableStateOf(configuredBlur())
@@ -85,6 +103,8 @@ internal class GlasmioPanel(
         updateSurfaceHeight(height)
         navigationOutsetPx = outset
     }
+    fun navigationTopInWindow(): Float? = if (hasDrawnNavigation && isShown && isLaidOut && alpha > 0f)
+        BottomClearance.edge(this, navigationOutsetPx) else null
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
     fun updateButton(night: Boolean) {
         blur = configuredBlur()
@@ -128,16 +148,19 @@ internal class GlasmioPanel(
         source.updatePage(page)
     }
     fun setSamplingEnabled(enabled: Boolean): Boolean = source.setSamplingEnabled(enabled)
-    fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?) {
+    fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?, tintOwner: View = this) {
         val iconRevision = if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.iconRevision() else -1
-        if (items != tabs || selected !== key || dark != night || this.accent != accent ||
+        val tinted = !navigationTextOnly && TabIconTint.update(tintOwner, key)
+        val selectedAccent = if (navigationTextOnly) GlassConfig.selectedIconColor(accent ?: 0).takeIf { it != 0 }
+            else accent
+        if (tinted || items != tabs || selected !== key || dark != night || this.accent != selectedAccent ||
             contentColor != content || biliIconRevision != iconRevision || tabs.any { it.key.isDirty }
         ) refreshTabContent()
         biliIconRevision = iconRevision
         blur = configuredBlur()
         items = tabs
         selected = key
-        this.accent = accent
+        this.accent = selectedAccent
         contentColor = content
         updateButton(night)
     }
@@ -166,7 +189,6 @@ internal class GlasmioPanel(
             compose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             compose.setContent {
                 val tabs = items
-                val expanded = remember { mutableStateOf(0f) }
                 val appearance = if (adaptive) adaptiveGlassAppearance else fixedGlassAppearance
                 if (onProbedDark != null) {
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
@@ -202,6 +224,7 @@ internal class GlasmioPanel(
                             val buttonSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)
                             val glyphSize = minOf(36.dp, buttonSize * 0.69f)
                             GlasmioIconButton(onClick = { onAdd.run() }, backdrop = source,
+                                onLongClick = actionLongClick?.let { callback -> { callback.run() } },
                                 size = buttonSize, modifier = Modifier.drawWithContent {
                                     drawContent()
                                     if (firstDraw && size.width > 0f && size.height > 0f) {
@@ -211,10 +234,19 @@ internal class GlasmioPanel(
                                         LiquidGlassModule.log(android.util.Log.INFO, "Glasmio publish first draw")
                                     }
                                 }) {
-                                if (actionIconColor != null) {
-                                    SfIcon("plus", "发布", tint = Color(actionIconColor), size = glyphSize)
+                                val artwork = actionArtwork
+                                if (artwork != null) {
+                                    androidx.compose.foundation.Canvas(
+                                        Modifier.size(24.dp).semantics { contentDescription = actionLabel }
+                                    ) {
+                                        artwork.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+                                        artwork.setTint(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
+                                        artwork.draw(drawContext.canvas.nativeCanvas)
+                                    }
+                                } else if (actionIconColor != null) {
+                                    SfIcon("plus", actionLabel, tint = Color(actionIconColor), size = glyphSize)
                                 } else {
-                                    SfIcon("plus", "发布", size = glyphSize)
+                                    SfIcon("plus", actionLabel, size = glyphSize)
                                 }
                             }
                         }
@@ -222,6 +254,11 @@ internal class GlasmioPanel(
                     return@setContent
                 }
                 if (tabs.isEmpty()) return@setContent
+                val compactProgress = animateFloatAsState(
+                    targetValue = if (compactRequested && !expandedByTap) 1f else 0f,
+                    animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f),
+                    label = "Navigation compact progress",
+                )
                 val scheme = accent?.let { glasmioColorScheme(dark, Color(it)) } ?: glasmioColorScheme(dark)
                 val defaults = defaultGlassColors(dark, scheme.primary)
                 val colors = defaults.copy(
@@ -277,8 +314,8 @@ internal class GlasmioPanel(
                                 items = tabs,
                                 selectedKey = selected,
                                 onSelected = onSelected,
-                                onExpand = {},
-                                compactProgress = expanded,
+                                onExpand = { if (compactRequested) expandedByTap = true },
+                                compactProgress = compactProgress,
                                 compactSize = 44.dp,
                                 modifier = Modifier.fillMaxWidth().drawWithContent {
                                     drawContent()
@@ -321,6 +358,7 @@ internal class GlasmioPanel(
         viewTreeObserver.addOnPreDrawListener(beforeDraw)
     }
     override fun onDetachedFromWindow() {
+        TabIconTint.clear(this)
         if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         super.onDetachedFromWindow()
         owner?.stop()

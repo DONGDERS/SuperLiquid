@@ -15,6 +15,7 @@ import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackg
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.ColorBlendToken
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -58,7 +59,9 @@ fun ShaderCard(
     }
     val backdrop = LocalPageShaderBackdrop.current
     if (backdrop == null) {
-        Card(modifier = modifier, content = content)
+        Card(modifier = modifier,
+            colors = CardDefaults.defaultColors(color = interfaceSurface(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainer)),
+            content = content)
         return
     }
     val blendColors = if (isInDarkTheme()) ColorBlendToken.Overlay_Thin_Light

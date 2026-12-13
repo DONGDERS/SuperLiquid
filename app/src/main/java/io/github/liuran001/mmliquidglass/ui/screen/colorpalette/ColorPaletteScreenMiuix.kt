@@ -71,7 +71,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.liuran001.mmliquidglass.ui.component.ManagerCard
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
 import io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown
 import io.github.liuran001.mmliquidglass.ui.component.ManagerSwitch
+import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -108,10 +109,13 @@ fun ColorPaletteScreenMiuix(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val liquid = io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()
-    val enableBlurState = LocalEnableBlur.current && !liquid
+    val customBackground = io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground.current != null
+    val transparentBar = io.github.liuran001.mmliquidglass.ui.theme.transparentTopBar()
+    val enableBlurState = LocalEnableBlur.current && !liquid && !transparentBar
     val backdrop = rememberBlurBackdrop(enableBlurState)
     val blurActive = backdrop != null
-    val barColor = if (liquid || blurActive) Color.Transparent else colorScheme.surface
+    val barColor = if (liquid || blurActive || customBackground) Color.Transparent
+        else io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(colorScheme.surface)
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
     val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
@@ -143,6 +147,7 @@ fun ColorPaletteScreenMiuix(
             },
         )
 
+        ThemeBackgroundSettings(Modifier.fillMaxWidth().padding(top = 12.dp))
         ManagerCard(
             modifier = Modifier
                 .padding(top = 12.dp)
@@ -313,7 +318,8 @@ fun ColorPaletteScreenMiuix(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 ManagerSwitch(
                     title = stringResource(id = R.string.settings_global_shader_bg),
-                    summary = stringResource(id = R.string.settings_global_shader_bg_summary),
+                    summary = stringResource(id = if (customBackground) R.string.settings_shader_paused_for_background
+                        else R.string.settings_global_shader_bg_summary),
                     startAction = {
                         Icon(
                             Icons.Filled.BlurOn,
@@ -322,7 +328,8 @@ fun ColorPaletteScreenMiuix(
                             tint = colorScheme.onBackground,
                         )
                     },
-                    checked = uiState.enableGlobalShaderBg,
+                    checked = !customBackground && uiState.enableGlobalShaderBg,
+                    enabled = !customBackground,
                     onCheckedChange = actions.onSetEnableGlobalShaderBg,
                 )
             }
@@ -369,7 +376,7 @@ fun ColorPaletteScreenMiuix(
     }
     }
     if (liquid) {
-        GlasmioPinnedListPage(
+        ManagerPinnedListPage(
             title = stringResource(R.string.settings_theme),
             onNavigateBack = actions.onBack,
             navigateBackContentDescription = stringResource(R.string.navigate_back),
@@ -378,8 +385,10 @@ fun ColorPaletteScreenMiuix(
         )
         return
     }
-    Scaffold(
-        containerColor = colorScheme.surface,
+    Box(Modifier.fillMaxSize()) {
+        CustomBackgroundImage(Modifier.matchParentSize())
+        Scaffold(
+        containerColor = if (customBackground) Color.Transparent else colorScheme.surface,
         topBar = {
             BlurredBar(backdrop) {
                 TopAppBar(
@@ -429,6 +438,7 @@ fun ColorPaletteScreenMiuix(
                     )
                 }
             }
+        }
         }
     }
 }

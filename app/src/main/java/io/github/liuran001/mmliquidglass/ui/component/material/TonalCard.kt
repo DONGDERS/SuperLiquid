@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -29,7 +30,7 @@ fun TonalCard(
     content: @Composable () -> Unit,
 ) {
     val colors = CardDefaults.cardColors(
-        containerColor = containerColor,
+        containerColor = interfaceSurface(containerColor),
         contentColor = contentColor,
     )
     when {

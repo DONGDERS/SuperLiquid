@@ -2,6 +2,7 @@ package io.github.liuran001.mmliquidglass
 
 import android.app.Activity
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -760,6 +761,9 @@ internal object SteamHomeBar {
 
     private class IconTab(val cell: ViewGroup, val label: String, click: (ViewGroup) -> Unit) : View(cell.context) {
         private var art: View? = null
+        private val tintPaint = Paint()
+        private var appliedTint = 0
+        private var tintSource: View? = null
         init {
             contentDescription = label
             setOnClickListener { click(cell) }
@@ -767,7 +771,14 @@ internal object SteamHomeBar {
         }
         fun updateGlyph(): Boolean {
             val next = glyph(cell)
-            if (next === art) return next?.isDirty == true
+            val tint = if (isSelected) GlassConfig.selectedIconColor(0) else 0
+            val tintChanged = appliedTint != tint || tintSource !== next
+            if (tintChanged) {
+                tintPaint.colorFilter = if (tint != 0 && next != null) TabIconTint.renderedArtworkFilter(next, tint) else null
+                appliedTint = tint
+                tintSource = next
+            }
+            if (next === art) return tintChanged || next?.isDirty == true
             art = next
             return true
         }
@@ -787,7 +798,9 @@ internal object SteamHomeBar {
             try {
                 canvas.translate((width - icon.width * scale) / 2, (height - icon.height * scale) / 2)
                 canvas.scale(scale, scale)
-                icon.draw(canvas)
+                val layer = if (appliedTint != 0)
+                    canvas.saveLayer(0f, 0f, icon.width.toFloat(), icon.height.toFloat(), tintPaint) else canvas.save()
+                try { icon.draw(canvas) } finally { canvas.restoreToCount(layer) }
             } finally { canvas.restoreToCount(save) }
         }
     }

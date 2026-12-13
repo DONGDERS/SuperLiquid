@@ -319,10 +319,12 @@ final class PinduoduoHomeBar {
         }
     }
 
-    static final class TabCopy extends View {
+    static final class TabCopy extends View implements TabIconTint.Source {
         final View source;
         private final int naturalWidth;
         final TextView title;
+
+        @Override public View tintSource() { return source; }
 
         TabCopy(View source) {
             super(source.getContext());

@@ -45,9 +45,9 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
     private boolean playerGlassFailed;
     private boolean reportedPlayer;
     private long playerGlassDeadline;
-    private LinearLayout.LayoutParams liftedParams;
-    private int nativeMargin;
-    private int appliedMargin;
+    private LiquidGlassHostLayout playerTab;
+    private float nativePlayerY;
+    private float playerLift;
 
     private KugouHomeBar(View root) {
         this.root = root;
@@ -132,8 +132,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         hideBottomBackground((ViewGroup) section);
         View nextPlayer = findShown(section, PLAYER);
         bindPlayer(nextPlayer, pager instanceof ViewGroup page ? page : null);
-        float density = root.getResources().getDisplayMetrics().density;
-        updatePlayer((View) bar.getParent(), Math.round(GlassConfig.kugouPlayerLiftDp * density));
+        playerTab = (LiquidGlassHostLayout) bar.getParent();
     }
 
     private void bindPlayer(View nextPlayer, ViewGroup nextPage) {
@@ -148,6 +147,7 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
 
     @Override public boolean onPreDraw() {
         try {
+            updatePlayer();
             updatePlayerGlass();
         } catch (RuntimeException error) {
             closePlayerGlass();
@@ -314,35 +314,33 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
         return -1;
     }
 
-    private void updatePlayer(View host, int lift) {
-        if (lift <= 0 || player == null || !(player.getParent() instanceof LinearLayout)
-                || !(player.getLayoutParams() instanceof LinearLayout.LayoutParams)) {
+    private void updatePlayer() {
+        if (!GlassConfig.enabled || player == null || !player.isShown() || playerTab == null
+                || !(player.getParent() instanceof LinearLayout stack) || playerTab.getParent() != stack
+                || stack.getOrientation() != LinearLayout.VERTICAL
+                || stack.indexOfChild(player) >= stack.indexOfChild(playerTab)
+                || root.getRootWindowInsets() != null && root.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime())) {
             restorePlayer();
             return;
         }
-        LinearLayout stack = (LinearLayout) player.getParent();
-        if (host.getParent() != stack || stack.getOrientation() != LinearLayout.VERTICAL
-                || stack.indexOfChild(player) >= stack.indexOfChild(host)) {
-            restorePlayer();
-            return;
+        float currentY = player.getTranslationY();
+        if (currentY != nativePlayerY - playerLift) {
+            nativePlayerY = currentY;
+            playerLift = 0f;
         }
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) player.getLayoutParams();
-        if (lp != liftedParams || lp.bottomMargin != appliedMargin) nativeMargin = lp.bottomMargin;
-        liftedParams = lp;
-        appliedMargin = nativeMargin + lift;
-        if (lp.bottomMargin != appliedMargin) {
-            lp.bottomMargin = appliedMargin;
-            player.setLayoutParams(lp);
-        }
+        float scale = BottomClearance.scaleY(stack);
+        float naturalBottom = BottomClearance.edge(player, player.getHeight()) + playerLift * scale;
+        float extra = GlassConfig.kugouPlayerLiftDp * root.getResources().getDisplayMetrics().density;
+        playerLift = (float) Math.ceil(BottomClearance.lift(naturalBottom, playerTab.tabTopInWindow(), scale, extra));
+        float targetY = nativePlayerY - playerLift;
+        if (currentY != targetY) player.setTranslationY(targetY);
     }
 
     private void restorePlayer() {
-        if (player != null && liftedParams != null && player.getLayoutParams() == liftedParams
-                && liftedParams.bottomMargin == appliedMargin && appliedMargin != nativeMargin) {
-            liftedParams.bottomMargin = nativeMargin;
-            player.setLayoutParams(liftedParams);
+        if (player != null && player.getTranslationY() == nativePlayerY - playerLift && playerLift != 0f) {
+            player.setTranslationY(nativePlayerY);
         }
-        liftedParams = null;
+        playerLift = 0f;
     }
 
     private static View findShown(View view, String className) {

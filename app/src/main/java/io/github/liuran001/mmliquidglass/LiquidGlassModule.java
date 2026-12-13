@@ -108,12 +108,25 @@ public class LiquidGlassModule extends XposedModule {
                     "callActivityOnPause", Activity.class);
             hookAfter(callOnPause, chain -> {
                 if (chain.getArg(0) instanceof Activity activity) {
-                    GlassPreview.onPause(activity);
+                    GlassConfig.onPause(activity);
                     if (app == HostApp.TWITTER) TwitterHomeBar.onPause(activity);
                 }
             });
         } catch (Throwable t) {
             logErr("install glass preview pause hook failed", t);
+        }
+        if (app == HostApp.TWITTER) {
+            try {
+                Method callOnDestroy = Instrumentation.class.getMethod(
+                        "callActivityOnDestroy", Activity.class);
+                hookAfter(callOnDestroy, chain -> {
+                    if (chain.getArg(0) instanceof Activity activity) {
+                        TwitterHomeBar.onDestroy(activity);
+                    }
+                });
+            } catch (Throwable t) {
+                logErr("install X destroy hook failed", t);
+            }
         }
         try {
             Method callOnResume = Instrumentation.class.getMethod(
@@ -133,7 +146,7 @@ public class LiquidGlassModule extends XposedModule {
                                             "resume seen: " + name);
                                 }
                                 try {
-                                    GlassPreview.onResume(activity);
+                                    GlassConfig.onResume(activity);
                                 } catch (Throwable t) {
                                     logErr("glass preview resume failed", t);
                                 }
@@ -147,7 +160,6 @@ public class LiquidGlassModule extends XposedModule {
                                     // vanish on this device (see r1/r2 logs)
                                     // while ERROR passes through reliably.
                                     log(android.util.Log.ERROR, "resume match hit");
-                                    GlassConfig.reload(true);
                                     LiquidGlassInstaller.refreshConfig();
                                     GlassConfig.load(activity);
                                     log(android.util.Log.ERROR, "resume config loaded");
@@ -233,8 +245,6 @@ public class LiquidGlassModule extends XposedModule {
         sApp = app;
         log(android.util.Log.INFO, "target package loaded: " + app
                 + " classLoader=" + param.getDefaultClassLoader());
-        // Manager-side config (remote prefs → XSharedPreferences), keyed to
-        // this app. Must run before any install path consumes the values.
         GlassConfig.setModule(this, param.getPackageName());
         log(android.util.Log.INFO, "glass dispatch: " + app
                 + " enabled=" + GlassConfig.enabled);

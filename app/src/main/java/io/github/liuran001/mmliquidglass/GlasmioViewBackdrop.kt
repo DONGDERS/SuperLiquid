@@ -47,7 +47,10 @@ internal class GlasmioViewBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
     ) {
         revision.intValue // Subscribe the draw, not the whole composition.
-        if (!samplingEnabled) return
+        if (!samplingEnabled) {
+            drawContext.canvas.nativeCanvas.drawColor(if (night()) 0xff111111.toInt() else 0xfff7f7f7.toInt())
+            return
+        }
         val canvas = drawContext.canvas.nativeCanvas
         if (canvas !is RecordingCanvas || !page.isShown) return
         val save = canvas.save()

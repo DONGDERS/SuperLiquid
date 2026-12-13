@@ -126,6 +126,7 @@ final class LiquidGlassPanel extends View {
     private final int[] mCapturedAt = new int[2];
     private float mCapturedScale;
     private boolean mCaptured;
+    private boolean mSamplingEnabled = true;
     private boolean mRecapturedLastFrame;
     private RuntimeShader mLens;
     private RenderEffect mChain;
@@ -252,6 +253,13 @@ final class LiquidGlassPanel extends View {
         return mSupported;
     }
 
+    void setSamplingEnabled(boolean enabled) {
+        if (mSamplingEnabled == enabled) return;
+        mSamplingEnabled = enabled;
+        mCaptured = false;
+        invalidate();
+    }
+
     boolean hasDrawnGlass() {
         return mSupported && mNode.hasDisplayList();
     }
@@ -349,7 +357,7 @@ final class LiquidGlassPanel extends View {
      */
     private boolean backdropStale() {
         ViewGroup pager = mBackdropRef.get();
-        if (!mSupported || pager == null || getWidth() <= 0 || getHeight() <= 0
+        if (!mSamplingEnabled || !mSupported || pager == null || getWidth() <= 0 || getHeight() <= 0
                 || !isShown() || getAlpha() == 0f || !pager.isShown()) {
             // Nothing to show it on: taken afresh once there is again.
             mCaptured = false;
@@ -481,8 +489,12 @@ final class LiquidGlassPanel extends View {
                 extraY = (int) Math.ceil(nh * extraFraction);
                 rc.translate(-extraX, -extraY);
             }
-            Backdrop.draw(rc, pager, mNight, self[0] - mPad - extraX, self[1] - mPad - extraY,
-                    nw + extraX * 2, nh + extraY * 2);
+            if (mSamplingEnabled) {
+                Backdrop.draw(rc, pager, mNight, self[0] - mPad - extraX, self[1] - mPad - extraY,
+                        nw + extraX * 2, nh + extraY * 2);
+            } else {
+                rc.drawColor(mNight ? 0xFF111111 : 0xFFF7F7F7);
+            }
         } finally {
             node.endRecording();
         }

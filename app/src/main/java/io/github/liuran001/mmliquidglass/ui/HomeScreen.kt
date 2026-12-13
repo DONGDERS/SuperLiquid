@@ -141,7 +141,7 @@ private fun HomeScreenMiuix(connected: Boolean, bottomOverlay: Dp, onOpenAbout: 
             }
         } else MiuixCard(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = bg),
+            colors = CardDefaults.defaultColors(color = io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(bg)),
             // KSU StatusCard press feedback; no navigation wired.
             onClick = {},
             pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Tilt,

@@ -92,8 +92,6 @@ final class RailwayHomeBar {
             tabBottom = Math.max(tabBottom, source.getBottom());
         }
         int extraBottom = Math.max(0, frame.getHeight() - bar.getTop() - tabBottom);
-        int[] position = new int[2];
-        int[] framePosition = new int[2];
         FrameLayout.LayoutParams rowParams = new FrameLayout.LayoutParams(-1, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         row.measure(View.MeasureSpec.makeMeasureSpec(parent.getWidth(), View.MeasureSpec.EXACTLY),
@@ -155,12 +153,14 @@ final class RailwayHomeBar {
                 LiquidGlassInstaller.setMaterialOnly(glass, page, false);
                 View tips = active && home && tipsId != 0 ? page.findViewById(tipsId) : null;
                 float offset = 0f;
-                if (tips != null && tips.isShown()) {
-                    tips.getLocationInWindow(position);
-                    frame.getLocationInWindow(framePosition);
-                    float naturalBottom = position[1] + tips.getHeight() - lift.appliedTo(tips);
-                    offset = -Math.max(0f, naturalBottom - framePosition[1] - bar.getTop())
-                            - Math.round(density * GlassConfig.railwayNoticeLiftDp);
+                if (tips != null && tips.isShown() && tips.getParent() instanceof View tipsParent
+                        && (frame.getRootWindowInsets() == null || !frame.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime()))) {
+                    Float glassTop = glasmio && extreme.activePanel() instanceof GlasmioPanel panel
+                            ? panel.navigationTopInWindow() : glass.tabTopInWindow();
+                    float scale = BottomClearance.scaleY(tipsParent);
+                    float naturalBottom = BottomClearance.edge(tips, tips.getHeight()) - lift.appliedTo(tips) * scale;
+                    offset = -(float) Math.ceil(BottomClearance.lift(naturalBottom, glassTop, scale,
+                            GlassConfig.railwayNoticeLiftDp * density));
                 }
                 lift.update(tips, offset);
                 return !changed;
@@ -261,8 +261,10 @@ final class RailwayHomeBar {
         return -1;
     }
 
-    static final class TabCopy extends View {
+    static final class TabCopy extends View implements TabIconTint.Source {
         final RadioButton source;
+
+        @Override public View tintSource() { return source; }
 
         TabCopy(RadioButton source) {
             super(source.getContext());

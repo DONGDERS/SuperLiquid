@@ -2,6 +2,7 @@ package io.github.liuran001.mmliquidglass.ui.screen.settings
 
 import io.github.liuran001.mmliquidglass.BuildConfig
 import io.github.liuran001.mmliquidglass.ui.Config
+import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,11 +35,15 @@ object ConfigBackup {
             put("gloss", c.gloss.toDouble())
             put("border", c.border.toDouble())
             put("performance", c.performance)
+            put("selectedIconColor", c.selectedIconColor)
         }
         root.put("mm", appCfg(Config.mm))
         root.put("qq", appCfg(Config.qq))
+        for (key in listOf("pinduoduo", "taobao", "alipay")) root.put(key, appCfg(Config.appConfig(key)))
         root.put("steam", appCfg(Config.steam))
-        root.put("twitter", appCfg(Config.appConfig("twitter")))
+        root.put("twitter", appCfg(Config.appConfig("twitter")).apply {
+            put("grokLiftDp", Config.twitterGrokLiftDp)
+        })
         root.put("xhs", appCfg(Config.xhs).apply {
             writePlus(Config.xhsPlus)
         })
@@ -76,8 +81,11 @@ object ConfigBackup {
             }
         })
         root.put("ui", JSONObject().apply {
+            put("globalSelectedIconColor", Config.globalSelectedIconColor)
             put("uiMode", Config.uiMode)
             put("colorMode", Config.colorMode)
+            put("interfaceTransparency", CustomBackground.transparency)
+            put("customBackgroundBlur", CustomBackground.blurRadius)
         })
         return root.toString(2)
     }
@@ -107,6 +115,7 @@ object ConfigBackup {
                 "steam" -> Config.steam
                 "twitter" -> Config.appConfig("twitter")
                 "railway" -> Config.railway
+                "pinduoduo", "taobao", "alipay" -> Config.appConfig(key)
                 else -> return null
             }
             var c = cur
@@ -118,12 +127,23 @@ object ConfigBackup {
             for (f in listOf("offsetDp", "offsetXdp", "blur")) {
                 runCatching { c = setI(c, f, o.getInt(f)) }
             }
-            return c.copy(performance = readPerformance(o, c.performance))
+            return c.copy(
+                performance = readPerformance(o, c.performance),
+                selectedIconColor = o.optInt("selectedIconColor", c.selectedIconColor),
+            )
         }
         app("mm")?.let { Config.setApp("mm", it); applied++ }
         app("qq")?.let { Config.setApp("qq", it); applied++ }
+        for (key in listOf("pinduoduo", "taobao", "alipay")) {
+            app(key)?.let { Config.setApp(key, it); applied++ }
+        }
         app("steam")?.let { Config.setApp("steam", it); applied++ }
-        app("twitter")?.let { Config.setApp("twitter", it); applied++ }
+        app("twitter")?.let {
+            Config.setApp("twitter", it)
+            runCatching { root.getJSONObject("twitter").getInt("grokLiftDp") }
+                .getOrNull()?.let(Config::setTwitterGrokLiftDp)
+            applied++
+        }
         app("xhs")?.let {
             Config.setApp("xhs", it)
             Config.setXhsPlus(root.getJSONObject("xhs").readPlus(Config.xhsPlus))
@@ -177,7 +197,8 @@ object ConfigBackup {
                 runCatching { base = setI(base, f, o.getInt(f)) }
             }
             Config.setBili(Config.BiliCfg(
-                base = base.copy(performance = readPerformance(o, base.performance)),
+                base = base.copy(performance = readPerformance(o, base.performance),
+                    selectedIconColor = o.optInt("selectedIconColor", base.selectedIconColor)),
                 plus = o.readPlus(b.plus),
             ))
             applied++
@@ -210,6 +231,9 @@ object ConfigBackup {
             val u = root.getJSONObject("ui")
             u.optString("uiMode").takeIf { it.isNotEmpty() }?.let { Config.setUiMode(it) }
             u.optInt("colorMode", Config.colorMode).let { Config.setColorMode(it) }
+            u.optInt("interfaceTransparency", CustomBackground.transparency).let(CustomBackground::updateTransparency)
+            u.optInt("customBackgroundBlur", CustomBackground.blurRadius).let(CustomBackground::updateBlur)
+            u.optInt("globalSelectedIconColor", Config.globalSelectedIconColor).let(Config::setGlobalSelectedIconColor)
             applied++
         }
         return applied
@@ -222,10 +246,9 @@ object ConfigBackup {
     }
 
     private fun JSONObject.readPlus(defaults: Config.PlusCfg) = Config.PlusCfg(
-        scale = optDouble("pubScale", defaults.scale.toDouble()).takeIf { it.isFinite() }
-            ?.coerceIn(0.5, 2.0)?.toFloat() ?: defaults.scale,
-        bottomDp = optInt("pubBottomDp", defaults.bottomDp).coerceIn(0, 48),
-        sideDp = optInt("pubSideDp", defaults.sideDp).coerceIn(0, 64),
+        scale = optDouble("pubScale", defaults.scale.toDouble()).toFloat().takeIf { it.isFinite() } ?: defaults.scale,
+        bottomDp = optInt("pubBottomDp", defaults.bottomDp),
+        sideDp = optInt("pubSideDp", defaults.sideDp),
     )
 
     // AppCfg is a data class — set via copy() keyed by field name.

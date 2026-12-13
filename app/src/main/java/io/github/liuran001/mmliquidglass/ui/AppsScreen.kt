@@ -66,7 +66,7 @@ import androidx.compose.foundation.lazy.items
 import io.github.liuran001.mmliquidglass.ui.component.LiquidPreference
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import androidx.compose.ui.graphics.Color
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Search
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
@@ -191,38 +191,20 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                 },
             ) { grouped ->
                 when (t.key) {
-                    "railway" -> LSliderRow(
-                        t.key, R.string.apps_railway_notice_lift,
-                        Config.railwayNoticeLiftDp.toFloat(),
-                        0f..48f,
-                        steps = 47, grouped = grouped,
-                    ) { Config.setRailwayNoticeLiftDp(it.toInt()) }
+                    "railway" -> LiftSlider(t.key, R.string.apps_railway_notice_lift,
+                        Config.railwayNoticeLiftDp, grouped, set = Config::setRailwayNoticeLiftDp)
+                    "kugou" -> LiftSlider(t.key, R.string.apps_kugou_player_lift,
+                        Config.kugouPlayerLiftDp, grouped, set = Config::setKugouPlayerLiftDp)
+                    "netease" -> LiftSlider(t.key, R.string.apps_kugou_player_lift,
+                        Config.neteasePlayerLiftDp, grouped, set = Config::setNeteasePlayerLiftDp)
                     "qqmusic" -> {
-                        LSliderRow(
-                            t.key, R.string.apps_kugou_player_lift,
-                            Config.qqMusicPlayerLiftDp.toFloat(),
-                            0f..48f,
-                            steps = 47, grouped = grouped,
-                        ) { Config.setQqMusicPlayerLiftDp(it.toInt()) }
-                        LSliderRow(
-                            t.key, R.string.apps_qqmusic_video_lift,
-                            Config.qqMusicVideoLiftDp.toFloat(),
-                            0f..96f,
-                            steps = 95, grouped = grouped,
-                        ) { Config.setQqMusicVideoLiftDp(it.toInt()) }
+                        LiftSlider(t.key, R.string.apps_kugou_player_lift,
+                            Config.qqMusicPlayerLiftDp, grouped, set = Config::setQqMusicPlayerLiftDp)
+                        LiftSlider(t.key, R.string.apps_qqmusic_video_lift,
+                            Config.qqMusicVideoLiftDp, grouped, max = 96f, set = Config::setQqMusicVideoLiftDp)
                     }
-                    "netease" -> LSliderRow(
-                        t.key, R.string.apps_kugou_player_lift,
-                        Config.neteasePlayerLiftDp.toFloat(),
-                        0f..48f,
-                        steps = 47, grouped = grouped,
-                    ) { Config.setNeteasePlayerLiftDp(it.toInt()) }
-                    "kugou" -> LSliderRow(
-                        t.key, R.string.apps_kugou_player_lift,
-                        Config.kugouPlayerLiftDp.toFloat(),
-                        0f..48f,
-                        steps = 47, grouped = grouped,
-                    ) { Config.setKugouPlayerLiftDp(it.toInt()) }
+                    "twitter" -> LiftSlider(t.key, R.string.apps_twitter_grok_lift,
+                        Config.twitterGrokLiftDp, grouped, set = Config::setTwitterGrokLiftDp)
                     "bili", "xhs" -> PlusParams(
                         t.key, if (t.key == "bili") Config.bili.plus else Config.xhsPlus, grouped,
                     ) {
@@ -265,8 +247,9 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
             content = list,
         )
     } else if (liquid) {
-        val effects = io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current
-        GlasmioPinnedListPage(
+        val effects = io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current ||
+            io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground.current != null
+        ManagerPinnedListPage(
             title = stringResourceCompat(R.string.apps_title),
             bottomPadding = bottomOverlay,
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -375,7 +358,9 @@ private fun ExpandableConfigCard(
             }
         }
 
-        UiMode.Material -> Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        UiMode.Material -> Card(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor =
+                io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(MaterialTheme.colorScheme.surfaceContainerHighest))) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -410,14 +395,17 @@ private fun GlobalGlassParams(
     ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
         when (LocalUiMode.current) {
             UiMode.LiquidGlass -> GlasmioGroupedList {
+                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
                 GlassOpticsSliders("global", optics, grouped = true, set = onChange)
                 LiquidPreference(apply, onClick = onApply)
             }
             UiMode.Miuix -> {
+                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
                 GlassOpticsSliders("global", optics, grouped = false, set = onChange)
                 ManagerArrow(title = apply, onClick = onApply)
             }
             UiMode.Material -> {
+                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
                 GlassOpticsSliders("global", optics, grouped = false, set = onChange)
                 Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(apply) }
             }
@@ -458,6 +446,9 @@ private fun AppParams(
     val select: (Int) -> Unit = { set(cfg.copy(performance = modes[it])) }
     val editTitle = stringResourceCompat(R.string.apps_tab_layout)
     val editSummary = stringResourceCompat(R.string.apps_tab_layout_summary)
+    val iconColor: @Composable () -> Unit = {
+        TabIconColorPreference(appKey, cfg.selectedIconColor) { set(cfg.copy(selectedIconColor = it)) }
+    }
     val performance: @Composable () -> Unit = {
         if (mode == UiMode.Material) {
             io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
@@ -495,6 +486,7 @@ private fun AppParams(
                 if (onEditTabs != null) LiquidPreference(editTitle, editSummary,
                     showTopSeparator = false, onClick = onEditTabs)
                 performance()
+                iconColor()
             }
             GlasmioGroupedList {
                 LiquidPreference(
@@ -509,8 +501,9 @@ private fun AppParams(
         }
     } else {
         Column {
-            if (onEditTabs != null) LActionRow(editTitle, editSummary, onEditTabs)
+            if (onEditTabs != null) LActionRow(editTitle, editSummary, onClick = onEditTabs)
             performance()
+            iconColor()
             sliders(false)
         }
     }
@@ -532,6 +525,13 @@ private fun GlassOpticsSliders(scope: String, optics: Config.GlassOptics, groupe
     }
     LSliderRow(scope, R.string.apps_border, optics.border, 0.5f..2f, grouped = grouped) {
         set(optics.copy(border = (it * 100).roundToInt() / 100f))
+    }
+}
+
+@Composable
+private fun LiftSlider(appKey: String, title: Int, value: Int, grouped: Boolean, max: Float = 48f, set: (Int) -> Unit) {
+    LSliderRow(appKey, title, value.toFloat(), 0f..max, wholeNumber = true, nonNegative = true, grouped = grouped) {
+        set(it.toInt())
     }
 }
 

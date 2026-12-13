@@ -2,7 +2,11 @@ package io.github.liuran001.mmliquidglass.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.libxposed.service.XposedService
@@ -13,21 +17,20 @@ import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_QQMUSIC_VIDEO_LIFT_
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_NETEASE_PLAYER_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_OFFSET_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT_DP
+import io.github.liuran001.mmliquidglass.GlassPreviewConfig
+import io.github.liuran001.mmliquidglass.RemoteConfigFile
+import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /**
  * Config store for the manager.
  *
- * Every hook parameter is written twice:
- *  - the LSPosed RemotePreferences ("superliquid"), read by hooked hosts via
- *    XposedModule.getRemotePreferences;
- *  - a plain SharedPreferences file of the same name, read by hosts through
- *    XSharedPreferences when the remote channel is unavailable.
+ * Settings are saved privately first, then published as an LSPosed Remote File.
  *
  * Keys are shared with GlassConfig (hook side) — keep both in sync.
  */
 object Config {
     private const val GLOBAL_OPTICS = "global_optics"
-    private const val GLOBAL_OPTICS_PENDING = "global_optics_pending"
 
     data class AppCfg(
         val enabled: Boolean = true,
@@ -41,6 +44,7 @@ object Config {
         val gloss: Float = 1.0f,
         val border: Float = 1.0f,
         val performance: String = "follow",
+        val selectedIconColor: Int = 0,
     ) {
         internal val optics get() = GlassOptics(blur, tint, saturation, gloss, border)
     }
@@ -75,21 +79,30 @@ object Config {
 
     private val _performanceMode = mutableStateOf("standard")
     val performanceMode: String get() = _performanceMode.value
+    private val _globalSelectedIconColor = mutableIntStateOf(0)
+    val globalSelectedIconColor: Int get() = _globalSelectedIconColor.intValue
+
+    fun setGlobalSelectedIconColor(color: Int) {
+        _globalSelectedIconColor.intValue = color
+        hookPrefs?.edit()?.putInt("selected_icon_color", color)?.apply()
+    }
 
     fun setPerformanceMode(value: String) {
         val mode = if (value == "extreme") "extreme" else "standard"
         _performanceMode.value = mode
         hookPrefs?.edit()?.putString("performance_mode", mode)?.apply()
-        remotePrefs?.edit()?.putString("performance_mode", mode)?.apply()
     }
-
-    const val REMOTE_NAME = "superliquid"
 
     lateinit var uiPrefs: SharedPreferences
     private var hookPrefs: SharedPreferences? = null
-
-    @Volatile
-    private var remotePrefs: SharedPreferences? = null
+    private lateinit var appContext: Context
+    private val main = Handler(Looper.getMainLooper())
+    private val publisher = Executors.newSingleThreadExecutor()
+    private var publishedService: XposedService? = null
+    private var publishedBytes: ByteArray? = null
+    private var publishFailed = false
+    private val publish = Runnable { publishSnapshot() }
+    private val hookChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> requestPublish() }
 
     private val _uiMode = mutableStateOf(UiMode.DEFAULT)
     val uiMode: String get() = _uiMode.value
@@ -131,6 +144,8 @@ object Config {
     val netease: AppCfg get() = _netease.value
     private val _neteasePlayerLiftDp = mutableStateOf(DEFAULT_NETEASE_PLAYER_LIFT_DP)
     val neteasePlayerLiftDp: Int get() = _neteasePlayerLiftDp.value
+    private val _twitterGrokLiftDp = mutableStateOf(0)
+    val twitterGrokLiftDp: Int get() = _twitterGrokLiftDp.value
     private val _pinduoduo = mutableStateOf(AppCfg())
     val pinduoduo: AppCfg get() = _pinduoduo.value
     private val _taobao = mutableStateOf(AppCfg())
@@ -191,72 +206,81 @@ object Config {
         val json = org.json.JSONArray(bound.order).toString()
         val jsonH = org.json.JSONArray(bound.hidden).toString()
         val jsonLabels = org.json.JSONObject(bound.labels).toString()
-        val editor = (remotePrefs ?: hookPrefs)?.edit() ?: return
+        val editor = hookPrefs?.edit() ?: return
         editor.putString("${key}_tab_order", json)
         editor.putString("${key}_tab_hidden", jsonH)
         editor.putString("${key}_tab_catalog", bound.catalogToken)
         editor.putString("${key}_tab_labels", jsonLabels)
         editor.apply()
-        val mirror = if (remotePrefs != null) hookPrefs else null
-        mirror?.edit()?.apply {
-            putString("${key}_tab_order", json)
-            putString("${key}_tab_hidden", jsonH)
-            putString("${key}_tab_catalog", bound.catalogToken)
-            putString("${key}_tab_labels", jsonLabels)
-        }?.apply()
     }
 
     fun init(ctx: Context) {
+        if (hookPrefs != null) return
+        appContext = ctx.applicationContext
         RuntimeTabs.init(ctx)
         uiPrefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        hookPrefs = ctx.getSharedPreferences(REMOTE_NAME, Context.MODE_PRIVATE)
+        hookPrefs = ctx.getSharedPreferences("superliquid", Context.MODE_PRIVATE)
+        _globalSelectedIconColor.intValue = hookPrefs?.getInt("selected_icon_color", 0) ?: 0
         _uiMode.value = uiPrefs.getString("ui_mode", UiMode.DEFAULT) ?: UiMode.DEFAULT
         _colorMode.value = uiPrefs.getInt("color_mode", 0)
         globalOptics = uiPrefs.readOptics(GLOBAL_OPTICS, AppCfg().optics)
         hookPrefs?.let { readHook(it) }
+        hookPrefs?.registerOnSharedPreferenceChangeListener(hookChanged)
 
         try {
             XposedServiceHelper.registerListener(object :
                 XposedServiceHelper.OnServiceListener {
                 override fun onServiceBind(service: XposedService) {
-                    remotePrefs = try {
-                        service.getRemotePreferences(REMOTE_NAME)
-                    } catch (t: Throwable) {
-                        null
+                    main.post {
+                        frameworkService = service
+                        _serviceConnected.value = true
+                        requestPublish()
                     }
-                    _serviceConnected.value = remotePrefs != null
-                    remotePrefs?.let { remote ->
-                        hookPrefs?.let { local ->
-                            if (uiPrefs.getBoolean(GLOBAL_OPTICS_PENDING, false)) {
-                                remote.writeAllOptics { key -> local.readOptics(key, globalOptics) }
-                                uiPrefs.edit().remove(GLOBAL_OPTICS_PENDING).apply()
-                            }
-                            // An empty service store after an update must receive persisted mode values.
-                            val missing = local.all.filter { (key, value) ->
-                                (key == "performance_mode" || key.endsWith("_performance")) &&
-                                    value is String && !remote.contains(key)
-                            }
-                            if (missing.isNotEmpty()) {
-                                val editor = remote.edit()
-                                missing.forEach { (key, value) -> editor.putString(key, value as String) }
-                                editor.apply()
-                            }
-                        }
-                        readHook(remote, hookPrefs)
-                    }
-                    frameworkService = service
                 }
 
                 override fun onServiceDied(service: XposedService) {
-                    if (frameworkService !== service) return
-                    frameworkService = null
-                    remotePrefs = null
-                    _serviceConnected.value = false
+                    main.post {
+                        if (frameworkService !== service) return@post
+                        frameworkService = null
+                        _serviceConnected.value = false
+                        main.removeCallbacks(publish)
+                    }
                 }
             })
-        } catch (_: Throwable) {
-            // LSPosed service unavailable (not installed / too old): the
-            // plain-preferences channel below still works through XSP.
+        } catch (failure: Exception) {
+            Log.w("LiquidGlass", "config: LSPosed service unavailable", failure)
+        }
+    }
+
+    fun requestPublish() {
+        main.removeCallbacks(publish)
+        main.postDelayed(publish, 100)
+    }
+
+    private fun publishSnapshot() {
+        val service = frameworkService ?: return
+        val prefs = hookPrefs ?: return
+        publisher.execute {
+            try {
+                val config = JSONObject(prefs.all.toSortedMap())
+                GlassPreviewConfig.read(appContext)?.let { config.put(RemoteConfigFile.PREVIEW, it) }
+                val bytes = RemoteConfigFile.encode(config)
+                if (publishedService === service && bytes.contentEquals(publishedBytes)) return@execute
+                publishedBytes = null
+                RemoteConfigFile.write(service.openRemoteFile(RemoteConfigFile.NAME), bytes)
+                publishedService = service
+                publishedBytes = bytes
+                publishFailed = false
+                Log.i("LiquidGlass", "config: published LSPosed Remote File (${bytes.size} bytes)")
+            } catch (failure: Exception) {
+                if (!publishFailed) Log.w("LiquidGlass", "config: LSPosed Remote File publish failed", failure)
+                publishFailed = true
+                main.post {
+                    if (frameworkService === service && !main.hasCallbacks(publish)) {
+                        main.postDelayed(publish, 3000)
+                    }
+                }
+            }
         }
     }
 
@@ -292,10 +316,7 @@ object Config {
         private set
 
     internal fun applyGlobalOptics(optics: GlassOptics) {
-        val remote = remotePrefs
         hookPrefs?.writeAllOptics { optics }
-        remote?.writeAllOptics { optics }
-        uiPrefs.edit().putBoolean(GLOBAL_OPTICS_PENDING, remote == null).apply()
         appStates.values.forEach { it.value = optics.applyTo(it.value) }
         _bili.value = _bili.value.copy(base = optics.applyTo(_bili.value.base))
         saveGlobalOptics(optics)
@@ -313,39 +334,38 @@ object Config {
     }
 
     fun setRailwayNoticeLiftDp(value: Int) {
-        val dp = value.coerceIn(0, 48)
+        val dp = value.coerceAtLeast(0)
         _railwayNoticeLiftDp.value = dp
-        remotePrefs?.edit()?.putInt("railway_notice_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("railway_notice_lift_dp", dp)?.apply()
     }
 
     fun setKugouPlayerLiftDp(value: Int) {
-        val dp = value.coerceIn(0, 48)
+        val dp = value.coerceAtLeast(0)
         _kugouPlayerLiftDp.value = dp
-        val remote = remotePrefs
-        remote?.edit()?.putInt("kugou_player_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("kugou_player_lift_dp", dp)?.apply()
     }
     fun setQqMusicPlayerLiftDp(value: Int) {
-        val dp = value.coerceIn(0, 48)
+        val dp = value.coerceAtLeast(0)
         _qqMusicPlayerLiftDp.value = dp
-        val remote = remotePrefs
-        remote?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("qqmusic_player_lift_dp", dp)?.apply()
     }
 
     fun setNeteasePlayerLiftDp(value: Int) {
-        val dp = value.coerceIn(0, 48)
+        val dp = value.coerceAtLeast(0)
         _neteasePlayerLiftDp.value = dp
-        remotePrefs?.edit()?.putInt("netease_player_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("netease_player_lift_dp", dp)?.apply()
     }
 
     fun setQqMusicVideoLiftDp(value: Int) {
-        val dp = value.coerceIn(0, 96)
+        val dp = value.coerceAtLeast(0)
         _qqMusicVideoLiftDp.value = dp
-        remotePrefs?.edit()?.putInt("qqmusic_video_lift_dp", dp)?.apply()
         hookPrefs?.edit()?.putInt("qqmusic_video_lift_dp", dp)?.apply()
+    }
+
+    fun setTwitterGrokLiftDp(value: Int) {
+        val dp = value.coerceAtLeast(0)
+        _twitterGrokLiftDp.value = dp
+        hookPrefs?.edit()?.putInt("twitter_grok_lift_dp", dp)?.apply()
     }
 
     fun setXhsPlus(cfg: PlusCfg) {
@@ -371,6 +391,7 @@ object Config {
     fun resetDefaults() {
         saveGlobalOptics(AppCfg().optics)
         setPerformanceMode("standard")
+        setGlobalSelectedIconColor(0)
         setApp("mm", AppCfg())
         setApp("qq", AppCfg())
         setBili(BiliCfg())
@@ -389,6 +410,7 @@ object Config {
         setIdlefishPlus(PlusCfg())
         setApp("steam", AppCfg())
         setApp("twitter", AppCfg())
+        setTwitterGrokLiftDp(0)
         setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
         setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
@@ -421,7 +443,7 @@ object Config {
     }.apply()
 
     private fun write(key: String, cfg: AppCfg) {
-        val editor = (remotePrefs ?: hookPrefs)?.edit() ?: return
+        val editor = hookPrefs?.edit() ?: return
         fun android.content.SharedPreferences.Editor.putApp(k: String, c: AppCfg) {
             putBoolean("${k}_enabled", c.enabled)
             putFloat("${k}_width_scale", c.widthScale)
@@ -430,29 +452,24 @@ object Config {
             putOptics(k, c.optics)
             putFloat("${k}_pill_scale", c.pillScale)
             putString("${k}_performance", c.performance)
+            putInt("${k}_selected_icon_color", c.selectedIconColor)
         }
         editor.putApp(key, cfg)
         editor.apply()
-        // Mirror into the other store so both channels always agree.
-        val mirror = if (remotePrefs != null) hookPrefs else null
-        mirror?.edit()?.apply { putApp(key, cfg) }?.apply()
     }
 
     private fun writePlus(key: String, cfg: PlusCfg) {
-        val editor = (remotePrefs ?: hookPrefs)?.edit() ?: return
+        val editor = hookPrefs?.edit() ?: return
         fun SharedPreferences.Editor.putPlus() = apply {
             putFloat("${key}_pub_scale", cfg.scale)
             putInt("${key}_pub_bottom_dp", cfg.bottomDp)
             putInt("${key}_pub_side_dp", cfg.sideDp)
         }
         editor.putPlus().apply()
-        val mirror = if (remotePrefs != null) hookPrefs else null
-        mirror?.edit()?.putPlus()?.apply()
     }
 
-    private fun readHook(p: SharedPreferences, fallback: SharedPreferences? = null) {
-        fun mode(key: String, default: String): String? =
-            if (p.contains(key)) p.getString(key, default) else fallback?.getString(key, default)
+    private fun readHook(p: SharedPreferences) {
+        fun mode(key: String, default: String): String? = p.getString(key, default)
         _performanceMode.value = if (mode("performance_mode", "standard") == "extreme") "extreme" else "standard"
         fun app(key: String, def: AppCfg): AppCfg = AppCfg(
             // No per-app enable switch any more (LSPosed gates the module):
@@ -467,6 +484,7 @@ object Config {
             saturation = p.getFloat("${key}_saturation", def.saturation),
             gloss = p.getFloat("${key}_gloss", def.gloss),
             border = p.getFloat("${key}_border", def.border),
+            selectedIconColor = p.getInt("${key}_selected_icon_color", 0),
             performance = when (val mode = mode("${key}_performance", "follow")) {
                 "standard", "extreme" -> mode
                 else -> "follow"
@@ -478,7 +496,7 @@ object Config {
         _kugou.value = app("kugou", AppCfg())
         _qqmusic.value = app("qqmusic", AppCfg())
         _netease.value = app("netease", AppCfg())
-        _neteasePlayerLiftDp.value = p.getInt("netease_player_lift_dp", DEFAULT_NETEASE_PLAYER_LIFT_DP).coerceIn(0, 48)
+        _neteasePlayerLiftDp.value = p.getInt("netease_player_lift_dp", DEFAULT_NETEASE_PLAYER_LIFT_DP).coerceAtLeast(0)
         _pinduoduo.value = app("pinduoduo", AppCfg())
         _taobao.value = app("taobao", AppCfg())
         _alipay.value = app("alipay", AppCfg())
@@ -486,11 +504,12 @@ object Config {
         _idlefish.value = app("idlefish", AppCfg(widthScale = 0.7f))
         _steam.value = app("steam", AppCfg())
         _twitter.value = app("twitter", AppCfg())
+        _twitterGrokLiftDp.value = p.getInt("twitter_grok_lift_dp", 0).coerceAtLeast(0)
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
-        _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceIn(0, 48)
-        _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceIn(0, 48)
-        _qqMusicPlayerLiftDp.value = p.getInt("qqmusic_player_lift_dp", DEFAULT_QQMUSIC_PLAYER_LIFT_DP).coerceIn(0, 48)
-        _qqMusicVideoLiftDp.value = p.getInt("qqmusic_video_lift_dp", DEFAULT_QQMUSIC_VIDEO_LIFT_DP).coerceIn(0, 96)
+        _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceAtLeast(0)
+        _kugouPlayerLiftDp.value = p.getInt("kugou_player_lift_dp", DEFAULT_KUGOU_PLAYER_LIFT_DP).coerceAtLeast(0)
+        _qqMusicPlayerLiftDp.value = p.getInt("qqmusic_player_lift_dp", DEFAULT_QQMUSIC_PLAYER_LIFT_DP).coerceAtLeast(0)
+        _qqMusicVideoLiftDp.value = p.getInt("qqmusic_video_lift_dp", DEFAULT_QQMUSIC_VIDEO_LIFT_DP).coerceAtLeast(0)
         _xhsPlus.value = readPlus(p, "xhs")
         _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")

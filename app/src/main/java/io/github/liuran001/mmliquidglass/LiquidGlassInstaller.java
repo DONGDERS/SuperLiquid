@@ -287,6 +287,7 @@ final class LiquidGlassInstaller {
     private static final QqPageChrome QQ_PAGE_CHROME = new QqPageChrome();
 
     private static void resetState() {
+        TabIconTint.clear(sTabRowRef.get());
         QQ_PAGE_CHROME.clear();
         if (LiquidGlassModule.app() == HostApp.TAOBAO) {
             restoreTaobaoCartReserve();
@@ -435,6 +436,16 @@ final class LiquidGlassInstaller {
 
         void setVisibility(int visibility) {
             host.setVisibility(visibility);
+        }
+
+        void setSamplingEnabled(boolean enabled) {
+            if (this != sPositionedTabs) return;
+            if (sGlassRef.get() instanceof LiquidGlassPanel glass) glass.setSamplingEnabled(enabled);
+            if (sDropletRef.get() instanceof DropletPanel droplet) droplet.setSamplingEnabled(enabled);
+        }
+
+        Float topInWindow() {
+            return hasDrawn() ? BottomClearance.standardTop(host) : null;
         }
 
         void onTabsChanged() {
@@ -1597,14 +1608,24 @@ final class LiquidGlassInstaller {
         // Per-app column scale (bilibili 0.7) is applied before the screen
         // cap, so the cap still guards against overflow.
         HostApp hugApp = LiquidGlassModule.app();
-        if (hugApp != null && hugApp.widthScale != 1f) {
-            tabWidth = Math.round(tabWidth * hugApp.widthScale);
+        float widthScale = hugApp == null ? 1f : hugApp.widthScale;
+        float outerScale = 1f;
+        if (qq && GlassConfig.pillScale > 0f && Float.isFinite(GlassConfig.pillScale)) {
+            outerScale = GlassConfig.pillScale;
+            widthScale /= outerScale;
+            pad = Math.round(pad / outerScale);
+        }
+        if (widthScale != 1f) {
+            tabWidth = Math.round(tabWidth * widthScale);
             if (tabWidth < 1) {
                 tabWidth = 1;
             }
         }
         int screen = tabRow.getResources().getDisplayMetrics().widthPixels;
         int maxTotal = Math.min(availableWidth, screen - Math.round(density * 24f));
+        if (outerScale != 1f) {
+            maxTotal = Math.max(1, Math.round(maxTotal / outerScale));
+        }
         if (tabWidth * count + pad * 2 > maxTotal) {
             tabWidth = (maxTotal - pad * 2) / count;
         }
@@ -2085,6 +2106,7 @@ final class LiquidGlassInstaller {
         TabBarBridge.tracePagerState(sPagerRef.get());
         int sel = visibleTabSelection(tabRow);
         if (sDrag != null) sel = sDrag.resolveSelectionIndex(sel);
+        TabIconTint.update(tabRow, sel >= 0 ? TabBarBridge.tabAt(tabRow, sel) : null);
         traceSelection(host, tabRow, sel);
         if (sel < 0 || sDrag == null) {
             if (sel < 0 && (positioned || NativeTabLayout.hasOrder(tabRow))) {

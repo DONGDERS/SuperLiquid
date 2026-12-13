@@ -19,6 +19,7 @@ import io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
 import java.lang.reflect.Method
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal object NeteaseHomeBar {
@@ -115,18 +116,11 @@ internal object NeteaseHomeBar {
             val night = theme.night(root)
             val adaptive = page?.let { find(it, "quickListenRootContainer") }?.let { visible(it) } == true
             try {
-                updatePlayer(container, page, mode, night, adaptive)
-            } catch (error: Throwable) {
-                clearPlayer()
-                nextPlayerScan = SystemClock.uptimeMillis() + 1000
-                LiquidGlassModule.logErr("Netease mini-player glass", error)
-            }
-            if (root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
-                clearDock()
-                return true
-            }
-            if (failedMode == mode) return true
-            try {
+                if (root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+                    clearDock()
+                    return true
+                }
+                if (failedMode == mode) return true
                 val nav = container?.let { find(it, "bottomNav") } as? ViewGroup
                 val header = page?.parent as? ViewGroup
                 if (container == null || page == null || nav == null || header?.parent !== container ||
@@ -146,6 +140,14 @@ internal object NeteaseHomeBar {
                 clearDock()
                 failedMode = mode
                 LiquidGlassModule.logErr("Netease home glass", error)
+            } finally {
+                try {
+                    updatePlayer(container, page, mode, night, adaptive)
+                } catch (error: Throwable) {
+                    clearPlayer()
+                    nextPlayerScan = SystemClock.uptimeMillis() + 1000
+                    LiquidGlassModule.logErr("Netease mini-player glass", error)
+                }
             }
             return true
         }
@@ -217,7 +219,7 @@ internal object NeteaseHomeBar {
             val decorations = (0 until bound.content.childCount).map { bound.content.getChildAt(it) }.filter {
                 it.id == id("v4ShadowView") || it.id == id("v4ShadowViewMask") || it.id == id("shadowView")
             }
-            bound.update(decorations, night, adaptive, (GlassConfig.neteasePlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
+            bound.update(decorations, night, adaptive, dock?.topInWindow())
         }
 
         private fun clearDock() { dock?.close(); dock = null }
@@ -366,6 +368,9 @@ internal object NeteaseHomeBar {
             pageHeight.fill(rootPosition[1] + nativeBottom - position[1])
         }
 
+        fun topInWindow(): Float? = standard?.topInWindow()
+            ?: (glasmio?.activePanel() as? GlasmioPanel)?.navigationTopInWindow()
+
         private fun click(tab: Tab) {
             if (tab !in tabs || tab.native.frame.parent !== nav || !tab.native.button.isEnabled) return
             standard?.awaitNativeSelection(tab)
@@ -401,8 +406,10 @@ internal object NeteaseHomeBar {
         fun drawArt(canvas: Canvas, width: Float, height: Float)
     }
 
-    private class Tab(val native: NativeTab, label: String, private val nav: View, click: (Tab) -> Unit) : View(nav.context), NativeSizedTab {
+    private class Tab(val native: NativeTab, label: String, private val nav: View, click: (Tab) -> Unit) :
+        View(nav.context), NativeSizedTab, TabIconTint.Source {
         private val titleBounds = Rect()
+        override fun tintSource(): View = native.frame
 
         init {
             contentDescription = label
@@ -485,11 +492,17 @@ internal object NeteaseHomeBar {
 
         fun retry() { failed = false }
 
-        fun update(decorations: List<View>, night: Boolean, adaptive: Boolean, lift: Int) {
+        fun update(decorations: List<View>, night: Boolean, adaptive: Boolean, glassTop: Float?) {
             if (!foreground.isShown || foreground.width <= 0 || foreground.height <= 0) { close(); return }
             if (failed) return
-            if (stack.translationY != nativeTranslation - offset) nativeTranslation = stack.translationY
-            offset = lift.toFloat()
+            if (stack.translationY != nativeTranslation - offset) {
+                nativeTranslation = stack.translationY
+                offset = 0f
+            }
+            val scale = (stack.parent as? View)?.let(BottomClearance::scaleY) ?: 1f
+            val naturalBottom = BottomClearance.edge(foreground, foreground.height) + offset * scale
+            val extra = GlassConfig.neteasePlayerLiftDp * stack.resources.displayMetrics.density
+            offset = ceil(BottomClearance.lift(naturalBottom, glassTop, scale, extra))
             val translation = nativeTranslation - offset
             if (stack.translationY != translation) stack.translationY = translation
             val glass = surface ?: GlassBackdropSurface(content, page, extreme, night).also {

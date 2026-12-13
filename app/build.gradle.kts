@@ -15,7 +15,7 @@ android {
         applicationId = "dongder.super.liquid"
         minSdk = 33
         targetSdk = 37
-        versionCode = 187
+        versionCode = 203
         versionName = "0.6.3-R2"
     }
 
@@ -70,14 +70,15 @@ kotlin {
 }
 
 dependencies {
-    implementation("io.github.neoruaa.glasmio:glasmio-glass:0.1.4")
-    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.4")
-    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.4")
+    implementation("io.github.neoruaa.glasmio:glasmio-glass:0.1.6")
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
+    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
+    implementation("com.github.skydoves:colorpicker-compose:1.3.0")
     implementation("androidx.savedstate:savedstate:1.3.3")
     testImplementation("junit:junit:4.13.2")
     // libxposed API: provided by the LSPosed loader at hook time.
     compileOnly(files("libs/xposed-api-102.jar"))
-    // Module-process bridge to LSPosed service (RemotePreferences for the UI).
+    // Module-process bridge to LSPosed service for config files and framework status.
     implementation("io.github.libxposed:service:102.0.0")
 
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

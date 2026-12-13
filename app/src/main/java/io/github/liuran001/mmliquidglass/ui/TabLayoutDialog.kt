@@ -334,7 +334,7 @@ fun TabLayoutDialog(
                             if (TabLayoutEditor.locked(appKey, id)) {
                                 Icon(Icons.Filled.Lock, "基础项目", tint = colors.secondaryContent)
                             } else {
-                                io.github.neoruaa.glasmio.ui.GlasmioSwitch(
+                                io.github.liuran001.mmliquidglass.ui.component.ManagerGlassSwitch(
                                     !hidden, { setIncluded(id, it) }, enabled = show,
                                 )
                             }

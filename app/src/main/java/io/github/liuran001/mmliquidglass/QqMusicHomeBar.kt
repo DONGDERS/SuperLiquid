@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import java.lang.ref.WeakReference
-import kotlin.math.roundToInt
 
 internal object QqMusicHomeBar {
     private var current = WeakReference<Binding>(null)
@@ -53,6 +52,7 @@ internal object QqMusicHomeBar {
         override fun onPreDraw(): Boolean {
             try { update() } catch (error: Throwable) {
                 failedMode = GlassConfig.extremePerformance
+                video.close()
                 clear()
                 LiquidGlassModule.logErr("QQ Music glass unavailable; keeping original dock", error)
             }
@@ -65,10 +65,10 @@ internal object QqMusicHomeBar {
             if (root.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true) {
                 video.close(); clear(); return
             }
-            val videoPage = video.update()
             val mode = GlassConfig.extremePerformance
             if (failedMode == mode) return
             failedMode = null
+            val videoPage = video.update()
             if (dock?.valid(root) != true || glass?.extremeMode != mode) clear()
             val target = dock ?: QqMusicDock.find(root)?.also {
                 dock = it
@@ -118,7 +118,9 @@ internal object QqMusicHomeBar {
                     reportedDraw = true
                     trace("first draw native=$reportedSelection capsule=$shownSlot")
                 }
-                target.suppress((GlassConfig.qqMusicPlayerLiftDp * root.resources.displayMetrics.density).roundToInt())
+                val glassTop = rendering.topInWindow()
+                target.suppress(glassTop)
+                video.setGlassTop(glassTop)
             } else {
                 check(SystemClock.uptimeMillis() <= deadline) { "first draw timed out: ${rendering.diagnostics()}" }
                 root.postInvalidateOnAnimation()
@@ -149,6 +151,7 @@ internal object QqMusicHomeBar {
         private fun modelSlot(): Int = nativeSelection?.selected(cells)?.let(cells::indexOf) ?: -1
 
         private fun clear() {
+            video.setGlassTop(null)
             glass?.close(); glass = null
             dock?.restore(); dock = null
             cells = emptyList(); tabs = emptyList(); config = null

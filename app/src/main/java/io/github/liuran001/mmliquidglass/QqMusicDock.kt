@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import kotlin.math.ceil
 
 /** Direct-child relationships verified on 21.0.5.8; fail closed on layout changes. */
 internal class QqMusicDock(
@@ -12,9 +13,11 @@ internal class QqMusicDock(
 ) {
     private val hidden = LinkedHashSet<View>()
     private var nativeY = stack.translationY
-    var appliedLift = 0
-        private set
+    private var appliedLift = 0
     private val position = IntArray(2)
+    private fun parentScale() = (stack.parent as? View)?.let(BottomClearance::scaleY) ?: 1f
+
+    fun liftInWindow(): Float = if (stack.translationY == nativeY - appliedLift) appliedLift * parentScale() else 0f
     fun cells(): List<View> = (0 until row.childCount).map(row::getChildAt).filter {
         it.visibility == View.VISIBLE && it.isClickable && it.width > 0 && it.height > 0 &&
             !it.contentDescription.isNullOrBlank()
@@ -24,19 +27,24 @@ internal class QqMusicDock(
             section.parent !== stack || row.parent !== section || player.parent !== section ||
             row.visibility == View.GONE || (row.visibility == View.INVISIBLE && row !in hidden) ||
             row.height <= 0 || row.width <= 0 || page.height < root.height - row.height) return false
-        row.getLocationInWindow(position)
-        val bottom = position[1] + row.height + appliedLift
+        val bottom = BottomClearance.edge(row, row.height) + liftInWindow()
         root.getLocationInWindow(position)
         return bottom >= position[1] + root.height * 3 / 4 && cells().size >= 2
     }
-    fun suppress(lift: Int) {
+    fun suppress(glassTop: Float?) {
         for (view in chrome + row) if (view.visibility == View.VISIBLE) {
             view.visibility = View.INVISIBLE // keep native cells laid out, but not drawn or tappable
             hidden.add(view)
         }
         val old = nativeY - appliedLift
-        if (stack.translationY != old) nativeY = stack.translationY
-        appliedLift = if (player.isShown) lift else 0
+        if (stack.translationY != old) {
+            nativeY = stack.translationY
+            appliedLift = 0
+        }
+        val scale = parentScale()
+        val naturalBottom = BottomClearance.edge(player, player.height) + appliedLift * scale
+        val extra = GlassConfig.qqMusicPlayerLiftDp * stack.resources.displayMetrics.density
+        appliedLift = if (player.isShown) ceil(BottomClearance.lift(naturalBottom, glassTop, scale, extra)).toInt() else 0
         val target = nativeY - appliedLift
         // The stack is the mini player's hit area. Move it too so controls still receive taps.
         if (stack.translationY != target) stack.translationY = target

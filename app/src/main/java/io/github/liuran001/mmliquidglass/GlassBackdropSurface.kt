@@ -80,6 +80,10 @@ internal class GlassBackdropSurface(
         width == layoutParams?.width && height == layoutParams?.height &&
         (standard?.hasDrawnGlass() == true || extreme?.hasDrawnSurface == true)
     fun failed(): Boolean = failure || standard?.isRenderingSupported() == false
+    fun setSamplingEnabled(enabled: Boolean) {
+        standard?.setSamplingEnabled(enabled)
+        extreme?.setSamplingEnabled(enabled)
+    }
     fun close() { appearance?.close(); (parent as? ViewGroup)?.removeView(this) }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 }

@@ -1,6 +1,9 @@
 package io.github.liuran001.mmliquidglass
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -11,6 +14,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -29,8 +34,11 @@ internal object TwitterHomeBar {
     private const val VERSION = 312490001L
     private const val SLOT_GROUP = 0x32580001
     private const val COMPACT_SLOT_GROUP = 0x32580002
+    private const val APPEARANCE_GROUP = 0x32580003
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
+    private const val VIDEO_SAMPLING_QUIET_MS = 1500L
+    private const val GROK_GLASS_GAP_DP = 8f
     private const val WARMUP_ALPHA = 1f / 255f
     private const val ACCENT = 0xff1d9bf0.toInt()
     private val tabNames = listOf("HOME", "EXPLORE", "GROK", "NOTIFICATIONS", "DM")
@@ -41,6 +49,7 @@ internal object TwitterHomeBar {
     private var drawerState: WeakReference<Any>? = null
     private var drawerIsOpen: Method? = null
     private var grokInput: GrokInput? = null
+    private var postDetail: PostDetail? = null
 
     private data class Tab(val value: Enum<*>, val title: Int, val selectedIcon: Int, val icon: Int, val badge: Int)
     private data class Model(val tabs: List<Tab>, val selected: Enum<*>, val click: Any)
@@ -54,7 +63,60 @@ internal object TwitterHomeBar {
         var hide = false
     }
 
-    private class GrokInput(loader: ClassLoader, private val api: HostApi) : InvocationHandler {
+    private class PostDetail(loader: ClassLoader) {
+        private val modifier = loader.loadClass("androidx.compose.ui.Modifier")
+        private val callbackType = loader.loadClass("kotlin.jvm.functions.Function1")
+        private val unit = loader.loadClass("kotlin.Unit").getField("a").get(null)
+        private val layout = loader.loadClass("androidx.compose.ui.layout.n")
+        private val coordinatesType = loader.loadClass("androidx.compose.ui.layout.h0")
+        private val attached = coordinatesType.getMethod("A")
+        private val bounds = layout.getMethod("f", coordinatesType, Boolean::class.javaPrimitiveType!!)
+        private val edges = loader.loadClass("androidx.compose.ui.geometry.b").let { rect ->
+            listOf("a", "b", "c", "d").map(rect::getField)
+        }
+        private val positioned = layout.getMethod("t", modifier, callbackType)
+        private val screen = loader.loadClass("com.x.postdetail.c").getDeclaredMethod("d",
+            loader.loadClass("com.x.compose.core.w2"), loader.loadClass("com.x.postdetail.q"), modifier,
+            loader.loadClass("androidx.compose.runtime.Composer"), Int::class.javaPrimitiveType!!)
+        private val placements = WeakHashMap<Any, Unit>()
+        private val callback = Proxy.newProxyInstance(loader, arrayOf(callbackType)) { proxy, method, args ->
+            when (method.name) {
+                "invoke" -> {
+                    args?.get(0)?.let { placements[it] = Unit }
+                    unit
+                }
+                "equals" -> proxy === args?.get(0)
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "SuperLiquid X PostDetail placement"
+                else -> null
+            }
+        }
+
+        fun install() {
+            LiquidGlassModule.hookIntercept(screen) { chain ->
+                if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+                val native = chain.args[2] ?: return@hookIntercept chain.proceed()
+                val tracked = runCatching { positioned.invoke(null, native, callback) }
+                    .onFailure { LiquidGlassModule.logErr("X PostDetail placement hook failed", it) }
+                    .getOrNull() ?: return@hookIntercept chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[2] = tracked
+                args[4] = (args[4] as Int) and 0x380.inv()
+                chain.proceed(args)
+            }
+        }
+
+        fun visible(): Boolean = placements.keys.any { coordinates ->
+            runCatching {
+                if (attached.invoke(coordinates) != true) return@runCatching false
+                val rect = bounds.invoke(null, coordinates, true)
+                val (left, top, right, bottom) = edges.map { it.getFloat(rect) }
+                right > left && bottom > top
+            }.getOrDefault(false)
+        }
+    }
+
+    private class GrokInput(private val loader: ClassLoader, private val api: HostApi) {
         private val modifier = loader.loadClass("androidx.compose.ui.Modifier")
         private val callbackType = loader.loadClass("kotlin.jvm.functions.Function1")
         private val unit = loader.loadClass("kotlin.Unit").getField("a").get(null)
@@ -64,65 +126,138 @@ internal object TwitterHomeBar {
         private val bounds = layout.getMethod("f", coordinateType, Boolean::class.javaPrimitiveType!!)
         private val bottom = loader.loadClass("androidx.compose.ui.geometry.b").getField("d")
         private val positioned = layout.getMethod("t", modifier, callbackType)
-        private val padding = loader.loadClass("androidx.compose.foundation.layout.c").getMethod("I", modifier,
-            Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
-            Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!)
-        private val tag = loader.loadClass("androidx.compose.ui.platform.i0").getDeclaredMethod("w", modifier, String::class.java)
-        private val input = loader.loadClass("ai.x.grok.conversation.input.i1")
-            .getDeclaredMethod("invoke", Any::class.java, Any::class.java)
-        private val scope = ThreadLocal<Boolean>()
+        private val placed = layout.getMethod("q", modifier, callbackType)
+        private val emptyModifier = loader.loadClass("androidx.compose.ui.p").getField("a").get(null)
+        private val then = modifier.getMethod("S", modifier)
+        private val paddingValues = loader.loadClass("androidx.compose.foundation.layout.b3")
+        private val padding = loader.loadClass("androidx.compose.foundation.layout.c")
+            .getMethod("D", paddingValues, modifier)
+        private val composer = loader.loadClass("androidx.compose.runtime.Composer")
+        private val inputContainer = loader.loadClass("ai.x.grok.conversation.input.n").declaredMethods.single {
+            it.name == "l" && it.parameterCount == 48 && it.parameterTypes[4] == modifier &&
+                it.parameterTypes[41] == composer
+        }
+        private val materialize = loader.loadClass("androidx.compose.ui.a").getDeclaredMethod("d", composer, modifier)
+        private val combined = loader.loadClass("androidx.compose.ui.j")
+        private val outerModifier = combined.getField("a")
+        private val fillWidth = loader.loadClass("androidx.compose.foundation.layout.p2")
+        private val fillFraction = fillWidth.getField("a")
+        private val fills = fillWidth.getField("b")
+        private val scope = ThreadLocal<Any>()
         private val state = api.newState.newInstance(0)
-        private val callback = Proxy.newProxyInstance(loader, arrayOf(callbackType), this)
-        private var coordinates: WeakReference<Any>? = null
+        private var anchor: WeakReference<Any>? = null
+        private var surface: WeakReference<Any>? = null
+        private val anchorCallback = observe("anchor") { anchor = WeakReference(it) }
+        private val surfaceCallback = observe("surface") { surface = WeakReference(it) }
+        private var measuredLift = 0
+        private val clearanceModifier by lazy {
+            val insets = Proxy.newProxyInstance(loader, arrayOf(paddingValues)) { proxy, method, args ->
+                when (method.name) {
+                    "a" -> {
+                        val value = api.readState.invoke(state) as Int
+                        if (measuredLift != value) {
+                            measuredLift = value
+                            binding?.schedule()
+                        }
+                        value / 100f
+                    }
+                    "b", "c", "d" -> 0f
+                    "equals" -> proxy === args?.get(0)
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "toString" -> "SuperLiquid X Grok bottom padding"
+                    else -> error("Unexpected padding method: ${method.name}")
+                }
+            }
+            val outer = positioned.invoke(null, emptyModifier, anchorCallback)
+            val padded = padding.invoke(null, insets, outer)
+            placed.invoke(null, padded, surfaceCallback)
+        }
         private var lift = 0
+        private var lastGap: Int? = null
+        private var lastMeasuredLift = 0
+        private var loggedSurface = false
+
+        private fun isSurfaceModifier(native: Any): Boolean {
+            if (!combined.isInstance(native)) return false
+            var first = outerModifier.get(native)
+            while (combined.isInstance(first)) first = outerModifier.get(first)
+            return fillWidth.isInstance(first) && fillFraction.getFloat(first) == 1f && fills.getBoolean(first)
+        }
 
         fun install() {
-            LiquidGlassModule.hookIntercept(input) { chain ->
+            LiquidGlassModule.hookIntercept(inputContainer) { chain ->
                 if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
                 val previous = scope.get()
-                scope.set(true)
+                scope.set(chain.args[41])
                 try { chain.proceed() } finally {
                     if (previous == null) scope.remove() else scope.set(previous)
                 }
             }
-            LiquidGlassModule.hookIntercept(tag) { chain ->
-                if (scope.get() != true || chain.args[1] != "chat_text_input") return@hookIntercept chain.proceed()
-                val adjusted = runCatching {
-                    val dp = (api.readState.invoke(state) as Int) / 100f
-                    val outer = positioned.invoke(null, chain.args[0], callback)
-                    if (dp > 0f) padding.invoke(null, outer, 0f, 0f, 0f, dp, 0) else outer
-                }.getOrNull() ?: return@hookIntercept chain.proceed()
-                chain.proceed(arrayOf(adjusted, chain.args[1]))
+            LiquidGlassModule.hookIntercept(materialize) { chain ->
+                val activeComposer = scope.get() ?: return@hookIntercept chain.proceed()
+                if (chain.args[0] !== activeComposer) return@hookIntercept chain.proceed()
+                val native = chain.args[1] ?: return@hookIntercept chain.proceed()
+                val decorated = runCatching {
+                    if (isSurfaceModifier(native)) then.invoke(clearanceModifier, native) else null
+                }
+                    .onFailure { LiquidGlassModule.logErr("X Grok surface clearance unavailable", it) }
+                    .getOrNull() ?: return@hookIntercept chain.proceed()
+                scope.remove()
+                if (!loggedSurface) {
+                    loggedSurface = true
+                    LiquidGlassModule.log(Log.INFO, "X Grok composer outer surface hooked")
+                }
+                chain.proceed(arrayOf(activeComposer, decorated))
             }
         }
 
-        fun update(glassTop: Int?, density: Float) {
-            val inputBottom = if (glassTop == null) null else runCatching {
-                val value = coordinates?.get() ?: return@runCatching null
-                if (attached.invoke(value) != true) return@runCatching null
-                bottom.getFloat(bounds.invoke(null, value, false)).takeIf { it.isFinite() }
-            }.getOrNull()
+        private fun bottomOf(reference: WeakReference<Any>?): Float? = runCatching {
+            val value = reference?.get() ?: return@runCatching null
+            if (attached.invoke(value) != true) return@runCatching null
+            bottom.getFloat(bounds.invoke(null, value, false)).takeIf { it.isFinite() }
+        }.getOrNull()
+
+        fun update(glassTop: Float?, density: Float) {
+            val inputBottom = if (glassTop == null) null else bottomOf(anchor)
+            if (glassTop != null && inputBottom == null) return
             val next = if (glassTop != null && inputBottom != null) {
-                ((inputBottom - glassTop + 4f * density) / density * 100f).roundToInt().coerceIn(0, 9600)
+                val liftPx = BottomClearance.lift(inputBottom, glassTop - GROK_GLASS_GAP_DP * density, 1f,
+                    GlassConfig.twitterGrokLiftDp * density)
+                kotlin.math.ceil(liftPx / density * 100f).toInt()
             } else 0
-            if (next == lift) return
-            api.writeState.invoke(state, next)
-            lift = next
-            LiquidGlassModule.log(Log.INFO, "X Grok input clearance=${next / 100f}dp")
+            val surfaceBottom = if (glassTop == null) null else bottomOf(surface)
+            val gap = if (glassTop != null && surfaceBottom != null) (glassTop - surfaceBottom).roundToInt() else null
+            if (next != lift) {
+                api.writeState.invoke(state, next)
+                lift = next
+            } else if (gap == lastGap && measuredLift == lastMeasuredLift) return
+            lastGap = gap
+            lastMeasuredLift = measuredLift
+            LiquidGlassModule.log(Log.INFO, "X Grok composer lift=${next / 100f}dp measured=${measuredLift / 100f}dp; " +
+                "anchorBottom=$inputBottom surfaceBottom=$surfaceBottom glassTop=$glassTop gapPx=$gap")
         }
 
-        override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? = when (method.name) {
-            "invoke" -> { args?.get(0)?.let { coordinates = WeakReference(it) }; unit }
-            "equals" -> proxy === args?.get(0)
-            "hashCode" -> System.identityHashCode(proxy)
-            "toString" -> "SuperLiquid X Grok input coordinates"
-            else -> null
-        }
+        private fun observe(label: String, record: (Any) -> Unit): Any =
+            Proxy.newProxyInstance(loader, arrayOf(callbackType)) { proxy, method, args ->
+                when (method.name) {
+                    "invoke" -> {
+                        args?.get(0)?.let(record)
+                        binding?.schedule()
+                        unit
+                    }
+                    "equals" -> proxy === args?.get(0)
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "toString" -> "SuperLiquid X Grok input $label"
+                    else -> null
+                }
+            }
     }
 
     private class Slot(val api: HostApi) : InvocationHandler {
         val state = api.newState.newInstance(0)
         var model: Model? = null
+        var activity: WeakReference<Activity>? = null
+        var night: Boolean? = null
         var suppressed = false
         var compactHeight: Any? = null
         var keepNativeReserve = false
@@ -209,6 +344,15 @@ internal object TwitterHomeBar {
         val writeState = state.getMethod("k", int)
         val stateValue = type("androidx.compose.runtime.i3").getMethod("getValue")
         val click = function1.getMethod("invoke", Any::class.java)
+        private val contextLocal = runCatching {
+            type("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt")
+                .getDeclaredField("b").apply { isAccessible = true }.get(null)
+        }.getOrNull()
+        private val consume = runCatching { composer.getMethod("m", type("androidx.compose.runtime.g2")) }.getOrNull()
+        private val theme = runCatching {
+            type("com.x.compose.theme.e").getDeclaredMethod("d", type("androidx.compose.runtime.Composer"))
+                .apply { isAccessible = true }
+        }.getOrNull()
 
         init {
             slot.getDeclaredConstructor(landing, bool, Map::class.java, tab, upload,
@@ -216,6 +360,32 @@ internal object TwitterHomeBar {
         }
 
         fun isRegular(target: Any) = branch.getByte(target).toInt() == 6
+
+        fun updateAppearance(slot: Slot, currentComposer: Any) {
+            val consumeLocal = consume
+            if (slot.activity?.get() == null && contextLocal != null && consumeLocal != null) {
+                var context = runCatching { consumeLocal.invoke(currentComposer, contextLocal) as? Context }.getOrNull()
+                while (context is ContextWrapper && context !is Activity) {
+                    val base = context.baseContext
+                    if (base === context) break
+                    context = base
+                }
+                if (context is Activity) {
+                    slot.activity = WeakReference(context)
+                    binding?.schedule()
+                }
+            }
+            val value = runCatching { (theme?.invoke(null, currentComposer) as? Enum<*>)?.name }.getOrNull()
+            val night = when (value) {
+                "STANDARD" -> false
+                "DIM", "LIGHTS_OUT" -> true
+                else -> null
+            }
+            if (slot.night != night) {
+                slot.night = night
+                binding?.schedule()
+            }
+        }
 
         fun model(target: Any): Model? {
             if (hiddenArg.getBoolean(target) || !idleUpload.isInstance(uploadArg.get(target))) return null
@@ -319,6 +489,8 @@ internal object TwitterHomeBar {
             if (pass == null || pass.slot != null || pass.composer !== chain.args[2] ||
                 chain.args[3] != 384 || chain.args[4] != 8) return@hookIntercept chain.proceed()
             val slot = api.rememberCompactSlot(pass.composer)
+            api.start.invoke(pass.composer, APPEARANCE_GROUP)
+            try { api.updateAppearance(slot, pass.composer) } finally { api.end.invoke(pass.composer, false) }
             pass.slot = slot
             slotsByComposer[pass.composer] = WeakReference(slot)
             if (slot.model != pass.model) {
@@ -403,6 +575,9 @@ internal object TwitterHomeBar {
             TwitterPublishGlass.install(loader)
             runCatching { installDrawer(loader) }
                 .onFailure { LiquidGlassModule.logErr("X drawer state unavailable", it) }
+            runCatching { PostDetail(loader).also { it.install() } }
+                .onSuccess { postDetail = it }
+                .onFailure { LiquidGlassModule.logErr("X PostDetail hook unavailable", it) }
             try {
                 installCompact(loader, api)
             } catch (error: Throwable) {
@@ -436,6 +611,7 @@ internal object TwitterHomeBar {
                     val existing = api.remembered.invoke(composer)
                     val slot = if (existing === api.empty) Slot(api).also { api.remember.invoke(composer, it.observer) }
                         else Proxy.getInvocationHandler(existing) as Slot
+                    api.updateAppearance(slot, composer)
                     val changed = slot.model != model
                     slot.model = model
                     val pass = ChromePass(composer,
@@ -480,19 +656,28 @@ internal object TwitterHomeBar {
     }
 
     @JvmStatic fun onHomeResume(activity: Activity) {
-        if (binding?.activity === activity) { binding?.schedule(); return }
-        binding?.close()
+        val root = activity.findViewById<FrameLayout>(android.R.id.content)
+        val current = binding
+        if (current != null && current.matches(activity, root)) {
+            current.resume()
+            return
+        }
         binding = null
+        current?.close()
         val version = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode }.getOrNull()
-        if (version != VERSION) return
-        val root = activity.findViewById<FrameLayout>(android.R.id.content) ?: return
+        if (version != VERSION || root == null) return
         binding = Binding(activity, root, ++bindingSequence).also { it.schedule() }
     }
 
     @JvmStatic fun onPause(activity: Activity) {
+        binding?.takeIf { it.activity === activity }?.pause()
+    }
+
+    @JvmStatic fun onDestroy(activity: Activity) {
         if (binding?.activity !== activity) return
-        binding?.close()
+        val current = binding
         binding = null
+        current?.close()
     }
 
     @JvmStatic fun refreshConfig() {
@@ -505,6 +690,7 @@ internal object TwitterHomeBar {
         private var slot: Slot? = null
         private var mountSequence = 0
         private var rendererDrawn = false
+        private var redrawStartedAt: Long? = null
         private var ready = false
         private var retryAt = 0L
         private var requestedAt = 0L
@@ -515,17 +701,43 @@ internal object TwitterHomeBar {
         private var confirmed = false
         private var stage: String? = null
         private var configDirty = false
+        private var resumed = true
         private val observer = root.viewTreeObserver
         private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { schedule() }
         private var drawerOpen = false
-        private val drawerGuard = ViewTreeObserver.OnPreDrawListener { updateDrawer(); true }
+        private var postDetailVisible = false
+        private var videoSeenAt: Long? = null
+        private val videoBounds = Rect()
+
+        private fun canSampleVideoBackground(): Boolean {
+            val now = SystemClock.uptimeMillis()
+            if (hasVisibleVideoSurface(root)) videoSeenAt = now
+            return videoSeenAt?.let { now - it >= VIDEO_SAMPLING_QUIET_MS } ?: true
+        }
+
+        private fun hasVisibleVideoSurface(view: View): Boolean {
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return false
+            return when (view) {
+                is SurfaceView, is TextureView -> view.getGlobalVisibleRect(videoBounds)
+                is ViewGroup -> (0 until view.childCount).any { hasVisibleVideoSurface(view.getChildAt(it)) }
+                else -> false
+            }
+        }
+        private val screenGuard = ViewTreeObserver.OnPreDrawListener {
+            if (resumed) {
+                updateDrawer()
+                updatePostDetail()
+                dock?.updateVideoSampling()
+            }
+            true
+        }
         private val pulse = object : Runnable {
             override fun run() {
                 try { update() } catch (error: Throwable) {
                     fallback("renderer or host state failed")
                     LiquidGlassModule.logErr("X glass update failed", error)
                 } finally {
-                    if (binding === this@Binding) main.postDelayed(this, GUARD_MS)
+                    if (binding === this@Binding && isInteractive()) main.postDelayed(this, GUARD_MS)
                 }
             }
         }
@@ -533,20 +745,55 @@ internal object TwitterHomeBar {
         init {
             root.addOnAttachStateChangeListener(this)
             observer.addOnWindowFocusChangeListener(focusListener)
-            observer.addOnPreDrawListener(drawerGuard)
+            observer.addOnPreDrawListener(screenGuard)
             report("binding started; focused=${root.hasWindowFocus()}")
         }
 
-        fun schedule() { main.removeCallbacks(pulse); main.post(pulse) }
+        fun matches(candidate: Activity, content: FrameLayout?) = activity === candidate && root === content
+
+        fun resume() {
+            resumed = true
+            if (confirmed) report("activity resumed; patrolling retained handoff")
+            schedule()
+        }
+
+        fun pause() {
+            resumed = false
+            redrawStartedAt = null
+            main.removeCallbacks(pulse)
+            if (canRetainHandoff()) {
+                trace("activity paused; retaining confirmed handoff")
+            } else {
+                trace("activity paused; no valid confirmed handoff")
+                clear()
+            }
+        }
+
+        fun schedule() {
+            main.removeCallbacks(pulse)
+            if (resumed) main.post(pulse)
+        }
 
         fun refresh() {
             retryAt = 0L
             configDirty = true
-            schedule()
+            if (resumed) schedule()
+            else if (!canRetainHandoff()) clear()
+        }
+
+        private fun isInteractive() = resumed && root.hasWindowFocus()
+
+        private fun canRetainHandoff(): Boolean {
+            val active = slot ?: return false
+            val current = dock ?: return false
+            return confirmed && active in slots && active.model != null && active.requested &&
+                root.isAttachedToWindow && current.page.parent === root && GlassConfig.enabled &&
+                current.extreme == GlassConfig.extremePerformance && !current.failed()
         }
 
         fun canSuppress(candidate: Slot): Boolean = ready && slot === candidate && GlassConfig.enabled &&
-            GlassConfig.extremePerformance == dock?.extreme && root.isAttachedToWindow && root.hasWindowFocus()
+            GlassConfig.extremePerformance == dock?.extreme && root.isAttachedToWindow &&
+            (isInteractive() || canRetainHandoff())
 
         private fun updateDrawer() {
             val state = drawerState?.get()
@@ -561,14 +808,39 @@ internal object TwitterHomeBar {
             schedule()
         }
 
+        private fun updatePostDetail() {
+            val visible = postDetail?.visible() == true
+            if (postDetailVisible == visible) return
+            postDetailVisible = visible
+            if (visible) {
+                dock?.setPresented(false, concealed = true)
+                grokInput?.update(null, root.resources.displayMetrics.density)
+            }
+            report("PostDetail ${if (visible) "entered; glass concealed" else "exited; resyncing dock"}")
+            schedule()
+        }
+
         private fun update() {
-            val candidates = slots.filter { it.model != null }
+            if (!isInteractive()) {
+                if (canRetainHandoff()) {
+                    trace("waiting: X window not focused; retaining confirmed handoff")
+                } else {
+                    trace("waiting: X window not focused; no valid confirmed handoff")
+                    clear()
+                }
+                return
+            }
+            updateDrawer()
+            updatePostDetail()
+            val eligible = slots.filter { it.model != null }
+            val owned = eligible.filter { it.activity?.get() === activity }
+            val candidates = owned.ifEmpty { eligible.filter { it.activity == null } }
             val next = candidates.singleOrNull()
             val model = next?.model
             val page = (0 until root.childCount).map(root::getChildAt).filterIsInstance<ViewGroup>()
                 .singleOrNull { it.javaClass.name == "androidx.compose.ui.platform.ComposeView" && it.isShown }
             val blocked = when {
-                next == null || model == null -> "eligible Compose slots=${candidates.size}"
+                next == null || model == null -> "eligible Compose slots=${candidates.size}/${eligible.size} for current activity"
                 page == null -> "Compose page unavailable"
                 !GlassConfig.enabled -> "disabled"
                 !root.isAttachedToWindow -> "window detached"
@@ -586,11 +858,8 @@ internal object TwitterHomeBar {
                 trace("clearing: Compose slot, page, or renderer changed")
                 clear()
             }
-            if (!root.hasWindowFocus()) {
-                dock?.setPresented(false)
-                if (requestedAt > 0L) report("handoff interrupted by window focus loss; ${evidence(now)}")
-                releaseSuppression()
-                trace("waiting: X window not focused")
+            if (postDetailVisible) {
+                trace("hidden: PostDetail")
                 return
             }
             if (now < retryAt) {
@@ -603,20 +872,50 @@ internal object TwitterHomeBar {
                 mountSequence++
                 report("renderer mounted; path=${if (next.compactHeight != null) "56dp" else "80dp"}; extreme=${it.extreme}")
             }
-            current.update(model, configDirty)
+            val night = next.night ?: (root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES)
+            RuntimeTabCatalog.reportTwitterNight(activity, night)
+            current.update(model, configDirty, night)
             configDirty = false
             val drawn = current.drawn()
-            if (current.failed() || (!drawn && now - current.createdAt >= DRAW_TIMEOUT_MS)) {
-                fallback(if (confirmed) "renderer lost; native restored" else "renderer never became ready; native kept")
+            if (current.failed()) {
+                fallback(if (confirmed) "renderer failed; native restored" else "renderer unavailable; native kept")
                 return
             }
-            val hidden = drawn && next.requested && next.isHidden
-            val presented = hidden && next.hostVisible && !drawerOpen
-            current.setPresented(presented, concealed = drawerOpen)
+            if (drawn) {
+                redrawStartedAt?.let { report("renderer redrawn after ${now - it} ms") }
+                redrawStartedAt = null
+            } else if (rendererDrawn) {
+                val since = redrawStartedAt ?: now.also {
+                    redrawStartedAt = it
+                    report("renderer awaiting redraw; retaining existing handoff")
+                }
+                if (now - since >= DRAW_TIMEOUT_MS) {
+                    fallback("renderer redraw timed out; native restored")
+                    return
+                }
+                current.requestRedraw()
+            } else if (now - current.createdAt >= DRAW_TIMEOUT_MS) {
+                fallback("renderer never became ready; native kept")
+                return
+            }
+            val hidden = (drawn || rendererDrawn) && next.requested && next.isHidden
             val ime = root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-            val grokTop = if (presented && !ime && model.selected.name == "GROK") current.topInWindow() else null
-            grokInput?.update(grokTop, root.resources.displayMetrics.density)
-            if (!drawn) {
+            val concealed = drawerOpen || ime
+            val compact = current.extreme && !next.hostVisible && !concealed
+            val presented = hidden && (next.hostVisible || compact) && !concealed
+            current.setCompact(compact)
+            current.setPresented(presented, concealed)
+            current.updateAction(if (concealed || (!hidden && !(ready && next.requested))) null else when (model.selected.name) {
+                "HOME", "EXPLORE", "NOTIFICATIONS" -> TwitterPublishGlass.Action.POST
+                "DM" -> TwitterPublishGlass.Action.MESSAGE
+                else -> null
+            }, night)
+            val grokPresented = presented && model.selected.name == "GROK"
+            if (!grokPresented || drawn) {
+                grokInput?.update(if (grokPresented) current.topInWindow() else null, root.resources.displayMetrics.density)
+            }
+            if (!drawn && !rendererDrawn) {
                 trace("waiting: renderer first draw")
                 return
             }
@@ -654,6 +953,8 @@ internal object TwitterHomeBar {
                 }
                 trace(when {
                     drawerOpen -> "hidden: drawer open"
+                    ime -> "hidden: keyboard open"
+                    compact -> "presented: compact ${model.selected.name}"
                     next.hostVisible -> "presented: ${model.selected.name}"
                     else -> "hidden: host visibility off"
                 })
@@ -712,28 +1013,31 @@ internal object TwitterHomeBar {
                 dock?.close()
                 dock = null
                 rendererDrawn = false
+                redrawStartedAt = null
             }
         }
 
         fun close() {
+            resumed = false
             main.removeCallbacks(pulse)
             root.removeOnAttachStateChangeListener(this)
             val currentObserver = root.viewTreeObserver
             setOf(observer, currentObserver).filter { it.isAlive }.forEach {
                 it.removeOnWindowFocusChangeListener(focusListener)
-                it.removeOnPreDrawListener(drawerGuard)
+                it.removeOnPreDrawListener(screenGuard)
             }
-            trace("binding stopped: activity paused or root detached")
+            trace("binding stopped: activity destroyed or content replaced/detached")
             clear()
         }
 
         override fun onViewAttachedToWindow(view: View) { schedule() }
-        override fun onViewDetachedFromWindow(view: View) { onPause(activity) }
+        override fun onViewDetachedFromWindow(view: View) { onDestroy(activity) }
 
         private fun activate(tab: Enum<*>) {
             val active = slot ?: return
             val model = active.model ?: return
-            if (!canSuppress(active) || !active.hostVisible || drawerOpen) return
+            if (!isInteractive() || !canSuppress(active) ||
+                (!active.hostVisible && dock?.extreme != true) || drawerOpen || postDetailVisible) return
             try {
                 if (active.requested && active.isHidden && model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
             } catch (error: Throwable) {
@@ -750,13 +1054,13 @@ internal object TwitterHomeBar {
             val extreme = GlassConfig.extremePerformance
             private var interactive = false
             private val mount = object : FrameLayout(context) {
-                override fun dispatchTouchEvent(event: MotionEvent): Boolean = interactive && super.dispatchTouchEvent(event)
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+                    interactive && owner.isInteractive() && super.dispatchTouchEvent(event)
             }.apply { clipChildren = false; clipToPadding = false }
             private val lane = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
             private val row = object : LinearLayout(context) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean = !extreme && super.dispatchTouchEvent(event)
             }.apply { orientation = LinearLayout.HORIZONTAL }
-            private val night get() = context.resources.configuration.uiMode and 0x30 == 0x20
             private val cells = model.tabs.associate { tab ->
                 tab.value to Cell(owner.activity, tab).apply {
                     setOnClickListener { owner.activate(tab.value) }
@@ -765,13 +1069,16 @@ internal object TwitterHomeBar {
             }
             private var standard: LiquidGlassInstaller.StandardTabBinding? = null
             private var glasmio: GlasmioNavigationInstaller? = null
-            private var publish: TwitterPublishGlass.Binding? = null
+            private val actions = mutableMapOf<TwitterPublishGlass.Action, TwitterPublishGlass.Binding>()
+            private val samplingGuard = java.util.function.BooleanSupplier { owner.canSampleVideoBackground() }
+            private var sampling = true
             private var installed = false
-            private var standardTop = 0
+
+            init { Backdrop.setSamplingGuard(page, samplingGuard) }
 
             private fun dp(value: Number) = (value.toFloat() * density).roundToInt()
 
-            fun update(model: Model, refresh: Boolean) {
+            fun update(model: Model, refresh: Boolean, night: Boolean) {
                 model.tabs.forEach { tab -> cells.getValue(tab.value).update(tab.badge, tab.value == model.selected, night) }
                 if (!installed) {
                     setPresented(false)
@@ -815,25 +1122,33 @@ internal object TwitterHomeBar {
                     } ?: -1
                     glasmio?.show(true, true, night, bottom, offsetX.coerceIn(-maxOffset, maxOffset),
                         GlassConfig.widthScale, GlassConfig.pillScale, selection = selectedIndex)
+                    if (refresh) (glasmio?.activePanel() as? GlasmioPanel)?.refreshTabContent()
                 } else {
                     val maxWidth = (laneWidth - dp(16)).coerceAtLeast(1)
                     val width = (dp(82 * TabBarBridge.tabCount(row) + 8) * GlassConfig.widthScale).roundToInt().coerceIn(1, maxWidth)
                     val height = dp(52)
                     val left = ((laneWidth - width) / 2 + offsetX).coerceIn(0, laneWidth - width)
-                    standardTop = root.height - height - bottom
-                    standard?.layout(left, standardTop, width, height, night)
+                    standard?.layout(left, root.height - height - bottom, width, height, night)
+                }
+                updateVideoSampling()
+            }
+
+            fun updateVideoSampling() {
+                val enabled = samplingGuard.getAsBoolean()
+                glasmio?.setSamplingEnabled(enabled)
+                if (enabled != sampling) {
+                    sampling = enabled
+                    standard?.setSamplingEnabled(enabled)
+                    actions.values.forEach { it.setSamplingEnabled(enabled) }
+                    LiquidGlassModule.log(Log.INFO, "X dock background sampling ${if (enabled) "resumed: video surfaces absent for ${VIDEO_SAMPLING_QUIET_MS}ms" else "paused: video surface or replacement guard"}")
                 }
             }
 
-            fun topInWindow(): Int? {
-                val position = IntArray(2)
-                if (!extreme) {
-                    root.getLocationInWindow(position)
-                    return position[1] + standardTop
-                }
-                val panel = glasmio?.activePanel() ?: return null
-                panel.getLocationInWindow(position)
-                return position[1]
+            fun topInWindow(): Float? = standard?.topInWindow()
+                ?: (glasmio?.activePanel() as? GlasmioPanel)?.navigationTopInWindow()
+
+            fun setCompact(compact: Boolean) {
+                (glasmio?.activePanel() as? GlasmioPanel)?.setNativeCompact(compact)
             }
 
             fun setPresented(active: Boolean, concealed: Boolean = false) {
@@ -842,26 +1157,43 @@ internal object TwitterHomeBar {
                 if (mount.alpha != alpha) mount.alpha = alpha
                 mount.importantForAccessibility = if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                if (active) {
-                    val action = publish ?: TwitterPublishGlass.Binding(root, page, extreme).also { publish = it }
-                    action.update()
-                } else {
-                    publish?.close()
-                    publish = null
+                if (concealed) clearAction()
+            }
+
+            fun updateAction(kind: TwitterPublishGlass.Action?, night: Boolean) {
+                actions.forEach { (action, binding) -> binding.setActive(action == kind) }
+                if (kind == null) return
+                val action = actions.getOrPut(kind) {
+                    TwitterPublishGlass.Binding(root, page, kind, night, extreme)
                 }
+                action.setActive(true)
+                action.setNight(night)
+                action.setSamplingEnabled(sampling)
+                action.update()
+            }
+
+            private fun clearAction() {
+                actions.values.forEach { it.close() }
+                actions.clear()
             }
 
             fun drawn(): Boolean = if (extreme) {
                 (glasmio?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
             } else standard?.hasDrawn() == true
 
+            fun requestRedraw() {
+                standard?.refresh()
+                mount.postInvalidateOnAnimation()
+            }
+
             fun failed(): Boolean = if (extreme) glasmio?.hasFailed() == true else standard?.isFailed() == true
 
             fun close() {
-                publish?.close()
+                clearAction()
                 standard?.close()
                 glasmio?.close()
                 root.removeView(mount)
+                Backdrop.setSamplingGuard(page, null)
             }
         }
     }
@@ -874,17 +1206,26 @@ internal object TwitterHomeBar {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var badge = -1
         private var dark = false
+        private var selectedTint = 0
 
         init { isFocusable = true; contentDescription = title }
 
         fun update(count: Int, selected: Boolean, night: Boolean) {
-            if (isSelected == selected && badge == count && dark == night) return
+            val color = GlassConfig.twitterSelectedIconDefault(night)
+            val tint = GlassConfig.selectedIconColor(0)
+            if (isSelected == selected && badge == count && dark == night && selectedTint == tint) return
             isSelected = selected
             badge = count
             dark = night
-            val color = if (night) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
             icon.setTint(color)
-            selectedIcon.setTint(color)
+            if (tint == 0) {
+                if (selectedTint != 0) selectedIcon.clearColorFilter()
+                selectedIcon.setTint(color)
+            } else if (selectedTint != tint) {
+                selectedIcon.setTintList(null)
+                selectedIcon.setColorFilter(TabIconTint.artworkFilter(selectedIcon, resources, tint))
+            }
+            selectedTint = tint
             contentDescription = title
             stateDescription = if (count > 0) count.toString() else null
             invalidate()

@@ -10,7 +10,6 @@ import kotlin.math.roundToInt
 internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, val extremeMode: Boolean) {
     private val layer = FrameLayout(root.context).apply { clipChildren = false; clipToPadding = false }
     private val strip = LinearLayout(root.context).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
-    private val stockPosition = IntArray(2)
     private val rootPosition = IntArray(2)
     private var standard: LiquidGlassInstaller.StandardTabBinding? = null
     private var extreme: GlasmioNavigationInstaller? = null
@@ -43,14 +42,13 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
             player.close()
             throw failure
         }
-        dock.row.getLocationInWindow(stockPosition)
         root.getLocationInWindow(rootPosition)
         val insets = root.rootWindowInsets
         val nav = insets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars() or
             android.view.WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0
         val safeBottom = (root.height - nav).coerceAtLeast(1)
-        val stockBottom = (stockPosition[1] - rootPosition[1] + dock.row.height + dock.appliedLift)
-            .coerceAtMost(safeBottom)
+        val stockBottom = (BottomClearance.edge(dock.row, dock.row.height) - rootPosition[1] + dock.liftInWindow())
+            .roundToInt().coerceAtMost(safeBottom)
         val bottom = (stockBottom - offset(GlassConfig.barOffsetDp)).coerceIn(1, safeBottom)
         val offsetX = offset(GlassConfig.barOffsetXDp)
         val scale = GlassConfig.pillScale.takeIf { it.isFinite() }?.coerceIn(.1f, 3f) ?: 1f
@@ -88,6 +86,8 @@ internal class QqMusicGlass(private val root: FrameLayout, dock: QqMusicDock, va
     fun failed(): Boolean = standard?.isFailed() == true || extreme?.hasFailed() == true
     fun drawn(): Boolean = standard?.hasDrawn() == true ||
         (extreme?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
+    fun topInWindow(): Float? = standard?.topInWindow()
+        ?: (extreme?.activePanel() as? GlasmioPanel)?.navigationTopInWindow()
     fun close() {
         player.close()
         standard?.close()

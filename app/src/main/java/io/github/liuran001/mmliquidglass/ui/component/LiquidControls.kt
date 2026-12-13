@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackground
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
+import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
@@ -27,6 +29,8 @@ import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -39,6 +43,7 @@ internal fun ManagerDetailPage(content: @Composable () -> Unit) {
         val background = LocalGlassColors.current.groupedBackground.copy(alpha = 1f)
         CompositionLocalProvider(LocalBlurBackdrop provides page) {
             Box(Modifier.fillMaxSize().glassBackdropSource(page).trackBackdropPosition(page).background(background)) {
+                CustomBackgroundImage(Modifier.matchParentSize())
                 content()
             }
         }
@@ -53,6 +58,7 @@ internal fun LiquidScene(opaque: Boolean = false, content: @Composable () -> Uni
         modifier = Modifier.fillMaxSize().then(if (opaque) Modifier.background(surface) else Modifier),
         sampledContent = {
             Box(Modifier.matchParentSize().background(surface)) {
+                CustomBackgroundImage(Modifier.matchParentSize())
                 if (lightEffects) BgEffectBackground(
                     dynamicBackground = true, modifier = Modifier.matchParentSize(), isFullSize = true,
                 ) {}
@@ -125,14 +131,21 @@ internal fun LiquidDropdown(
 
 @Composable
 internal fun LiquidSwitchPreference(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit,
-    summary: String? = null, startAction: (@Composable () -> Unit)? = null) {
-    LiquidPreference(title, summary, startAction, trailing = { GlasmioSwitch(checked, onCheckedChange) })
+    summary: String? = null, startAction: (@Composable () -> Unit)? = null, enabled: Boolean = true) {
+    LiquidPreference(title, summary, startAction, trailing = { ManagerGlassSwitch(checked, onCheckedChange, enabled) })
+}
+
+@Composable
+internal fun ManagerGlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    GlasmioSwitch(checked, onCheckedChange, enabled = enabled)
 }
 
 @Composable internal fun isLiquidTheme() = LocalUiMode.current == UiMode.LiquidGlass
 
 @Composable internal fun ManagerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    if (isLiquidTheme()) LiquidCard(modifier, content) else Card(modifier = modifier, content = content)
+    if (isLiquidTheme()) LiquidCard(modifier, content) else Card(modifier = modifier,
+        colors = CardDefaults.defaultColors(color = interfaceSurface(MiuixTheme.colorScheme.surfaceContainer)),
+        content = content)
 }
 
 @Composable internal fun ManagerArrow(title: String, summary: String? = null, startAction: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
@@ -148,10 +161,10 @@ internal fun LiquidSwitchPreference(title: String, checked: Boolean, onCheckedCh
 }
 
 @Composable internal fun ManagerSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit,
-    summary: String? = null, startAction: (@Composable () -> Unit)? = null) {
-    if (isLiquidTheme()) LiquidSwitchPreference(title, checked, onCheckedChange, summary, startAction)
+    summary: String? = null, startAction: (@Composable () -> Unit)? = null, enabled: Boolean = true) {
+    if (isLiquidTheme()) LiquidSwitchPreference(title, checked, onCheckedChange, summary, startAction, enabled)
     else SwitchPreference(title = title, checked = checked, onCheckedChange = onCheckedChange,
-        summary = summary, startAction = { startAction?.invoke() })
+        summary = summary, startAction = { startAction?.invoke() }, enabled = enabled)
 }
 
 @Composable internal fun ManagerSegments(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit) {

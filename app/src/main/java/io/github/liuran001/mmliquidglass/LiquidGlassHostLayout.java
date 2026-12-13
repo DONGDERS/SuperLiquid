@@ -168,6 +168,15 @@ final class LiquidGlassHostLayout extends FrameLayout {
         return super.drawChild(canvas, child, drawingTime);
     }
 
+    Float tabTopInWindow() {
+        if (usesExtremePanel()) {
+            return extremePanel instanceof GlasmioPanel panel ? panel.navigationTopInWindow() : null;
+        }
+        View background = getChildAt(0);
+        return background instanceof LiquidGlassPanel glass && glass.hasDrawnGlass()
+                ? BottomClearance.standardTop(this) : null;
+    }
+
     boolean usesExtremePanel() {
         return extremeOwnsBar;
     }

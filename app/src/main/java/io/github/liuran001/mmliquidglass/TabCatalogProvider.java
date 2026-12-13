@@ -13,9 +13,10 @@ import java.util.HashSet;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** A supported host can report its own bottom bar and read its own preview rule. */
+/** A supported host can report the native tabs of its own bottom bar. */
 public final class TabCatalogProvider extends ContentProvider {
     public static final String REPORT = "report_tabs";
+    public static final String TWITTER_NIGHT = "twitter_night";
     public static final Uri URI = Uri.parse("content://" + BuildConfig.APPLICATION_ID + ".tab_catalog");
     /** A URI grant also makes this package visible to its recipient on Android 11+. */
     public static void grantHostVisibility(Context context) {
@@ -38,31 +39,20 @@ public final class TabCatalogProvider extends ContentProvider {
     }
     @Override public boolean onCreate() { return true; }
     @Override public Bundle call(String method, String appKey, Bundle extras) {
-        if (GlassPreviewConfig.METHOD.equals(method)) return readGlassPreview();
-        return reportTabs(method, appKey, extras);
-    }
-
-    private Bundle readGlassPreview() {
-        Context context = getContext();
-        if (context == null) return null;
-        try {
-            String pkg = getCallingPackage();
-            if (HostApp.forPackage(pkg) == null) return null;
-            if (context.getPackageManager().getPackageUid(pkg, 0) != Binder.getCallingUid()) return null;
-            long identity = Binder.clearCallingIdentity();
+        if (TWITTER_NIGHT.equals(method)) {
+            if (!"twitter".equals(appKey) || extras == null || !extras.containsKey(TWITTER_NIGHT)) return null;
+            String pkg = TabCatalogRules.packageFor(appKey);
+            Context context = getContext();
+            if (!pkg.equals(getCallingPackage()) || context == null) return null;
             try {
-                String config = GlassPreviewConfig.Companion.read(context, pkg);
-                if (config == null) return null;
-                Bundle response = new Bundle();
-                response.putString("config", config);
-                return response;
-            } finally {
-                Binder.restoreCallingIdentity(identity);
+                if (context.getPackageManager().getPackageUid(pkg, 0) != Binder.getCallingUid()) return null;
+                preferences(context).edit().putBoolean(TWITTER_NIGHT, extras.getBoolean(TWITTER_NIGHT)).apply();
+                return Bundle.EMPTY;
+            } catch (android.content.pm.PackageManager.NameNotFoundException absent) {
+                return null;
             }
-        } catch (Exception failure) {
-            android.util.Log.w("LiquidGlass", "glass preview config unavailable", failure);
-            return null;
         }
+        return reportTabs(method, appKey, extras);
     }
 
     private synchronized Bundle reportTabs(String method, String appKey, Bundle extras) {

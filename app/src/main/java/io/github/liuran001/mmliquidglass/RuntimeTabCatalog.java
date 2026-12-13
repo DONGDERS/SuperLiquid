@@ -36,6 +36,32 @@ final class RuntimeTabCatalog {
     });
     private RuntimeTabCatalog() {}
 
+    private static volatile Boolean sentTwitterNight;
+    private static volatile boolean reportingTwitterNight;
+    private static boolean attemptedTwitterNight;
+    private static long lastTwitterNightAttempt;
+
+    static void reportTwitterNight(Context context, boolean night) {
+        long now = SystemClock.uptimeMillis();
+        if (Boolean.valueOf(night).equals(sentTwitterNight) || reportingTwitterNight
+                || (attemptedTwitterNight == night && now - lastTwitterNightAttempt < 1500)) return;
+        reportingTwitterNight = true;
+        attemptedTwitterNight = night;
+        lastTwitterNightAttempt = now;
+        Context app = context.getApplicationContext();
+        IO.execute(() -> {
+            try {
+                Bundle extras = new Bundle();
+                extras.putBoolean(TabCatalogProvider.TWITTER_NIGHT, night);
+                if (app.getContentResolver().call(TabCatalogProvider.URI,
+                        TabCatalogProvider.TWITTER_NIGHT, "twitter", extras) != null) sentTwitterNight = night;
+            } catch (RuntimeException ignored) {
+            } finally {
+                reportingTwitterNight = false;
+            }
+        });
+    }
+
     /** Keep the pre-rewrite view order; hidden cells are still part of the catalog. */
     static List<View> nativeCells(ViewGroup row) {
         List<WeakReference<View>> known = NATIVE_ROWS.get(row);
@@ -122,12 +148,22 @@ final class RuntimeTabCatalog {
         try { return view.getResources().getResourceEntryName(view.getId()); }
         catch (RuntimeException ignored) { return Integer.toHexString(view.getId()); }
     }
+    private static final java.util.regex.Pattern TAB_DECORATION = java.util.regex.Pattern.compile(
+            "badge|unread|red_dot|reddot|bubble|promotion");
+
+    static boolean isTabDecoration(View view) {
+        return TAB_DECORATION.matcher(resourceName(view).toLowerCase(java.util.Locale.ROOT)).find();
+    }
+
+    static boolean isIdlefishTabAnimation(View view) {
+        return LiquidGlassModule.app() == HostApp.IDLEFISH && resourceName(view).equals("tab_icon_animation");
+    }
+
     private static void readings(View view, View cell, float x, float y, int depth,
             boolean badgeParent, List<TextReading> out) {
         if (view == null || depth > 10 || out.size() >= TabCatalogRules.MAX_CANDIDATES
                 || (view != cell && view.getVisibility() != View.VISIBLE)) return;
-        String name = resourceName(view).toLowerCase(java.util.Locale.ROOT);
-        boolean badge = badgeParent || name.matches(".*(?:badge|unread|red_dot|reddot|bubble|promotion).*");
+        boolean badge = badgeParent || isTabDecoration(view);
         float density = cell.getResources().getDisplayMetrics().density;
         String text = view instanceof TextView tv ? clean(tv.getText()) : "";
         if (!text.isEmpty() && view instanceof TextView tv) {
@@ -177,7 +213,7 @@ final class RuntimeTabCatalog {
         if (text.isEmpty()) return null;
         String selected = TabCatalogRules.chooseLabels(GlassConfig.key(), List.of(text)).get(0);
         for (TextReading reading : found) {
-            if (reading.view != null && selected.equals(reading.candidate.text())) return reading.view;
+            if (reading.view != null && !reading.candidate.badge() && selected.equals(reading.candidate.text())) return reading.view;
         }
         return null;
     }

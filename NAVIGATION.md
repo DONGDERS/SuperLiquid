@@ -52,8 +52,10 @@ fallback include retry counts, host calls, suppression attempts and the last
 native offset, so a skipped host recomposition can be distinguished from an
 offset that has not settled. Uploads and unrecognized layouts keep
 their native controls. The floating publish button is tracked at its native
-Compose bounds, including the current scoped FAB path. Its glass layer only replaces drawing, leaving the host's tap
-and accessibility action in place. Verify the dock and publish action on-device.
+Compose bounds, including the current scoped FAB path. The glass layer observes
+touches starting inside those bounds for press, drag and spring-back feedback.
+It does not consume or replay events: Compose still owns the tap, gesture
+cancellation and accessibility action. Verify the dock and publish action on-device.
 
 QQ Music's mini-player uses `GlassBackdropSurface` behind its existing controls.
 The standard surface reuses `LiquidGlassPanel`/`LiquidGlassHostLayout`; the extreme
@@ -61,6 +63,15 @@ surface uses Glasmio `GlassSurface`. Bounds come from the native background and
 content, and only the page is sampled. The original background remains until
 glass has drawn, is suppressed again if restored by the host, and is restored on
 failure or detach. The added surface never consumes touches or accessibility.
+
+Bottom controls that previously used fixed lift preferences now read the active
+Tab glass surface's top edge in window coordinates, excluding shadow and gesture
+outsets. Kugou, NetEase and QQ Music mini-players, Railway's home notice and QQ
+Music's video controls lift by the measured overlap plus the configured
+non-negative extra lift (default 0 dp). The module removes its own lift when the
+glass is absent or the keyboard takes over; host layout and any existing
+clearance are not counted twice. X Grok uses the same rule for its input.
+Measure overlap and empty space on-device for both render modes.
 
 Kugou 20.9.2 anchors a fixed 45 dp mini-player glass to the lower edge of
 `PlayingBarMenu`, above the native lower underlay and behind the controls.
@@ -72,21 +83,19 @@ clicks to the host. The shared renderers hide the native dock after the first
 frame and give its reserved space back to `mainActivityViewPager`. Each resumed
 window discovers its visible native mini-player independently of the dock,
 including the separate `MainProcessRNActivity` opened by the search field.
-It replaces only the background and keeps the controls and independent 20 dp
-default lift. Both surfaces follow the host resource router's theme and use
+It replaces only the background and keeps the controls; a window without a glass
+dock gets no extra lift. Both surfaces follow the host resource router's theme and use
 Glasmio's local luminance adaptation when the Quick Listen page is visible.
 
 QQ Music's portrait video feed uses `QqMusicVideoLayout` independently of
 navigation rendering. Its verified `iqx` / `ir8` / `fkb` ancestry, including the
 outer `main_desk_fragment_pager`, fills the page and the sibling `bw3` bottom
 reserve is removed from layout. The `f4n`
-control cover keeps its native touch handling; its bottom margin uses the
-configured lift directly without automatic clearance. The video surface itself
-remains full height. QQ Music settings expose a 0–96 dp video control lift
-defaulting to 80 dp. Navigation and player glass use dark mode while the
+control cover keeps its native touch handling; its bottom margin clears the
+visible glass dock while the video surface itself remains full height.
+Navigation and player glass use dark mode while the
 portrait video page is visible, and follow the host theme otherwise.
-The lift is independent of mini-player lift and participates in preference
-reload, defaults, backup and restore. Pre-draw reasserts the video layout, which
+Pre-draw reasserts the video layout, which
 is restored on leaving the feed, disabling glass, or detaching. Unknown ancestry
 and landscape are left to the host.
 

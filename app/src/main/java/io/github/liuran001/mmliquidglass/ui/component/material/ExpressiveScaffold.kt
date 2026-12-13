@@ -12,6 +12,8 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 
 @Composable
 fun ExpressiveScaffold(
@@ -33,7 +35,7 @@ fun ExpressiveScaffold(
         snackbarHost = snackbarHost,
         floatingActionButton = floatingActionButton,
         floatingActionButtonPosition = floatingActionButtonPosition,
-        containerColor = containerColor,
+        containerColor = if (LocalCustomBackground.current != null) Color.Transparent else containerColor,
         contentColor = contentColor,
         contentWindowInsets = contentWindowInsets,
         content = content,
@@ -45,6 +47,6 @@ fun expressiveTopAppBarColors(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     scrolledContainerColor: Color = containerColor,
 ): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
-    containerColor = containerColor,
-    scrolledContainerColor = scrolledContainerColor,
+    containerColor = if (LocalCustomBackground.current != null) Color.Transparent else interfaceSurface(containerColor),
+    scrolledContainerColor = if (LocalCustomBackground.current != null) Color.Transparent else interfaceSurface(scrolledContainerColor),
 )

@@ -8,11 +8,7 @@
     <string name="nav_settings">设置</string>
     <string name="settings_developer">开发者功能</string>
     <string name="settings_glass_preview">玻璃热预览</string>
-    <string name="settings_glass_preview_summary">进入目标页面时读取 preview.json。不运行脚本。</string>
-    <string name="settings_glass_preview_directory">选择预览目录</string>
-    <string name="settings_glass_preview_directory_hint">请选择 Download/superliquid/glass-preview/</string>
-    <string name="settings_glass_preview_directory_ready">已选择目录，点击可重新授权</string>
-    <string name="settings_glass_preview_grant_failed">无法读取所选目录，请重新授权</string>
+    <string name="settings_glass_preview_summary">回到 SuperLiquid 时从 Download/superliquid/glass-preview/preview.json 导入预览。不运行脚本。</string>
 
     <!-- home -->
     <string name="home_status_title">模块状态</string>
@@ -33,9 +29,10 @@
     <string name="apps_bar_offset">高度</string>
     <string name="apps_netease_bar_lift">底栏上移（dp）</string>
     <string name="apps_bar_offset_x">底部横轴坐标</string>
-    <string name="apps_kugou_player_lift">迷你播放器上移（dp）</string>
-    <string name="apps_qqmusic_video_lift">视频控件上移（dp）</string>
-    <string name="apps_railway_notice_lift">通知上移（dp）</string>
+    <string name="apps_kugou_player_lift">迷你播放器额外上移（dp）</string>
+    <string name="apps_qqmusic_video_lift">视频控件额外上移（dp）</string>
+    <string name="apps_railway_notice_lift">通知额外上移（dp）</string>
+    <string name="apps_twitter_grok_lift">Grok 输入区额外上移（dp）</string>
     <string name="apps_blur">模糊强度</string>
     <string name="apps_tint">反射色调强度</string>
     <string name="apps_search">搜索应用</string>
@@ -84,7 +81,7 @@
     <string name="apps_slider_value">数值</string>
     <string name="apps_slider_maximum">最大值</string>
     <string name="apps_slider_save">保存</string>
-    <string name="apps_slider_range">允许范围：%1$s ~ %2$s</string>
+    <string name="apps_slider_non_negative">请输入非负整数，且数值须在最小值和最大值之间</string>
     <string name="apps_slider_whole_number">请输入整数，且数值须在最小值和最大值之间</string>
     <string name="apps_slider_decimal">最多两位小数，且数值须在最小值和最大值之间</string>
     <string name="apps_slider_limit_order">最小值必须小于最大值</string>
@@ -151,4 +148,24 @@
     <string name="performance_standard">标准</string>
     <string name="performance_extreme">极致</string>
     <string name="performance_summary">标准：高性能液态玻璃；极致：Glasmio真实液态玻璃</string>
+    <string name="apps_selected_icon_color">底栏选中颜色</string>
+    <string name="apps_icon_color_default">跟随应用</string>
+    <string name="apps_global_selected_icon_color">全局底栏选中颜色</string>
+    <string name="apps_global_icon_color_summary">为选中图标和文字染色，保留图标轮廓和明暗层次</string>
+    <string name="apps_icon_color_inherited">跟随全局（%1$s）</string>
+    <string name="apps_icon_color_reset">清除自定义颜色</string>
+    <string name="apps_picker_grid">色板</string>
+    <string name="apps_picker_spectrum">频谱</string>
+    <string name="apps_picker_sliders">滑块</string>
+    <string name="apps_picker_opacity">不透明度</string>
+    <string name="settings_custom_background">自定义背景</string>
+    <string name="settings_custom_background_summary">用自己的图片作为管理器背景，开启时暂停背景光效</string>
+    <string name="settings_choose_background">选择或更换背景图片</string>
+    <string name="settings_background_blur">背景模糊：%1$d dp</string>
+    <string name="settings_crop_background">裁剪背景</string>
+    <string name="settings_crop_background_summary">拖动调整位置，双指缩放图片</string>
+    <string name="settings_shader_paused_for_background">自定义背景开启时不可用，关闭后自动恢复此前设置</string>
+    <string name="settings_interface_transparency">界面透明度：%1$d%%</string>
+    <string name="settings_interface_transparency_summary">调节卡片和栏位底色的透明度，不影响文字或图标</string>
+    <string name="settings_background_failed">无法读取或保存这张图片，请换一张试试</string>
 </resources>

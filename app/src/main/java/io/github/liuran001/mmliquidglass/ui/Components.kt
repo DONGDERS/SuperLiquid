@@ -14,8 +14,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.Color
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
@@ -64,11 +65,11 @@ fun LScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalUiMode.current == UiMode.LiquidGlass) {
-        GlasmioPinnedListPage(
+        ManagerPinnedListPage(
             title = title,
             bottomPadding = bottomOverlay,
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            backgroundColor = if (LocalGlobalShaderBg.current) Color.Transparent else null,
+            backgroundColor = if (LocalGlobalShaderBg.current || LocalCustomBackground.current != null) Color.Transparent else null,
             actions = actions,
         ) {
             item(key = "page-content") {
@@ -154,7 +155,7 @@ fun LSwitchRow(
             if (subtitle != null) LText(subtitle, subtitle = true)
         }
         when (LocalUiMode.current) {
-            UiMode.LiquidGlass -> io.github.neoruaa.glasmio.ui.GlasmioSwitch(checked, onChange)
+            UiMode.LiquidGlass -> io.github.liuran001.mmliquidglass.ui.component.ManagerGlassSwitch(checked, onChange)
             UiMode.Material -> Switch(checked = checked, onCheckedChange = onChange)
             UiMode.Miuix -> MiuixSwitch(checked = checked, onCheckedChange = onChange)
         }
@@ -163,7 +164,7 @@ fun LSwitchRow(
 
 /** Tappable row (title + summary), used for "open editor" entries. */
 @Composable
-fun LActionRow(title: String, subtitle: String, onClick: () -> Unit) {
+fun LActionRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -175,6 +176,7 @@ fun LActionRow(title: String, subtitle: String, onClick: () -> Unit) {
             LText(title)
             LText(subtitle, subtitle = true)
         }
+        trailing?.invoke()
     }
 }
 
@@ -190,16 +192,18 @@ fun LSliderRow(
     },
     grouped: Boolean = false,
     wholeNumber: Boolean = steps > 0,
+    nonNegative: Boolean = false,
     onChange: (Float) -> Unit
 ) {
     val context = LocalContext.current
     val title = stringResourceCompat(titleRes)
     val preferenceKey = "$scope.${context.resources.getResourceEntryName(titleRes)}"
     val prefs = remember(context) { context.getSharedPreferences("slider_limits", Context.MODE_PRIVATE) }
-    var sliderRange by remember(prefs, preferenceKey, range) {
+    var sliderRange by remember(prefs, preferenceKey, range, nonNegative) {
         val minimum = prefs.getFloat("$preferenceKey.min", range.start)
         val maximum = prefs.getFloat("$preferenceKey.max", range.endInclusive)
-        mutableStateOf(if (minimum in range && maximum in range && minimum < maximum) minimum..maximum else range)
+        mutableStateOf(if (minimum < maximum && (maximum - minimum).isFinite() &&
+            (!nonNegative || minimum >= 0f)) minimum..maximum else range)
     }
     var editorVisible by rememberSaveable { mutableStateOf(false) }
     var editorMounted by remember { mutableStateOf(false) }
@@ -216,7 +220,7 @@ fun LSliderRow(
     }
     if (editorMounted || editorVisible) {
         SliderValueDialog(
-            editorVisible, title, minimumDraft, draft, maximumDraft, range, wholeNumber,
+            editorVisible, title, minimumDraft, draft, maximumDraft, wholeNumber, nonNegative,
             onEditMinimum = { minimumDraft = it }, onEdit = { draft = it }, onEditMaximum = { maximumDraft = it },
             onDismiss = { editorVisible = false },
             onSave = { newValue, newRange ->
@@ -231,6 +235,7 @@ fun LSliderRow(
         )
     }
     val sliderValue = value.coerceIn(sliderRange.start, sliderRange.endInclusive)
+    val applySliderValue: (Float) -> Unit = { onChange(if (wholeNumber) kotlin.math.round(it) else it) }
     val onSliderTouch = LocalSliderTouch.current
     val sliderModifier = Modifier.fillMaxWidth().then(
         if (onSliderTouch == null) Modifier else Modifier.pointerInput(onSliderTouch) {
@@ -260,7 +265,7 @@ fun LSliderRow(
                     Text(format(value), color = colors.secondaryContent, style = typography.body)
                 }
                 io.github.neoruaa.glasmio.ui.GlasmioSlider(
-                    sliderValue, onChange, sliderModifier, valueRange = sliderRange,
+                    sliderValue, applySliderValue, sliderModifier, valueRange = sliderRange,
                 )
             }
         }
@@ -281,15 +286,14 @@ fun LSliderRow(
             UiMode.LiquidGlass -> Unit
             UiMode.Material -> Slider(
                 value = sliderValue,
-                onValueChange = onChange,
+                onValueChange = applySliderValue,
                 valueRange = sliderRange,
-                steps = if (steps > 0) (sliderRange.endInclusive - sliderRange.start).toInt() - 1 else 0,
                 modifier = sliderModifier
             )
 
             UiMode.Miuix -> MiuixSlider(
                 value = sliderValue,
-                onValueChange = onChange,
+                onValueChange = applySliderValue,
                 valueRange = sliderRange,
                 modifier = Modifier.padding(top = 6.dp, bottom = 10.dp, start = 12.dp, end = 12.dp)
                     .then(sliderModifier)

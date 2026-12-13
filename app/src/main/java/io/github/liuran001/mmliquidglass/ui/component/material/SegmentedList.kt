@@ -1,5 +1,7 @@
 package io.github.liuran001.mmliquidglass.ui.component.material
 
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -83,8 +85,8 @@ annotation class SegmentedColumnDsl
 
 @Composable
 private fun defaultSegmentedColors(): ListItemColors = ListItemDefaults.segmentedColors(
-    containerColor = colorScheme.surfaceBright,
-    disabledContainerColor = colorScheme.surfaceBright,
+    containerColor = interfaceSurface(colorScheme.surfaceBright),
+    disabledContainerColor = interfaceSurface(colorScheme.surfaceBright),
     supportingContentColor = colorScheme.onSurfaceVariant
 )
 
@@ -275,7 +277,7 @@ fun SegmentedItemContainer(
     val shapes = LocalListItemShapes.current ?: ListItemDefaults.segmentedShapes(0, 1)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = colorScheme.surfaceBright,
+        color = interfaceSurface(colorScheme.surfaceBright),
         shape = shapes.shape,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

@@ -71,6 +71,8 @@ import io.github.liuran001.mmliquidglass.ui.component.liquid.vibrancy
 import io.github.liuran001.mmliquidglass.ui.component.miuix.animation.DampedDragAnimation
 import io.github.liuran001.mmliquidglass.ui.component.miuix.animation.InteractiveHighlight
 import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
@@ -224,11 +226,13 @@ fun FloatingBottomBar(
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     // Dark-theme surfaceContainer is near-black, so the 40% glass veil was
     // invisible and the bar read as "dim" — use an explicit lighter grey.
-    val containerColor = when {
+    val wallpaper = LocalCustomBackground.current != null
+    val containerColor = if (wallpaper) surfaceContainer.copy(alpha = miuixWallpaperBarAlpha(isInDark))
+    else interfaceSurface(when {
         !isBlurEnabled -> surfaceContainer
-        isInDarkTheme() -> androidx.compose.ui.graphics.Color(0xFF48484A).copy(alpha = 0.4f)
+        isInDark -> androidx.compose.ui.graphics.Color(0xFF48484A).copy(alpha = 0.4f)
         else -> surfaceContainer.copy(0.4f)
-    }
+    })
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -528,3 +532,6 @@ fun FloatingBottomBar(
         }
     }
 }
+
+internal fun miuixWallpaperBarAlpha(dark: Boolean): Float =
+    io.github.neoruaa.glasmio.core.defaultGlassColors(dark).container.alpha

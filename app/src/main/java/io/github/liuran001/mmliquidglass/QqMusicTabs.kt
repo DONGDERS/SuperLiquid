@@ -8,11 +8,12 @@ import kotlin.math.min
 /** Draws the native cell's live artwork, without moving it or changing its native slot. */
 internal class QqMusicTab(
     val native: View, label: String, extremeMode: Boolean, click: (QqMusicTab) -> Unit,
-) : View(native.context) {
+) : View(native.context), TabIconTint.Source {
     private val artwork = if (extremeMode) QqMusicPagArtwork(native) else null
 
     fun updateArtwork() { artwork?.update() }
     fun observeArtwork() { artwork?.observe() }
+    override fun tintSource(): View = native
     init {
         contentDescription = label
         setOnClickListener { click(this) }

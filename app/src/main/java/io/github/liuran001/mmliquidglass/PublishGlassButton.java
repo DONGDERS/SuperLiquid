@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -15,7 +16,7 @@ import android.widget.LinearLayout;
 import java.io.InputStream;
 
 /** Shared Bilibili publish button, including both existing glass renderers. */
-record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
+record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel, ImageView icon) {
     private static Bitmap glyph;
 
     static int width(float density, float scale, int shadowPad) {
@@ -55,7 +56,21 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
     static PublishGlassButton create(Context context, ViewGroup page, boolean night,
                                      float scale, int color, boolean fillSurface, int shortSide,
                                      View.OnClickListener click) {
-        if (glyph == null) {
+        return create(context, page, night, scale, color, fillSurface, shortSide,
+                true, null, "发布", click, null);
+    }
+
+    static PublishGlassButton createStandard(Context context, ViewGroup page, boolean night,
+                                             int color, Drawable artwork, String label,
+                                             View.OnClickListener click, View.OnLongClickListener longClick) {
+        return create(context, page, night, 1f, color, true, 0, false, artwork, label, click, longClick);
+    }
+
+    private static PublishGlassButton create(Context context, ViewGroup page, boolean night,
+                                             float scale, int color, boolean fillSurface, int shortSide,
+                                             boolean allowExtreme, Drawable artwork, String label,
+                                             View.OnClickListener click, View.OnLongClickListener longClick) {
+        if (artwork == null && glyph == null) {
             try {
                 try (InputStream stream = LiquidGlassModule.moduleResources(context)
                         .getAssets().open("tab_publish.png")) {
@@ -66,11 +81,11 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
                 return null;
             }
         }
-        if (glyph == null) return null;
+        if (artwork == null && glyph == null) return null;
 
         float density = context.getResources().getDisplayMetrics().density;
         LiquidGlassHostLayout host = new LiquidGlassHostLayout(context, page, null);
-        boolean reserveDragSpace = fillSurface && GlassConfig.extremePerformance;
+        boolean reserveDragSpace = fillSurface && allowExtreme && GlassConfig.extremePerformance;
         int drawPad = reserveDragSpace ? dragOutset(context, shortSide) : 0;
         host.setupShadow(density, night, drawPad);
         host.setClipChildren(false);
@@ -85,12 +100,13 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
             row.setPadding(horizontal, vertical, horizontal, vertical);
         }
         ImageView icon = new ImageView(context);
-        icon.setImageDrawable(new BitmapDrawable(context.getResources(), glyph));
+        icon.setImageDrawable(artwork == null ? new BitmapDrawable(context.getResources(), glyph) : artwork);
         icon.setColorFilter(color, PorterDuff.Mode.SRC_ATOP);
         int side = glyphSize(density, scale);
         row.addView(icon, new LinearLayout.LayoutParams(side, side));
-        if (fillSurface) row.setContentDescription("发布");
+        if (fillSurface) row.setContentDescription(label);
         row.setOnClickListener(click);
+        if (longClick != null) row.setOnLongClickListener(longClick);
         int rowSize = fillSurface ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
         host.addView(row, new FrameLayout.LayoutParams(rowSize, rowSize, Gravity.CENTER));
 
@@ -110,7 +126,7 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel) {
             });
             panel = glass;
         }
-        GlasmioActionInstaller.install(host, page, row, color, reserveDragSpace ? host.shadowPad() : 0);
-        return new PublishGlassButton(host, panel);
+        if (allowExtreme) GlasmioActionInstaller.install(host, page, row, color, reserveDragSpace ? host.shadowPad() : 0);
+        return new PublishGlassButton(host, panel, icon);
     }
 }

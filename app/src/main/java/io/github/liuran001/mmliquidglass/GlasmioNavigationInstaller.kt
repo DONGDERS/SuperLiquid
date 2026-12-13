@@ -24,7 +24,12 @@ internal class GlasmioNavigationInstaller(
 
     fun activePanel(): View? = panel?.takeIf { !failed && it.visibility == View.VISIBLE && it.isLaidOut && it.width > 0 && it.height > 0 }
 
-    fun bindRow(next: ViewGroup) { row = next }
+    fun setSamplingEnabled(enabled: Boolean) { panel?.setSamplingEnabled(enabled) }
+
+    fun bindRow(next: ViewGroup) {
+        if (row !== next) TabIconTint.clear(row)
+        row = next
+    }
 
     @JvmOverloads
     fun show(
@@ -104,7 +109,7 @@ internal class GlasmioNavigationInstaller(
                     panel = it
                     it.setAdaptiveAppearance(adaptive)
                     it.updateNavigationGeometry(height, outset)
-                    it.update(items, selected, night, accent, content)
+                    it.update(items, selected, night, accent, content, tintOwner = row)
                     container.addView(it, FrameLayout.LayoutParams(frameWidth, frameHeight, gravity).apply {
                         topMargin = frameTopMargin
                         bottomMargin = frameBottomMargin
@@ -129,7 +134,7 @@ internal class GlasmioNavigationInstaller(
             view.scaleY = scale
             view.updateNavigationGeometry(height, outset)
             view.setAdaptiveAppearance(adaptive)
-            view.update(items, selected, night, accent, content)
+            view.update(items, selected, night, accent, content, tintOwner = row)
             view.visibility = View.VISIBLE
             return true
         } catch (error: Throwable) {
@@ -147,7 +152,10 @@ internal class GlasmioNavigationInstaller(
     }
 
     fun close() {
-        panel?.let(container::removeView)
+        panel?.let {
+            TabIconTint.clear(row)
+            container.removeView(it)
+        }
         panel = null
     }
 }

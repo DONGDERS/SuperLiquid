@@ -1,6 +1,6 @@
 # 玻璃热预览
 
-在模块界面「开发者功能」中开启，授权 `Download/superliquid/glass-preview/` 目录，把下面的模板改成实际包名、Activity 类名和资源 ID，保存为 `preview.json`。目标 Activity 每次回到前台都会重读该文件，不用重新编译，也不用结束宿主进程；改完文件后退出目标页面再进入，或者切到后台再切回。默认关闭，文件缺失或无效时不挂载。
+在模块界面「开发者功能」中开启，把下面的模板改成实际包名、Activity 类名和资源 ID，保存到 `Download/superliquid/glass-preview/preview.json`。编辑后回到 SuperLiquid 导入，再切到目标页面；预览规则与宿主配置一同通过 LSPosed 下发。不弹出目录授权，不用重新编译或结束宿主进程。默认关闭；文件缺失、无效或被系统存储策略禁止读取时不挂载。
 
 ```json
 {

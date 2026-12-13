@@ -35,19 +35,21 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import java.math.RoundingMode
 
-internal fun sliderInputText(value: Float): String = value.toString().removeSuffix(".0")
+internal fun sliderInputText(value: Float): String = value.toString().toBigDecimalOrNull()
+    ?.setScale(2, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString() ?: value.toString()
 
 private val decimalInput = Regex("-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)")
 
-private fun parseSliderValue(text: String, range: ClosedFloatingPointRange<Float>, wholeNumber: Boolean): Float? {
+private fun parseSliderValue(text: String, wholeNumber: Boolean): Float? {
     val normalized = text.trim().replace(',', '.').replace('−', '-')
     if (!decimalInput.matches(normalized)) return null
     val decimal = normalized.toBigDecimalOrNull() ?: return null
     val precision = if (wholeNumber) 0 else 2
     if (decimal.stripTrailingZeros().scale() > precision) return null
-    if (decimal < range.start.toString().toBigDecimal() || decimal > range.endInclusive.toString().toBigDecimal()) return null
-    return decimal.toFloat()
+    return decimal.toFloat().takeIf { it.isFinite() && (!wholeNumber ||
+        decimal >= Int.MIN_VALUE.toBigDecimal() && decimal <= Int.MAX_VALUE.toBigDecimal()) }
 }
 
 @Composable
@@ -57,8 +59,8 @@ internal fun SliderValueDialog(
     minimumDraft: TextFieldValue,
     draft: TextFieldValue,
     maximumDraft: TextFieldValue,
-    range: ClosedFloatingPointRange<Float>,
     wholeNumber: Boolean,
+    nonNegative: Boolean,
     onEditMinimum: (TextFieldValue) -> Unit,
     onEdit: (TextFieldValue) -> Unit,
     onEditMaximum: (TextFieldValue) -> Unit,
@@ -66,24 +68,24 @@ internal fun SliderValueDialog(
     onSave: (Float, ClosedFloatingPointRange<Float>) -> Unit,
 ) {
     val mode = LocalUiMode.current
-    val minimum = parseSliderValue(minimumDraft.text, range, wholeNumber)
-    val maximum = parseSliderValue(maximumDraft.text, range, wholeNumber)
-    val parsed = parseSliderValue(draft.text, range, wholeNumber)
+    fun parse(text: String) = parseSliderValue(text, wholeNumber)?.takeIf { !nonNegative || it >= 0f }
+    val minimum = parse(minimumDraft.text)
+    val maximum = parse(maximumDraft.text)
+    val parsed = parse(draft.text)
     val validValue = parsed != null && (minimum == null || parsed >= minimum) && (maximum == null || parsed <= maximum)
-    val invalidOrder = minimum != null && maximum != null && minimum >= maximum
+    val invalidOrder = minimum != null && maximum != null && (minimum >= maximum || !(maximum - minimum).isFinite())
     val canSave = minimum != null && maximum != null && !invalidOrder && validValue
-    val hint = stringResource(R.string.apps_slider_range, sliderInputText(range.start), sliderInputText(range.endInclusive))
-    val invalid = stringResource(if (wholeNumber) R.string.apps_slider_whole_number else R.string.apps_slider_decimal)
+    val invalid = stringResource(when {
+        nonNegative -> R.string.apps_slider_non_negative
+        wholeNumber -> R.string.apps_slider_whole_number
+        else -> R.string.apps_slider_decimal
+    })
     val cancel = stringResource(android.R.string.cancel)
     val save = stringResource(R.string.apps_slider_save)
     val saveValue = {
         if (canSave && parsed != null && minimum != null && maximum != null) onSave(parsed, minimum..maximum)
     }
-    val keyboardType = when {
-        range.start < 0f -> KeyboardType.Ascii
-        wholeNumber -> KeyboardType.Number
-        else -> KeyboardType.Decimal
-    }
+    val keyboardType = if (nonNegative && wholeNumber) KeyboardType.Number else KeyboardType.Ascii
     val fields: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -94,7 +96,6 @@ internal fun SliderValueDialog(
                 SliderDialogInput(Modifier.weight(1f), stringResource(R.string.apps_slider_maximum),
                     maximumDraft, onEditMaximum, maximum == null || invalidOrder, keyboardType, onDone = saveValue)
             }
-            SliderDialogLabel(hint)
             if (!canSave) SliderDialogLabel(if (invalidOrder) stringResource(R.string.apps_slider_limit_order) else invalid)
         }
     }
@@ -137,7 +138,7 @@ private fun SliderDialogInput(
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         SliderDialogLabel(label)
         val input = Modifier.fillMaxWidth().semantics { contentDescription = label }
-        val updateValue: (TextFieldValue) -> Unit = { if (it.text.length <= 16) onEdit(it) }
+        val updateValue: (TextFieldValue) -> Unit = { if (it.text.length <= 48) onEdit(it) }
         val options = KeyboardOptions(keyboardType = keyboardType, imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done)
         val actions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() })
         when (LocalUiMode.current) {

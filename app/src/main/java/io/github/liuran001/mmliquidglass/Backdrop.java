@@ -38,6 +38,14 @@ final class Backdrop {
         return enabled ? MATERIAL_ONLY.add(pager) : MATERIAL_ONLY.remove(pager);
     }
 
+    private static final java.util.Map<ViewGroup, java.util.function.BooleanSupplier> SAMPLING_GUARDS =
+            new java.util.WeakHashMap<>();
+
+    static void setSamplingGuard(ViewGroup pager, java.util.function.BooleanSupplier guard) {
+        if (guard == null) SAMPLING_GUARDS.remove(pager);
+        else SAMPLING_GUARDS.put(pager, guard);
+    }
+
     private static Method sDrawChild;
     private static boolean sDrawChildResolved;
 
@@ -76,6 +84,8 @@ final class Backdrop {
     // most of what the shader shows when content is sparse.
         c.drawColor(night ? 0xFF111111 : 0xFFF7F7F7);
         if (MATERIAL_ONLY.contains(pager)) return;
+        java.util.function.BooleanSupplier guard = SAMPLING_GUARDS.get(pager);
+        if (guard != null && !guard.getAsBoolean()) return;
         // Minify the page content about the capture centre; the base fill above
         // stays full-size so the outer band keeps a colour under the blur.
         if (Math.abs(contentScale - 1f) > 0.001f) {

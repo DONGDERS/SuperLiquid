@@ -1,6 +1,7 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import android.os.Bundle
+import androidx.compose.foundation.background
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as recordGlassLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.input.TextFieldValue
@@ -65,7 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.liuran001.mmliquidglass.ui.component.FloatingBottomBar
 import io.github.liuran001.mmliquidglass.ui.component.FloatingBottomBarItem
+import io.github.liuran001.mmliquidglass.ui.component.miuixWallpaperBarAlpha
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -83,12 +86,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.liuran001.mmliquidglass.R
 import io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsState
 import io.github.liuran001.mmliquidglass.ui.theme.LocalColorMode
+import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
+import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.LocalInterfaceOpacity
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
+import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBar
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBarBlur
@@ -102,18 +113,24 @@ import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
+        Config.requestPublish()
         io.github.liuran001.mmliquidglass.TabCatalogProvider.grantHostVisibility(applicationContext)
         RuntimeTabs.refresh()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        io.github.liuran001.mmliquidglass.GlassPreviewConfig.releaseLegacyDirectory(applicationContext)
         Config.init(applicationContext)
+        CustomBackground.readSettings()
         SettingsState.refresh()
         setContent {
             val appSettings = AppSettingsStore.state
             val settings by SettingsState.flow.collectAsStateWithLifecycle()
             val uiMode = Config.uiModeEnum
+            LaunchedEffect(Unit) { CustomBackground.restore(applicationContext) }
+            val background = CustomBackground.image.takeIf { CustomBackground.enabled }
+            val opacity = 1f - CustomBackground.transparency / 100f
             // Pager state lives OUTSIDE the theme-switched subtree: the Mat/
             // Miuix swap re-parents everything below KernelSUTheme, and a
             // pager remembered inside it would reset to page 0 on each flip.
@@ -122,14 +139,31 @@ class MainActivity : ComponentActivity() {
                 LocalUiMode provides uiMode,
                 LocalColorMode provides appSettings.colorMode.value,
                 LocalEnableBlur provides settings.enableBlur,
-                io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg provides (uiMode.supportsLightEffects && settings.enableGlobalShaderBg &&
+                LocalCustomBackground provides background,
+                LocalInterfaceOpacity provides opacity,
+                LocalGroupedListBackgroundAlpha provides opacity,
+                io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg provides (background == null && uiMode.supportsLightEffects && settings.enableGlobalShaderBg &&
                     android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM &&
                     top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()),
                 LocalEnableFloatingBottomBar provides settings.enableFloatingBottomBar,
                 LocalEnableFloatingBottomBarBlur provides settings.enableFloatingBottomBarBlur,
             ) {
                 io.github.liuran001.mmliquidglass.ui.theme.KernelSUTheme(appSettings = appSettings) {
-                    MainRoot(pagerState)
+                    if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState)
+                    else {
+                        val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+                            else androidx.compose.material3.MaterialTheme.colorScheme.background
+                        val wallpaperBackdrop = if (uiMode == UiMode.Miuix && background != null &&
+                            settings.enableFloatingBottomBar && settings.enableFloatingBottomBarBlur)
+                            rememberLayerBackdrop() else null
+                        Box(Modifier.fillMaxSize().background(base)) {
+                            if (wallpaperBackdrop == null) CustomBackgroundImage(Modifier.matchParentSize())
+                            else Box(Modifier.matchParentSize().layerBackdrop(wallpaperBackdrop).background(base)) {
+                                CustomBackgroundImage(Modifier.matchParentSize())
+                            }
+                            MainRoot(pagerState, wallpaperBackdrop)
+                        }
+                    }
                 }
             }
         }
@@ -161,7 +195,7 @@ private data object RouteAbout : NavKey
 private data object RouteColorPalette : NavKey
 
 @Composable
-fun MainRoot(pager: PagerState) {
+fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
     val scope = rememberCoroutineScope()
     val backStack = rememberNavBackStack(RouteMain)
 
@@ -176,20 +210,24 @@ fun MainRoot(pager: PagerState) {
             val liquid = LocalUiMode.current == UiMode.LiquidGlass
             val enableFloating = LocalUiMode.current == UiMode.Miuix && settings.enableFloatingBottomBar
             val globalShader = io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current
+            val wallpaper = LocalCustomBackground.current != null
             val backdropSurface = when (LocalUiMode.current) {
                 UiMode.Miuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
                 UiMode.Material, UiMode.LiquidGlass -> androidx.compose.material3.MaterialTheme.colorScheme.surface
             }
             val liquidContent = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
-            val pageBackdrop =
-                top.yukonga.miuix.kmp.blur.rememberLayerBackdrop {
-                    drawRect(backdropSurface)
-                    drawContent()
-                }
+            val captureSurface by rememberUpdatedState(if (wallpaper) null else backdropSurface)
+            val pageBackdrop = rememberLayerBackdrop {
+                captureSurface?.let { drawRect(it) }
+                drawContent()
+            }
+            val floatingBackdrop = if (wallpaperBackdrop != null)
+                io.github.liuran001.mmliquidglass.ui.component.liquid.rememberCombinedBackdrop(wallpaperBackdrop, pageBackdrop)
+            else pageBackdrop
             // KSU: capture only when the floating glass bar actually blurs.
             val captureGlass = enableFloating && settings.enableFloatingBottomBarBlur
             val blurBackdrop = io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop(
-                enableBlur = LocalUiMode.current == UiMode.Miuix && !enableFloating && settings.enableBlur,
+                enableBlur = LocalUiMode.current == UiMode.Miuix && !enableFloating && !wallpaper && settings.enableBlur,
                 surface = backdropSurface,
             )
             android.util.Log.println(android.util.Log.INFO, "SuperLiquid",
@@ -308,7 +346,7 @@ fun MainRoot(pager: PagerState) {
                     FloatingBottomBar(
                         selectedIndex = selectedPage,
                         onSelected = { goto(it) },
-                        backdrop = pageBackdrop,
+                        backdrop = floatingBackdrop,
                         tabsCount = NAV.size,
                         isBlurEnabled = settings.enableFloatingBottomBarBlur,
                     ) { activateTab ->
@@ -389,10 +427,10 @@ fun MainRoot(pager: PagerState) {
                     }
                 }
                 UiMode.Material -> Scaffold(
-                    containerColor = if (io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current) androidx.compose.ui.graphics.Color.Transparent else androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    containerColor = if (globalShader || wallpaper) androidx.compose.ui.graphics.Color.Transparent else androidx.compose.material3.MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                     bottomBar = {
-                        NavigationBar {
+                        NavigationBar(containerColor = interfaceSurface(androidx.compose.material3.NavigationBarDefaults.containerColor)) {
                             NAV.forEachIndexed { i, e ->
                                 NavigationBarItem(
                                     selected = pager.currentPage == i,
@@ -411,7 +449,7 @@ fun MainRoot(pager: PagerState) {
                 ) { pad -> pagerContent(pad) }
 
                 UiMode.Miuix -> MiuixScaffold(
-                    containerColor = if (io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current) androidx.compose.ui.graphics.Color.Transparent else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface,
+                    containerColor = if (globalShader || wallpaper) androidx.compose.ui.graphics.Color.Transparent else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface,
                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                     bottomBar = {
                         if (enableFloating) floatingBar() else {
@@ -419,8 +457,13 @@ fun MainRoot(pager: PagerState) {
                             // blurs the content behind it via BlurredBar.
                             io.github.liuran001.mmliquidglass.ui.util.BlurredBar(backdrop = blurBackdrop) {
                                 MiuixNavigationBar(
-                                    color = if (globalShader || blurBackdrop != null) androidx.compose.ui.graphics.Color.Transparent
-                                    else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface,
+                                    color = when {
+                                        wallpaper -> backdropSurface.copy(
+                                            alpha = miuixWallpaperBarAlpha(isInDarkTheme()),
+                                        )
+                                        globalShader || blurBackdrop != null -> androidx.compose.ui.graphics.Color.Transparent
+                                        else -> interfaceSurface(backdropSurface)
+                                    },
                                 ) {
                                     NAV.forEachIndexed { i, e ->
                                         MiuixNavigationBarItem(

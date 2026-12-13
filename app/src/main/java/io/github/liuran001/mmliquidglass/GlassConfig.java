@@ -1,34 +1,26 @@
 package io.github.liuran001.mmliquidglass;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 
-import java.lang.reflect.Constructor;
+import org.json.JSONObject;
+
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 import io.github.libxposed.api.XposedInterface;
 
 /**
- * Layered config store read inside each hooked host process.
- *
- * <p>Read priority (highest wins):
- * <ol>
- *   <li>LSPosed RemotePreferences "superliquid" — written by the manager app
- *       through XposedServiceHelper;</li>
- *   <li>XSharedPreferences on the module's own "superliquid" file — the same
- *       values mirrored by the manager into plain prefs, for setups where the
- *       LSPosed service channel is unavailable;</li>
- *   <li>the host's own legacy {@code wx_liquid_glass_cfg} file (barOffsetDp
- *       only — kept for pre-0.4.0 setups).</li>
- * </ol>
- *
- * <p>Every value is read under the per-app key prefix ("mm_", "qq_",
- * "bili_") because each host process only cares about its own app's knobs.
- * Key names are shared with the manager's Config object — keep both in sync.
+ * Per-host settings read from the module's LSPosed Remote File.
  */
 public final class GlassConfig {
-
-    private static final String MODULE_PKG = BuildConfig.APPLICATION_ID;
-    private static final String REMOTE_NAME = "superliquid";
 
     /** Named before QQ was a target; kept so existing WeChat setups still read. */
     private static final String PREFS = "wx_liquid_glass_cfg";
@@ -36,6 +28,17 @@ public final class GlassConfig {
     /** Distance between the bottom of the glass pill and the screen edge, dp. */
     static volatile int barOffsetDp = 12;
     static volatile boolean extremePerformance = false;
+    static volatile int selectedIconColor = 0;
+    public static final int BILI_SELECTED_ICON_DEFAULT = 0xFFFB7299;
+
+    public static int twitterSelectedIconDefault(boolean night) {
+        return night ? 0xFFEFF3F4 : 0xFF0F1419;
+    }
+
+    static int selectedIconColor(int fallback) {
+        int color = selectedIconColor;
+        return color == 0 ? fallback : color | 0xFF000000;
+    }
     /** Horizontal offset of the glass pill from screen centre, dp (negative = left). */
     static volatile int barOffsetXDp = 0;
     /** Pill width multiplier, per app (bili default 0.7, others 1.0). */
@@ -89,12 +92,13 @@ public final class GlassConfig {
     }
 
     static volatile boolean enabled = true;
-    public static final int DEFAULT_KUGOU_PLAYER_LIFT_DP = 20;
-    public static final int DEFAULT_QQMUSIC_PLAYER_LIFT_DP = 20;
-    public static final int DEFAULT_QQMUSIC_VIDEO_LIFT_DP = 80;
-    public static final int DEFAULT_NETEASE_PLAYER_LIFT_DP = 20;
+    public static final int DEFAULT_KUGOU_PLAYER_LIFT_DP = 0;
+    public static final int DEFAULT_QQMUSIC_PLAYER_LIFT_DP = 0;
+    public static final int DEFAULT_QQMUSIC_VIDEO_LIFT_DP = 0;
+    public static final int DEFAULT_NETEASE_PLAYER_LIFT_DP = 0;
     public static final int DEFAULT_RAILWAY_OFFSET_DP = 3;
-    public static final int DEFAULT_RAILWAY_NOTICE_LIFT_DP = 16;
+    public static final int DEFAULT_RAILWAY_NOTICE_LIFT_DP = 0;
+    static volatile int twitterGrokLiftDp;
     static volatile int railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
     static volatile int kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
     static volatile int qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
@@ -110,46 +114,95 @@ public final class GlassConfig {
     }
 
     private static String hostPackage;
-    private static SharedPreferences remotePrefs;
-    private static SharedPreferences fallbackPrefs;
-    private static java.util.Map<String, ?> lastRemote = java.util.Collections.emptyMap();
-    private static java.util.Map<String, ?> lastFallback = java.util.Collections.emptyMap();
-    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
-    private static final Runnable REFRESH = () -> {
-        if (reload(true)) LiquidGlassInstaller.refreshConfig();
-    };
-    // SharedPreferences keeps listeners weakly: retain this instance for the process lifetime.
-    private static final SharedPreferences.OnSharedPreferenceChangeListener CHANGED = (prefs, key) -> {
-        if (key == null || "performance_mode".equals(key) || key.startsWith(keyPrefix + "_")) {
-            MAIN.removeCallbacks(REFRESH);
-            MAIN.postDelayed(REFRESH, 40);
-        }
-    };
+    private static XposedInterface module;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Executor IO = Executors.newSingleThreadExecutor();
+    private static final LinkedHashSet<Activity> FOREGROUND = new LinkedHashSet<>();
+    private static final Runnable CHECK = GlassConfig::checkRemoteFile;
+    private static final long CHECK_INTERVAL_MS = 2000;
+    private static boolean checking;
+    private static boolean readFailed;
+    private static String lastText;
+    private static Map<String, Object> lastParams;
+    private static String preview;
 
-    /** Re-read a running host without resetting its version-bound tab catalog. */
-    static boolean reload(boolean reloadFallback) {
+    static void onResume(Activity activity) {
+        FOREGROUND.remove(activity);
+        FOREGROUND.add(activity);
+        MAIN.removeCallbacks(CHECK);
+        checkRemoteFile();
+        GlassPreview.onResume(activity, preview);
+    }
+
+    static void onPause(Activity activity) {
+        FOREGROUND.remove(activity);
+        GlassPreview.onPause(activity);
+        if (FOREGROUND.isEmpty()) MAIN.removeCallbacks(CHECK);
+    }
+
+    private static void checkRemoteFile() {
+        if (module == null || checking || FOREGROUND.isEmpty()) return;
+        checking = true;
+        IO.execute(() -> {
+            String text = readRemoteFile();
+            MAIN.post(() -> {
+                checking = false;
+                if (FOREGROUND.isEmpty()) return;
+                try {
+                    String oldPreview = preview;
+                    if (applySnapshot(text)) LiquidGlassInstaller.refreshConfig();
+                    if (!Objects.equals(oldPreview, preview)) {
+                        Activity latest = null;
+                        for (Activity candidate : FOREGROUND) latest = candidate;
+                        if (latest != null) GlassPreview.onResume(latest, preview);
+                    }
+                } catch (RuntimeException failure) {
+                    LiquidGlassModule.logErr("config: refreshing host after snapshot failed", failure);
+                } finally {
+                    MAIN.postDelayed(CHECK, CHECK_INTERVAL_MS);
+                }
+            });
+        });
+    }
+
+    private static String readRemoteFile() {
         try {
-            if (fallbackPrefs != null && reloadFallback) {
-                fallbackPrefs.getClass().getMethod("reload").invoke(fallbackPrefs);
-            }
-            java.util.Map<String, ?> local = fallbackPrefs == null
-                    ? java.util.Collections.emptyMap() : fallbackPrefs.getAll();
-            java.util.Map<String, ?> remote = remotePrefs == null
-                    ? java.util.Collections.emptyMap() : remotePrefs.getAll();
-            if (local.equals(lastFallback) && remote.equals(lastRemote)) return false;
-            lastFallback = new java.util.HashMap<>(local);
-            lastRemote = new java.util.HashMap<>(remote);
-            resetValues();
-            if (fallbackPrefs != null) apply(fallbackPrefs);
-            if (remotePrefs != null) apply(remotePrefs);
-            applyMode(local, remote);
-            HostApp app = HostApp.forPackage(hostPackage);
-            if (app != null) app.widthScale = widthScale;
-            return true;
-        } catch (Throwable error) {
-            LiquidGlassModule.logErr("config: runtime reload failed", error);
+            String text = RemoteConfigFile.read(module.openRemoteFile(RemoteConfigFile.NAME));
+            if (readFailed) LiquidGlassModule.log(android.util.Log.INFO, "config: LSPosed Remote File readable again");
+            readFailed = false;
+            return text;
+        } catch (Exception failure) {
+            if (!readFailed) LiquidGlassModule.logErr("config: LSPosed Remote File unavailable; keeping current values", failure);
+            readFailed = true;
+            return null;
+        }
+    }
+
+    private static boolean applySnapshot(String text) {
+        if (text == null || text.equals(lastText)) return false;
+        JSONObject config;
+        try {
+            config = new JSONObject(text);
+        } catch (org.json.JSONException invalid) {
+            LiquidGlassModule.logErr("config: invalid LSPosed Remote File JSON", invalid);
             return false;
         }
+        lastText = text;
+        preview = config.optString(RemoteConfigFile.PREVIEW, null);
+        Map<String, Object> params = new HashMap<>();
+        config.keys().forEachRemaining(key -> {
+            if (key.startsWith(keyPrefix + "_") || "performance_mode".equals(key)) {
+                params.put(key, config.opt(key));
+            }
+        });
+        if (params.equals(lastParams)) return false;
+        lastParams = params;
+        resetValues();
+        apply(config);
+        applyMode(config);
+        HostApp app = HostApp.forPackage(hostPackage);
+        if (app != null) app.widthScale = widthScale;
+        return true;
     }
 
     private GlassConfig() {
@@ -181,51 +234,16 @@ public final class GlassConfig {
     }
 
     /**
-     * Wire the module-side channels. Called from onPackageLoaded, before any
-     * install path can consume the values.
+     * Read the initial snapshot before installing hooks that consume it.
      */
     static void setModule(XposedInterface xp, String pkg) {
         keyPrefix = prefixFor(pkg);
         hostPackage = pkg;
+        module = xp;
         resetValues();
-        try {
-            remotePrefs = xp.getRemotePreferences(REMOTE_NAME);
-            remotePrefs.registerOnSharedPreferenceChangeListener(CHANGED);
-        } catch (Throwable t) {
-            LiquidGlassModule.logErr("config: remote prefs unavailable", t);
-        }
-        try {
-            Class<?> cls = Class.forName("de.robv.android.xposed.XSharedPreferences");
-            Constructor<?> ctor = cls.getConstructor(String.class, String.class);
-            Object xsp = ctor.newInstance(BuildConfig.APPLICATION_ID, REMOTE_NAME);
-            xsp.getClass().getMethod("reload").invoke(xsp);
-            // No canRead() gate here: the module's prefs dir is not visible to
-            // the host process, but LSPosed's XSharedPreferences reads it
-            // daemon-side. canRead() from the host was always false, which
-            // silently disabled this channel. Defaults are returned when the
-            // file genuinely can't be read.
-            fallbackPrefs = (SharedPreferences) xsp;
-            fallbackPrefs.registerOnSharedPreferenceChangeListener(CHANGED);
-        } catch (Throwable t) {
-            // XSharedPreferences channel is optional; remote prefs or the
-            // legacy host file still cover it.
-        }
-        if (fallbackPrefs != null) apply(fallbackPrefs);
-        if (remotePrefs != null) apply(remotePrefs);
-        lastFallback = fallbackPrefs == null ? java.util.Collections.emptyMap()
-                : new java.util.HashMap<>(fallbackPrefs.getAll());
-        lastRemote = remotePrefs == null ? java.util.Collections.emptyMap()
-                : new java.util.HashMap<>(remotePrefs.getAll());
-        applyMode(lastFallback, lastRemote);
-        // Width lives on HostApp, consumed by the installer's hug pass.
-        try {
-            HostApp app = HostApp.forPackage(pkg);
-            if (app != null) {
-                app.widthScale = widthScale;
-            }
-        } catch (Throwable t) {
-            LiquidGlassModule.logErr("config: widthScale handoff failed", t);
-        }
+        if (applySnapshot(readRemoteFile())) return;
+        HostApp app = HostApp.forPackage(pkg);
+        if (app != null) app.widthScale = widthScale;
     }
 
     private static void resetValues() {
@@ -233,11 +251,13 @@ public final class GlassConfig {
         // long-lived process cannot inherit another app's values.
         enabled = true;
         extremePerformance = false;
+        selectedIconColor = 0;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
         qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
         neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
+        twitterGrokLiftDp = 0;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
         barOffsetXDp = 0;
         // r12 lesson (log-arbitrated): the handoff below OVERWRITES
@@ -291,15 +311,11 @@ public final class GlassConfig {
         }
     }
 
-    private static String readMode(java.util.Map<String, ?> local, java.util.Map<String, ?> remote,
-            String key, String defaultValue) {
-        Object value = remote.containsKey(key) ? remote.get(key) : local.get(key);
-        return value instanceof String mode ? mode : defaultValue;
-    }
-
-    private static void applyMode(java.util.Map<String, ?> local, java.util.Map<String, ?> remote) {
-        String appMode = readMode(local, remote, k("performance"), "follow");
-        String globalMode = readMode(local, remote, "performance_mode", "standard");
+    private static void applyMode(JSONObject config) {
+        selectedIconColor = config.optInt(k("selected_icon_color"), 0);
+        if (selectedIconColor == 0) selectedIconColor = config.optInt("selected_icon_color", 0);
+        String appMode = config.optString(k("performance"), "follow");
+        String globalMode = config.optString("performance_mode", "standard");
         extremePerformance = switch (appMode) {
             case "standard" -> false;
             case "extreme" -> true;
@@ -310,45 +326,48 @@ public final class GlassConfig {
                 + " override=" + appMode + " global=" + globalMode);
     }
 
-    private static void apply(SharedPreferences p) {
-        enabled = p.getBoolean(k("enabled"), enabled);
-        barOffsetDp = p.getInt(k("offset_dp"), barOffsetDp);
-        barOffsetXDp = p.getInt(k("offsetx_dp"), barOffsetXDp);
-        widthScale = p.getFloat(k("width_scale"), widthScale);
-        pillScale = p.getFloat(k("pill_scale"), pillScale);
-        blurRadius = p.getInt(k("blur"), blurRadius);
-        tintStrength = p.getFloat(k("tint"), tintStrength);
-        saturationBoost = p.getFloat(k("saturation"), saturationBoost);
-        glossStrength = p.getFloat(k("gloss"), glossStrength);
-        borderWidthScale = p.getFloat(k("border"), borderWidthScale);
+    private static void apply(JSONObject p) {
+        enabled = p.optBoolean(k("enabled"), enabled);
+        barOffsetDp = p.optInt(k("offset_dp"), barOffsetDp);
+        barOffsetXDp = p.optInt(k("offsetx_dp"), barOffsetXDp);
+        widthScale = (float) p.optDouble(k("width_scale"), widthScale);
+        pillScale = (float) p.optDouble(k("pill_scale"), pillScale);
+        blurRadius = p.optInt(k("blur"), blurRadius);
+        tintStrength = (float) p.optDouble(k("tint"), tintStrength);
+        saturationBoost = (float) p.optDouble(k("saturation"), saturationBoost);
+        glossStrength = (float) p.optDouble(k("gloss"), glossStrength);
+        borderWidthScale = (float) p.optDouble(k("border"), borderWidthScale);
         if (RailwayHomeBar.KEY.equals(keyPrefix)) {
-            railwayNoticeLiftDp = Math.max(0, Math.min(48, p.getInt(k("notice_lift_dp"), DEFAULT_RAILWAY_NOTICE_LIFT_DP)));
+            railwayNoticeLiftDp = Math.max(0, p.optInt(k("notice_lift_dp"), DEFAULT_RAILWAY_NOTICE_LIFT_DP));
         }
         if ("qqmusic".equals(keyPrefix)) {
-            qqMusicPlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_QQMUSIC_PLAYER_LIFT_DP)));
-            qqMusicVideoLiftDp = Math.max(0, Math.min(96, p.getInt(k("video_lift_dp"), DEFAULT_QQMUSIC_VIDEO_LIFT_DP)));
+            qqMusicPlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), DEFAULT_QQMUSIC_PLAYER_LIFT_DP));
+            qqMusicVideoLiftDp = Math.max(0, p.optInt(k("video_lift_dp"), DEFAULT_QQMUSIC_VIDEO_LIFT_DP));
         }
         if ("kugou".equals(keyPrefix)) {
-            kugouPlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_KUGOU_PLAYER_LIFT_DP)));
+            kugouPlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), DEFAULT_KUGOU_PLAYER_LIFT_DP));
         }
         if ("netease".equals(keyPrefix)) {
-            neteasePlayerLiftDp = Math.max(0, Math.min(48, p.getInt(k("player_lift_dp"), DEFAULT_NETEASE_PLAYER_LIFT_DP)));
+            neteasePlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), DEFAULT_NETEASE_PLAYER_LIFT_DP));
+        }
+        if ("twitter".equals(keyPrefix)) {
+            twitterGrokLiftDp = Math.max(0, p.optInt(k("grok_lift_dp"), 0));
         }
         if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)
                 || "idlefish".equals(keyPrefix)) {
-            pubScale = p.getFloat(k("pub_scale"), pubScale);
-            pubBottomDp = p.getInt(k("pub_bottom_dp"), pubBottomDp);
-            pubSideDp = p.getInt(k("pub_side_dp"), pubSideDp);
+            pubScale = (float) p.optDouble(k("pub_scale"), pubScale);
+            pubBottomDp = p.optInt(k("pub_bottom_dp"), pubBottomDp);
+            pubSideDp = p.optInt(k("pub_side_dp"), pubSideDp);
         }
         if ("bili".equals(keyPrefix)) {
-            biliPublishFallback = p.getString(
+            biliPublishFallback = p.optString(
                     "bili_publish_fallback", biliPublishFallback);
         }
         if (!keyPrefix.isEmpty()) {
             tabOrder = readStrArray(p, keyPrefix + "_tab_order");
             tabHidden = readStrArray(p, keyPrefix + "_tab_hidden");
-            tabCatalogToken = p.getString(keyPrefix + "_tab_catalog", "");
-            try { tabLabels = new org.json.JSONObject(p.getString(keyPrefix + "_tab_labels", "{}")); }
+            tabCatalogToken = p.optString(keyPrefix + "_tab_catalog", "");
+            try { tabLabels = new org.json.JSONObject(p.optString(keyPrefix + "_tab_labels", "{}")); }
             catch (org.json.JSONException invalid) { tabLabels = new org.json.JSONObject(); }
         }
         moduleLayerRead = true;
@@ -366,9 +385,9 @@ public final class GlassConfig {
 
     /** Tolerant JSON string-array read: corrupt/missing/absent value → empty
      *  array (native order / nothing hidden). Never throws. */
-    private static String[] readStrArray(SharedPreferences p, String key) {
+    private static String[] readStrArray(JSONObject p, String key) {
         try {
-            String s = p.getString(key, null);
+            String s = p.optString(key, null);
             if (s == null || s.isEmpty()) return new String[0];
             org.json.JSONArray arr = new org.json.JSONArray(s);
             String[] out = new String[arr.length()];

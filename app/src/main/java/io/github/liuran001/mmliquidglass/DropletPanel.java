@@ -145,6 +145,7 @@ final class DropletPanel extends View {
     private final RenderNode mNode = new RenderNode("wxDroplet");
     /** Page-only layer, blurred before the clear tab copy is composited over it. */
     private final RenderNode mBackdropNode = new RenderNode("wxDropletBackdrop");
+    private boolean mSamplingEnabled = true;
     private RenderEffect mBackdropEffect;
     /**
      * AGSL, so Android 13; null below it, or once a shader has been rejected,
@@ -298,7 +299,7 @@ final class DropletPanel extends View {
         if (LiquidGlassModule.app() == HostApp.XHS
                 && tab instanceof TextView label
                 && drawTextTab(c, label, accent)) return;
-        if (tab.isSelected() || (LiquidGlassModule.app() == HostApp.KUGOU
+        if (tab.isSelected() || TabIconTint.isAppliedTo(mTabRowRef.get(), tab) || (LiquidGlassModule.app() == HostApp.KUGOU
                 && tab == TabBarBridge.tabAt(mTabRowRef.get(), mConfirmedIndex))) {
             // The selected tab is already painted in the accent colour by the
             // app itself, so the tint has nothing to add — and QQ's selected
@@ -501,6 +502,12 @@ final class DropletPanel extends View {
         invalidate();
     }
 
+    void setSamplingEnabled(boolean enabled) {
+        if (mSamplingEnabled == enabled) return;
+        mSamplingEnabled = enabled;
+        invalidate();
+    }
+
     private int mConfirmedIndex = -1;
 
     void setConfirmedIndex(int index) {
@@ -650,7 +657,11 @@ final class DropletPanel extends View {
         mBackdropNode.setPosition(0, 0, nw, nh);
         RecordingCanvas c = mBackdropNode.beginRecording(nw, nh);
         try {
-            Backdrop.draw(c, pager, mNight, self[0] - mPad, self[1] - mPad, nw, nh);
+            if (mSamplingEnabled) {
+                Backdrop.draw(c, pager, mNight, self[0] - mPad, self[1] - mPad, nw, nh);
+            } else {
+                c.drawColor(mNight ? 0xFF111111 : 0xFFF7F7F7);
+            }
         } finally {
             mBackdropNode.endRecording();
         }

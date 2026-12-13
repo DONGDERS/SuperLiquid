@@ -3,10 +3,12 @@ package io.github.liuran001.mmliquidglass;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -100,17 +102,21 @@ final class BiliHomeBar {
     private static final String PUBLISH_FALLBACK = "bilibili://uper/center_plus";
 
     private static final int GRAY = 0xFF61666D;
-    private static final int PINK = 0xFFFB7299;
+    private static final int PINK = GlassConfig.BILI_SELECTED_ICON_DEFAULT;
     private static String[] LABELS = new String[0];
     private static String[] KEYS = new String[0];
     private static java.util.List<View> sNativeCells = java.util.Collections.emptyList();
     private static View sPublishCell;
-    private static final java.util.WeakHashMap<ImageView, android.graphics.drawable.Drawable.ConstantState>
+    private static final java.util.WeakHashMap<ImageView, Drawable.ConstantState>
             sCopiedIcons = new java.util.WeakHashMap<>();
+    private static final LruCache<String, Drawable.ConstantState> sLastGoodIcons =
+            new LruCache<>(2 * TabCatalogRules.MAX_TABS);
+    private static java.util.List<Integer> sPendingIconSlots = java.util.List.of();
     private static long sLastCatalogRead;
     private static final long[] ICON_SETTLE_DELAYS_MS = {32, 80, 160, 320, 640};
     private static int sIconSyncGeneration;
     private static int sIconRevision;
+    private static int sSelectedIconColor;
 
     static int iconRevision() { return sIconRevision; }
     private static int sNativeCount;
@@ -302,7 +308,9 @@ final class BiliHomeBar {
     /** The home activity is alive again; the tree walk may reach the service. */
     static void onHomeResume(Activity activity) {
         sHomeActivity = new WeakReference<>(activity);
+        sLastCatalogRead = 0;
         if (!sInstalled && !sProbing) {
+            sProbes = 0;
             scheduleProbe();
         }
     }
@@ -883,20 +891,35 @@ final class BiliHomeBar {
     }
 
     private static void applySelection(LinearLayout row, int index) {
+        int tint = GlassConfig.selectedIconColor(0);
+        boolean tintChanged = sSelectedIconColor != tint;
+        sSelectedIconColor = tint;
         for (int i = 0; i < row.getChildCount(); i++) {
             View tab = row.getChildAt(i);
             // Row position -> slot (tab-layout rewrite can reorder).
             int slot = (sDisp != null && i < sDisp.length) ? sDisp[i] : i;
             boolean selected = slot == index;
-            if (tab.isSelected() == selected) {
+            if (tab.isSelected() == selected && !(selected && tintChanged)) {
                 continue;
             }
             tab.setSelected(selected);
-            int color = selected ? PINK : GRAY;
+            int color = !selected ? GRAY : (tint != 0 ? tint : PINK);
             View icon = ((ViewGroup) tab).getChildAt(0);
             View label = ((ViewGroup) tab).getChildAt(1);
-            ((ImageView) icon).setColorFilter(color, PorterDuff.Mode.SRC_ATOP);
+            applyIconColor((ImageView) icon, selected, tint);
             ((TextView) label).setTextColor(color);
+        }
+        if (tintChanged) {
+            sIconRevision++;
+            LiquidGlassInstaller.requestSelectionSync();
+        }
+    }
+
+    private static void applyIconColor(ImageView icon, boolean selected, int customColor) {
+        if (selected && customColor != 0) {
+            icon.setColorFilter(TabIconTint.artworkFilter(icon.getDrawable(), icon.getResources(), customColor));
+        } else {
+            icon.setColorFilter(selected ? PINK : GRAY, PorterDuff.Mode.SRC_ATOP);
         }
     }
 
@@ -948,8 +971,23 @@ final class BiliHomeBar {
             indices.add(i);
         }
         if (cells.size() < 2) return false;
-        sNativeCells = cells;
         RuntimeTabCatalog.Catalog catalog = RuntimeTabCatalog.reportCells(real.getContext(), "bili", cells, indices);
+        if (catalog.keys.size() != cells.size() || catalog.labels.size() != cells.size()) return false;
+        var publishIcon = publish == null ? null : iconState(publish, null, false);
+        ArrayList<Integer> pending = new ArrayList<>();
+        for (int slot = 0; slot < cells.size(); slot++) {
+            if (rememberIcon(cells.get(slot), publishIcon, catalog.keys.get(slot), catalog.labels.get(slot)) == null) {
+                pending.add(indices.get(slot));
+            }
+        }
+        if (!sPendingIconSlots.equals(pending)) {
+            sPendingIconSlots = pending;
+            LiquidGlassModule.log(android.util.Log.INFO, pending.isEmpty()
+                    ? "bili: native tab artwork ready"
+                    : "bili: awaiting native artwork at slots " + pending);
+        }
+        if (!pending.isEmpty()) return false;
+        sNativeCells = cells;
         KEYS = catalog.keys.toArray(new String[0]);
         LABELS = catalog.labels.toArray(new String[0]);
         SLOT_TO_APP = new int[indices.size()];
@@ -958,16 +996,19 @@ final class BiliHomeBar {
         sPublishCell = publish;
         return true;
     }
-    private static android.graphics.drawable.Drawable.ConstantState iconState(
-            View view, android.graphics.drawable.Drawable.ConstantState excluded, boolean navigation) {
+    private static Drawable.ConstantState iconState(
+            View view, Drawable.ConstantState excluded, boolean navigation) {
         if (view.getVisibility() != View.VISIBLE
                 || (navigation && RuntimeTabCatalog.isBiliPublishResource(view))) return null;
         if (view instanceof ImageView image && image.getDrawable() != null) {
             var drawable = image.getDrawable();
             // Freeze the source selector's current child, not its default state in our ImageView.
             var current = drawable.getCurrent();
-            var state = (current != null ? current : drawable).getConstantState();
-            if (state != null && state != excluded) return state;
+            var artwork = current != null ? current : drawable;
+            if (drawable.getAlpha() != 0 && artwork.getAlpha() != 0) {
+                var state = artwork.getConstantState();
+                if (state != null && state != excluded) return state;
+            }
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -979,6 +1020,15 @@ final class BiliHomeBar {
         return null;
     }
 
+    private static Drawable.ConstantState rememberIcon(View cell, Drawable.ConstantState publish,
+                                                       String key, String label) {
+        String identity = key + ":" + label;
+        var state = iconState(cell, publish, true);
+        if (state == null) return sLastGoodIcons.get(identity);
+        sLastGoodIcons.put(identity, state);
+        return state;
+    }
+
     private static void syncRowIcons(LinearLayout row) {
         int previousRevision = sIconRevision;
         var publish = sPublishCell == null ? null : iconState(sPublishCell, null, false);
@@ -988,10 +1038,11 @@ final class BiliHomeBar {
                     || slot < 0 || slot >= sNativeCells.size()
                     || !(tab.getChildAt(0) instanceof ImageView icon)) continue;
             View nativeCell = sNativeCells.get(slot);
-            var state = iconState(nativeCell, publish, true);
+            var state = rememberIcon(nativeCell, publish, KEYS[slot], LABELS[slot]);
             // Native rebinding can temporarily leave the cell without a drawable.
             if (state == null || sCopiedIcons.get(icon) == state) continue;
             icon.setImageDrawable(state.newDrawable(nativeCell.getResources()).mutate());
+            applyIconColor(icon, cell.isSelected(), sSelectedIconColor);
             sCopiedIcons.put(icon, state);
             sIconRevision++;
         }

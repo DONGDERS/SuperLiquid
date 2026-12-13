@@ -1,10 +1,14 @@
 package io.github.liuran001.mmliquidglass
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.DocumentsContract.Document
+import android.os.Environment
 import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import org.json.JSONObject
 
 internal data class GlassPreviewConfig(
@@ -17,14 +21,23 @@ internal data class GlassPreviewConfig(
     val appearance: String,
 ) {
     companion object {
-        const val METHOD = "read_glass_preview"
-        const val FILE_NAME = "preview.json"
         const val ENABLED = "enabled"
-        const val DIRECTORY = "directory"
+        private const val LEGACY_DIRECTORY = "directory"
+        private const val PREVIEW_PATH = "superliquid/glass-preview/preview.json"
         private const val MAX_BYTES = 4096
         private val resourceName = Regex("[a-zA-Z][a-zA-Z0-9_]{0,127}")
 
         fun preferences(context: Context) = context.getSharedPreferences("glass_preview", Context.MODE_PRIVATE)
+
+        fun releaseLegacyDirectory(context: Context) {
+            val preferences = preferences(context)
+            val previous = preferences.getString(LEGACY_DIRECTORY, null) ?: return
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(Uri.parse(previous),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            preferences.edit().remove(LEGACY_DIRECTORY).apply()
+        }
 
         fun parse(text: String): GlassPreviewConfig? {
             if (text.length > MAX_BYTES) return null
@@ -47,41 +60,29 @@ internal data class GlassPreviewConfig(
             }.getOrNull()
         }
 
-        fun read(context: Context, packageName: String): String? {
+        fun read(context: Context): String? {
             val preferences = preferences(context)
             if (!preferences.getBoolean(ENABLED, false)) return null
-            val tree = preferences.getString(DIRECTORY, null)?.let(Uri::parse) ?: return null
-            val resolver = context.contentResolver
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val document = resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
-                null, null, null)?.use { cursor ->
-                var documentId: String? = null
-                while (cursor.moveToNext()) {
-                    if (cursor.getString(1) == FILE_NAME) {
-                        if (documentId != null) return null
-                        documentId = cursor.getString(0)
-                    }
-                }
-                documentId
-            } ?: return null
-            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, document)
-            val bytes = ByteArray(MAX_BYTES + 1)
-            val size = resolver.openInputStream(uri)?.use { input ->
-                var total = 0
-                while (total < bytes.size) {
-                    val count = input.read(bytes, total, bytes.size - total)
-                    if (count <= 0) break
-                    total += count
-                }
-                total
-            } ?: return null
-            if (size > MAX_BYTES) {
+            @Suppress("DEPRECATION")
+            val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), PREVIEW_PATH)
+            val bytes = try {
+                Files.newInputStream(file.toPath()).use { it.readNBytes(MAX_BYTES + 1) }
+            } catch (_: NoSuchFileException) {
+                return null
+            } catch (failure: IOException) {
+                Log.w(LiquidGlassModule.TAG, "glass preview: cannot read Download/$PREVIEW_PATH", failure)
+                return null
+            } catch (failure: SecurityException) {
+                Log.w(LiquidGlassModule.TAG, "glass preview: Downloads access denied", failure)
+                return null
+            }
+            if (bytes.size > MAX_BYTES) {
                 Log.w(LiquidGlassModule.TAG, "glass preview: preview.json exceeds $MAX_BYTES bytes")
                 return null
             }
-            if (!preferences.getBoolean(ENABLED, false) || preferences.getString(DIRECTORY, null) != tree.toString()) return null
-            val text = String(bytes, 0, size, Charsets.UTF_8)
-            return text.takeIf { parse(it)?.packageName == packageName }
+            if (!preferences.getBoolean(ENABLED, false)) return null
+            val text = String(bytes, Charsets.UTF_8)
+            return text.takeIf { parse(it) != null }
         }
     }
 }

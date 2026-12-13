@@ -1,6 +1,7 @@
 package io.github.liuran001.mmliquidglass
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -45,6 +46,7 @@ internal class XhsTabGlass(
     private val animationId = if (idlefish) root.resources.getIdentifier("tab_icon_animation", "id", HostApp.IDLEFISH.pkg) else 0
     private val iconId = if (idlefish) root.resources.getIdentifier("tab_icon", "id", HostApp.IDLEFISH.pkg) else 0
     private var lastSelection: View? = null
+    private var lastArtworkTint = 0
     private var refreshUntil = 0L
     private var animationWasRunning = false
     private var failed = false
@@ -95,7 +97,10 @@ internal class XhsTabGlass(
                 standard?.onTabsChanged()
             }
         }
-        val redrawAnimation = idlefish && tickAnimation(selected)
+        val artworkTint = if (idlefish) GlassConfig.selectedIconColor(0) else 0
+        val tintChanged = artworkTint != lastArtworkTint
+        lastArtworkTint = artworkTint
+        val redrawAnimation = idlefish && (tickAnimation(selected) || tintChanged)
         if (!extreme) {
             row?.let { strip ->
                 for (index in cells.indices) {
@@ -182,7 +187,9 @@ internal class XhsTabGlass(
         return null
     }
 
-    private inner class NativeTab(private val source: View, description: String) : View(root.context) {
+    private inner class NativeTab(private val source: View, description: String) : View(root.context), TabIconTint.Source {
+        override fun tintSource(): View = source
+
         init {
             contentDescription = description
             setOnClickListener {
@@ -197,6 +204,9 @@ internal class XhsTabGlass(
     private inner class TabArtwork(private val source: View) {
         private val iconBounds = Rect()
         private var animationFrame: Bitmap? = null
+        private val framePaint = Paint()
+        private var frameTint = 0
+        private var tintSource: android.graphics.drawable.Drawable? = null
 
         private fun animation(): ImageView? = if (animationId != 0) {
             (source.findViewById<View>(animationId) as? ImageView)?.takeIf { it.isShown }
@@ -249,7 +259,15 @@ internal class XhsTabGlass(
                         icon.drawable?.draw(canvas)
                     }
                 } else {
-                    canvas.drawBitmap(frame, iconBounds.left.toFloat(), iconBounds.top.toFloat(), null)
+                    val color = if (source === lastSelection) lastArtworkTint else 0
+                    val reference = staticIcon?.drawable
+                    if (frameTint != color || reference !== tintSource) {
+                        frameTint = color
+                        tintSource = reference
+                        framePaint.colorFilter = if (color != 0)
+                            TabIconTint.artworkFilter(reference, source.resources, color) else null
+                    }
+                    canvas.drawBitmap(frame, iconBounds.left.toFloat(), iconBounds.top.toFloat(), framePaint)
                 }
             } finally {
                 canvas.restoreToCount(save)
@@ -271,7 +289,7 @@ internal class XhsTabGlass(
 
         fun updateStyle(night: Boolean) {
             val native = title(source)
-            val color = if (isSelected) accent
+            val color = if (isSelected) GlassConfig.selectedIconColor(accent)
             else native?.currentTextColor ?: if (night) 0xFFF2F2F2.toInt() else 0xFF222222.toInt()
             if (currentTextColor != color) setTextColor(color)
             if (native != null) {

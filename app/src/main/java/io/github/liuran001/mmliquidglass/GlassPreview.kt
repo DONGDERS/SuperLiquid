@@ -3,8 +3,6 @@ package io.github.liuran001.mmliquidglass
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -13,49 +11,25 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import java.lang.ref.WeakReference
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 
 internal object GlassPreview {
-    private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
     private var active: WeakReference<Activity>? = null
-    private var generation = 0
-    private var pending: Future<*>? = null
     private var session: PreviewSession? = null
 
     @JvmStatic
-    fun onResume(activity: Activity) {
+    fun onResume(activity: Activity, text: String?) {
         clear()
-        val request = generation
-        val owner = WeakReference(activity)
-        active = owner
-        val context = activity.applicationContext
-        pending = worker.submit {
-            val config = try {
-                context.contentResolver.call(TabCatalogProvider.URI, GlassPreviewConfig.METHOD, null, null)
-                    ?.getString("config")?.let { GlassPreviewConfig.parse(it) }
-            } catch (failure: Exception) {
-                LiquidGlassModule.logErr("glass preview: cannot read configuration", failure)
-                null
-            }
-            main.post {
-                val current = owner.get()
-                if (generation == request) {
-                    pending = null
-                    if (current != null && !current.isFinishing && !current.isDestroyed && config != null &&
-                        config.packageName == context.packageName && config.activity == current.javaClass.name) {
-                        try {
-                            val next = PreviewSession(current.window.decorView, config)
-                            session = next
-                            next.start()
-                        } catch (failure: Throwable) {
-                            LiquidGlassModule.logErr("glass preview: cannot start", failure)
-                            clear()
-                        }
-                    }
-                }
-            }
+        val config = text?.let { GlassPreviewConfig.parse(it) } ?: return
+        if (activity.isFinishing || activity.isDestroyed || config.packageName != activity.packageName ||
+            config.activity != activity.javaClass.name) return
+        active = WeakReference(activity)
+        try {
+            val next = PreviewSession(activity.window.decorView, config)
+            session = next
+            next.start()
+        } catch (failure: Throwable) {
+            LiquidGlassModule.logErr("glass preview: cannot start", failure)
+            clear()
         }
     }
 
@@ -65,10 +39,7 @@ internal object GlassPreview {
     }
 
     private fun clear() {
-        generation++
         active = null
-        pending?.cancel(false)
-        pending = null
         val previous = session
         session = null
         previous?.close()
