@@ -43,6 +43,81 @@ jobs:
       - name: Assemble debug
         run: gradle testDebugUnitTest assembleDebug --stacktrace --no-daemon
 
+      - name: Align, inject Xposed metadata, and sign debug APK
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/36.0.0"
+          [ -d "$BT" ] || BT="$(ls -d ${ANDROID_HOME}/build-tools/* | sort -V | tail -1)"
+          INPUT=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$INPUT"
+
+          python3 - "$INPUT" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          apk = Path(sys.argv[1])
+          unsigned = apk.with_name("app-debug-unsigned.apk")
+          signatures = (".SF", ".RSA", ".DSA", ".EC")
+          with zipfile.ZipFile(apk) as source, zipfile.ZipFile(unsigned, "w") as target:
+              for item in source.infolist():
+                  name = item.filename.upper()
+                  if name.startswith("META-INF/") and name.endswith(signatures):
+                      continue
+                  target.writestr(item, source.read(item.filename))
+          unsigned.replace(apk)
+          PY
+
+          mkdir -p out
+          python3 scripts/align-apk.py "$INPUT" out/aligned.apk 16384
+          python3 scripts/check-apk-align.py out/aligned.apk 4096
+          python3 scripts/check-apk-align.py out/aligned.apk 16384
+
+          cp out/aligned.apk out/staged.apk
+          python3 scripts/inject-xposed.py out/staged.apk META-INF/xposed
+
+          BAD=$(unzip -v out/staged.apk 'lib/*' | awk '$2 ~ /Defl/ {print $NF}')
+          if [ -n "$BAD" ]; then
+            echo "FATAL: deflated native libs: $BAD" >&2
+            exit 1
+          fi
+          python3 scripts/check-apk-align.py out/staged.apk 4096
+          python3 scripts/check-apk-align.py out/staged.apk 16384
+
+          echo "$KEYSTORE_BASE64" | base64 -d > out/release.jks
+          "$BT/apksigner" sign \
+            --ks out/release.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out out/SuperLiquid-debug-signed.apk \
+            out/staged.apk
+
+          python3 scripts/check-apk-align.py out/SuperLiquid-debug-signed.apk 4096
+          python3 scripts/check-apk-align.py out/SuperLiquid-debug-signed.apk 16384
+          unzip -l out/SuperLiquid-debug-signed.apk | grep -q 'META-INF/xposed/module.prop'
+          "$BT/apksigner" verify --print-certs out/SuperLiquid-debug-signed.apk | head -5
+          sha256sum out/SuperLiquid-debug-signed.apk | tee out/sha256.txt
+
+      - name: Upload signed debug APK
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperLiquid-debug-signed
+          path: |
+            out/SuperLiquid-debug-signed.apk
+            out/sha256.txt
+          if-no-files-found: error
+
       - name: Upload APK
         if: always()
         uses: actions/upload-artifact@v4
