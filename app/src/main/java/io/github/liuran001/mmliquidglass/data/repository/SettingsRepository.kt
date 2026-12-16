@@ -26,7 +26,8 @@ class SettingsRepositoryImpl : SettingsRepository {
     private val p get() = io.github.liuran001.mmliquidglass.ui.Config.uiPrefs
 
     override var uiMode: String
-        get() = p.getString("ui_mode", "miuix") ?: "miuix"
+        get() = p.getString("ui_mode", io.github.liuran001.mmliquidglass.ui.UiMode.DEFAULT)
+            ?: io.github.liuran001.mmliquidglass.ui.UiMode.DEFAULT
         set(value) { p.edit().putString("ui_mode", value).apply() }
 
     override var themeMode: Int

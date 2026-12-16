@@ -191,7 +191,8 @@ public final class GlassConfig {
         preview = config.optString(RemoteConfigFile.PREVIEW, null);
         Map<String, Object> params = new HashMap<>();
         config.keys().forEachRemaining(key -> {
-            if (key.startsWith(keyPrefix + "_") || "performance_mode".equals(key)) {
+            if (key.startsWith(keyPrefix + "_") || "performance_mode".equals(key)
+                    || "selected_icon_color".equals(key)) {
                 params.put(key, config.opt(key));
             }
         });
@@ -250,7 +251,7 @@ public final class GlassConfig {
         // Reset to per-app defaults before layering, so a prefix switch in a
         // long-lived process cannot inherit another app's values.
         enabled = true;
-        extremePerformance = false;
+        extremePerformance = true;
         selectedIconColor = 0;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
@@ -259,20 +260,14 @@ public final class GlassConfig {
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
         twitterGrokLiftDp = 0;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
-        barOffsetXDp = 0;
-        // r12 lesson (log-arbitrated): the handoff below OVERWRITES
-        // HostApp.widthScale, so the per-app default must live HERE. "bili"
-        // alone covered bilibili; heybox rode the same 0.7 shrink but got
-        // reset to 1f — the hug then hit its screen cap and the bar went
-        // full-width (tabWidth=246/total=1008 in the capture).
-        widthScale = ("bili".equals(keyPrefix) || "xhs".equals(keyPrefix) || "idlefish".equals(keyPrefix)) ? 0.7f
-                : "heybox".equals(keyPrefix) ? 0.5f : 1f;
-        blurRadius = 3;
+        barOffsetXDp = ConfigDefaults.offsetX(keyPrefix);
+        widthScale = ConfigDefaults.width(keyPrefix);
+        blurRadius = 1;
         tintStrength = 1f;
         // These six were missing from the reset and would have survived a
         // prefix switch in a long-lived process, contradicting the contract
         // stated above (and the comment claiming a complete reset).
-        pillScale = 1f;
+        pillScale = ConfigDefaults.scale(keyPrefix);
         saturationBoost = 1f;
         glossStrength = 1f;
         borderWidthScale = 1f;
@@ -280,7 +275,7 @@ public final class GlassConfig {
         tabHidden = new String[0];
         tabCatalogToken = "";
         tabLabels = new org.json.JSONObject();
-        pubScale = 1f;
+        pubScale = "bili".equals(keyPrefix) ? 0.95f : 1f;
         pubBottomDp = DEFAULT_PUB_BOTTOM_DP;
         pubSideDp = DEFAULT_PUB_SIDE_DP;
         biliPublishFallback = "bilibili://uper/center_plus";
@@ -315,7 +310,7 @@ public final class GlassConfig {
         selectedIconColor = config.optInt(k("selected_icon_color"), 0);
         if (selectedIconColor == 0) selectedIconColor = config.optInt("selected_icon_color", 0);
         String appMode = config.optString(k("performance"), "follow");
-        String globalMode = config.optString("performance_mode", "standard");
+        String globalMode = config.optString("performance_mode", ConfigDefaults.PERFORMANCE);
         extremePerformance = switch (appMode) {
             case "standard" -> false;
             case "extreme" -> true;

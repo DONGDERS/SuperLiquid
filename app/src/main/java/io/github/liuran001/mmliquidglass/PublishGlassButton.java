@@ -101,7 +101,19 @@ record PublishGlassButton(LiquidGlassHostLayout host, LiquidGlassPanel panel, Im
         }
         ImageView icon = new ImageView(context);
         icon.setImageDrawable(artwork == null ? new BitmapDrawable(context.getResources(), glyph) : artwork);
-        icon.setColorFilter(color, PorterDuff.Mode.SRC_ATOP);
+        icon.setColorFilter(GlassConfig.selectedIconColor(color), PorterDuff.Mode.SRC_ATOP);
+        host.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            private int appliedColor = GlassConfig.selectedIconColor(color);
+
+            @Override public boolean onPreDraw() {
+                int currentColor = GlassConfig.selectedIconColor(color);
+                if (currentColor != appliedColor) {
+                    appliedColor = currentColor;
+                    icon.setColorFilter(currentColor, PorterDuff.Mode.SRC_ATOP);
+                }
+                return true;
+            }
+        });
         int side = glyphSize(density, scale);
         row.addView(icon, new LinearLayout.LayoutParams(side, side));
         if (fillSurface) row.setContentDescription(label);

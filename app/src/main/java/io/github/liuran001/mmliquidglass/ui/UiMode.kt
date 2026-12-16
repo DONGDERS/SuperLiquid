@@ -14,7 +14,7 @@ enum class UiMode(val value: String) {
         fun fromValue(value: String): UiMode =
             entries.firstOrNull { it.value == value } ?: Miuix
 
-        const val DEFAULT = "miuix"
+        const val DEFAULT = "liquid_glass"
     }
 }
 

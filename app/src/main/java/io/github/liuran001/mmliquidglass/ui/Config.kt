@@ -18,6 +18,7 @@ import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_NETEASE_PLAYER_LIFT
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_OFFSET_DP
 import io.github.liuran001.mmliquidglass.GlassConfig.DEFAULT_RAILWAY_NOTICE_LIFT_DP
 import io.github.liuran001.mmliquidglass.GlassPreviewConfig
+import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.RemoteConfigFile
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -37,7 +38,7 @@ object Config {
         val widthScale: Float = 1.0f,
         val offsetDp: Int = 12,
         val offsetXdp: Int = 0,
-        val blur: Int = 3,
+        val blur: Int = 1,
         val tint: Float = 1.0f,
         val pillScale: Float = 1.0f,
         val saturation: Float = 1.0f,
@@ -54,8 +55,8 @@ object Config {
     }
 
     data class BiliCfg(
-        val base: AppCfg = AppCfg(widthScale = 0.7f),
-        val plus: PlusCfg = PlusCfg(),
+        val base: AppCfg = defaultApp("bili"),
+        val plus: PlusCfg = PlusCfg(scale = 0.95f),
     )
 
     data class PlusCfg(
@@ -77,7 +78,7 @@ object Config {
         val isDefault: Boolean get() = order.isEmpty() && hidden.isEmpty() && labels.isEmpty()
     }
 
-    private val _performanceMode = mutableStateOf("standard")
+    private val _performanceMode = mutableStateOf(ConfigDefaults.PERFORMANCE)
     val performanceMode: String get() = _performanceMode.value
     private val _globalSelectedIconColor = mutableIntStateOf(0)
     val globalSelectedIconColor: Int get() = _globalSelectedIconColor.intValue
@@ -130,7 +131,7 @@ object Config {
     private val _mm = mutableStateOf(AppCfg())
     val mm: AppCfg get() = _mm.value
 
-    private val _qq = mutableStateOf(AppCfg())
+    private val _qq = mutableStateOf(defaultApp("qq"))
     val qq: AppCfg get() = _qq.value
 
     private val _bili = mutableStateOf(BiliCfg())
@@ -168,7 +169,7 @@ object Config {
     val qqMusicPlayerLiftDp: Int get() = _qqMusicPlayerLiftDp.value
     private val _qqMusicVideoLiftDp = mutableStateOf(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
     val qqMusicVideoLiftDp: Int get() = _qqMusicVideoLiftDp.value
-    private val _heybox = mutableStateOf(AppCfg(widthScale = 0.5f))
+    private val _heybox = mutableStateOf(defaultApp("heybox"))
     val heybox: AppCfg get() = _heybox.value
 
     private val _xhsPlus = mutableStateOf(PlusCfg())
@@ -220,6 +221,7 @@ object Config {
         RuntimeTabs.init(ctx)
         uiPrefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
         hookPrefs = ctx.getSharedPreferences("superliquid", Context.MODE_PRIVATE)
+        writeDefaults(overwrite = false)
         _globalSelectedIconColor.intValue = hookPrefs?.getInt("selected_icon_color", 0) ?: 0
         _uiMode.value = uiPrefs.getString("ui_mode", UiMode.DEFAULT) ?: UiMode.DEFAULT
         _colorMode.value = uiPrefs.getInt("color_mode", 0)
@@ -316,9 +318,9 @@ object Config {
         private set
 
     internal fun applyGlobalOptics(optics: GlassOptics) {
-        hookPrefs?.writeAllOptics { optics }
-        appStates.values.forEach { it.value = optics.applyTo(it.value) }
-        _bili.value = _bili.value.copy(base = optics.applyTo(_bili.value.base))
+        for (key in appStates.keys + "bili") {
+            setApp(key, optics.applyTo(appConfig(key)).copy(selectedIconColor = globalSelectedIconColor))
+        }
         saveGlobalOptics(optics)
     }
 
@@ -390,35 +392,33 @@ object Config {
      */
     fun resetDefaults() {
         saveGlobalOptics(AppCfg().optics)
-        setPerformanceMode("standard")
-        setGlobalSelectedIconColor(0)
-        setApp("mm", AppCfg())
-        setApp("qq", AppCfg())
-        setBili(BiliCfg())
-        setApp("heybox", AppCfg(widthScale = 0.5f))
-        setHeyboxPlus(PlusCfg())
-        setApp("kugou", AppCfg())
-        setApp("qqmusic", AppCfg())
-        setApp("netease", AppCfg())
-        setNeteasePlayerLiftDp(DEFAULT_NETEASE_PLAYER_LIFT_DP)
-        setApp("pinduoduo", AppCfg())
-        setApp("taobao", AppCfg())
-        setApp("alipay", AppCfg())
-        setApp("xhs", AppCfg(widthScale = 0.7f))
-        setXhsPlus(PlusCfg())
-        setApp("idlefish", AppCfg(widthScale = 0.7f))
-        setIdlefishPlus(PlusCfg())
-        setApp("steam", AppCfg())
-        setApp("twitter", AppCfg())
-        setTwitterGrokLiftDp(0)
-        setApp("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
-        setRailwayNoticeLiftDp(DEFAULT_RAILWAY_NOTICE_LIFT_DP)
-        setKugouPlayerLiftDp(DEFAULT_KUGOU_PLAYER_LIFT_DP)
-        setQqMusicPlayerLiftDp(DEFAULT_QQMUSIC_PLAYER_LIFT_DP)
-        setQqMusicVideoLiftDp(DEFAULT_QQMUSIC_VIDEO_LIFT_DP)
-        for (key in appStates.keys + "bili") {
-            setTabLayout(key, TabLayout())
+        writeDefaults(overwrite = true)
+        _globalSelectedIconColor.intValue = 0
+        hookPrefs?.let { readHook(it) }
+    }
+
+    private fun defaultApp(key: String) = AppCfg(
+        widthScale = ConfigDefaults.width(key),
+        pillScale = ConfigDefaults.scale(key),
+        offsetXdp = ConfigDefaults.offsetX(key),
+        offsetDp = if (key == "railway") DEFAULT_RAILWAY_OFFSET_DP else 12,
+    )
+
+    private fun writeDefaults(overwrite: Boolean) {
+        val prefs = hookPrefs ?: return
+        val defaults = ConfigDefaults.snapshot()
+        val editor = prefs.edit()
+        for (key in defaults.keys()) {
+            if (!overwrite && prefs.contains(key)) continue
+            when (val value = defaults.get(key)) {
+                is Boolean -> editor.putBoolean(key, value)
+                is String -> editor.putString(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Double -> editor.putFloat(key, value.toFloat())
+                is Number -> editor.putInt(key, value.toInt())
+            }
         }
+        editor.apply()
     }
 
     private fun SharedPreferences.Editor.putOptics(key: String, optics: GlassOptics) = apply {
@@ -436,11 +436,6 @@ object Config {
         getFloat("${key}_gloss", defaults.gloss),
         getFloat("${key}_border", defaults.border),
     )
-
-    private fun SharedPreferences.writeAllOptics(opticsFor: (String) -> GlassOptics) = edit().apply {
-        appStates.keys.forEach { putOptics(it, opticsFor(it)) }
-        putOptics("bili", opticsFor("bili"))
-    }.apply()
 
     private fun write(key: String, cfg: AppCfg) {
         val editor = hookPrefs?.edit() ?: return
@@ -470,7 +465,7 @@ object Config {
 
     private fun readHook(p: SharedPreferences) {
         fun mode(key: String, default: String): String? = p.getString(key, default)
-        _performanceMode.value = if (mode("performance_mode", "standard") == "extreme") "extreme" else "standard"
+        _performanceMode.value = if (mode("performance_mode", ConfigDefaults.PERFORMANCE) == "extreme") "extreme" else "standard"
         fun app(key: String, def: AppCfg): AppCfg = AppCfg(
             // No per-app enable switch any more (LSPosed gates the module):
             // ignore legacy stored values so an old "off" can't stick.
@@ -491,8 +486,8 @@ object Config {
             },
         )
         _mm.value = app("mm", AppCfg())
-        _qq.value = app("qq", AppCfg())
-        _heybox.value = app("heybox", AppCfg(widthScale = 0.5f))
+        _qq.value = app("qq", defaultApp("qq"))
+        _heybox.value = app("heybox", defaultApp("heybox"))
         _kugou.value = app("kugou", AppCfg())
         _qqmusic.value = app("qqmusic", AppCfg())
         _netease.value = app("netease", AppCfg())
@@ -527,8 +522,8 @@ object Config {
             "alipay" to readTabLayout(p, "alipay"), "taobao" to readTabLayout(p, "taobao"),
         )
         _bili.value = BiliCfg(
-            base = app("bili", AppCfg(widthScale = 0.7f)),
-            plus = readPlus(p, "bili"),
+            base = app("bili", defaultApp("bili")),
+            plus = readPlus(p, "bili", PlusCfg(scale = 0.95f)),
         )
     }
 

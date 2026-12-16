@@ -21,6 +21,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.icons.SfIcon
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -82,6 +83,7 @@ internal class GlasmioPanel(
         private set
     private var dark by mutableStateOf(night)
     private var actionArtwork by mutableStateOf<Drawable?>(null)
+    private var customIconColor by mutableStateOf(GlassConfig.selectedIconColor(0))
     private var actionLongClick by mutableStateOf<Runnable?>(null)
     private var compactRequested by mutableStateOf(false)
     private var expandedByTap by mutableStateOf(false)
@@ -108,6 +110,7 @@ internal class GlasmioPanel(
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
     fun updateButton(night: Boolean) {
         blur = configuredBlur()
+        customIconColor = GlassConfig.selectedIconColor(0)
         if (dark == night) return
         dark = night
         source.refresh()
@@ -236,15 +239,20 @@ internal class GlasmioPanel(
                                 }) {
                                 val artwork = actionArtwork
                                 if (artwork != null) {
+                                    val artworkColor = customIconColor.takeIf { it != 0 }
+                                        ?: if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
+                                    val artworkFilter = remember(artwork, artworkColor) {
+                                        TabIconTint.artworkFilter(artwork, resources, artworkColor)
+                                    }
                                     androidx.compose.foundation.Canvas(
                                         Modifier.size(24.dp).semantics { contentDescription = actionLabel }
                                     ) {
                                         artwork.setBounds(0, 0, size.width.toInt(), size.height.toInt())
-                                        artwork.setTint(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
+                                        artwork.colorFilter = artworkFilter
                                         artwork.draw(drawContext.canvas.nativeCanvas)
                                     }
-                                } else if (actionIconColor != null) {
-                                    SfIcon("plus", actionLabel, tint = Color(actionIconColor), size = glyphSize)
+                                } else if (customIconColor != 0 || actionIconColor != null) {
+                                    SfIcon("plus", actionLabel, tint = Color(customIconColor.takeIf { it != 0 } ?: actionIconColor!!), size = glyphSize)
                                 } else {
                                     SfIcon("plus", actionLabel, size = glyphSize)
                                 }
@@ -306,7 +314,8 @@ internal class GlasmioPanel(
                         LocalNavigationViewContent provides if (navigationTextOnly) null else drawCell,
                         LocalNavigationTextOnly provides navigationTextOnly,
                         LocalNativeNavigationSelection provides (LiquidGlassModule.app() == HostApp.QQMUSIC ||
-                            LiquidGlassModule.app() == HostApp.NETEASE || LiquidGlassModule.app() == HostApp.IDLEFISH),
+                            LiquidGlassModule.app() == HostApp.NETEASE || LiquidGlassModule.app() == HostApp.IDLEFISH ||
+                            customIconColor != 0),
                     ) {
                         val outset = with(LocalDensity.current) { navigationOutsetPx.toDp() }
                         Box(Modifier.fillMaxSize().padding(outset), contentAlignment = Alignment.TopCenter) {

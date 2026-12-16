@@ -145,8 +145,6 @@ fun SettingsPage(
                 ConfigBackupCard(requestReset, onDone = { SettingsState.refresh() })
             }
         }
-        Spacer(Modifier.height(16.dp))
-        GlassPreviewSettings()
     }
 }
 

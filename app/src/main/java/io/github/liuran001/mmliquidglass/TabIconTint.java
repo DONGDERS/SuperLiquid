@@ -1,6 +1,5 @@
 package io.github.liuran001.mmliquidglass;
 
-import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -16,7 +15,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
@@ -33,13 +31,8 @@ public final class TabIconTint {
     private static final WeakHashMap<Class<?>, Boolean> DRAW_CLASSES = new WeakHashMap<>();
     private static final HashSet<Method> DRAW_HOOKS = new HashSet<>();
     private static final WeakHashMap<View, DrawnArtwork> ACTIVE_DRAW_TINTS = new WeakHashMap<>();
-    private final WeakHashMap<ImageView, Artwork> images = new WeakHashMap<>();
-    private final WeakHashMap<Drawable, Artwork> compounds = new WeakHashMap<>();
     private final WeakHashMap<View, DrawnArtwork> custom = new WeakHashMap<>();
     private WeakReference<View> lastCell = new WeakReference<>(null);
-    private WeakReference<TextView> lastLabel = new WeakReference<>(null);
-    private ColorStateList originalLabel;
-    private ColorStateList appliedLabel;
     private int seen;
 
     public interface Source {
@@ -50,11 +43,20 @@ public final class TabIconTint {
         HostApp app = LiquidGlassModule.app();
         if (app == HostApp.BILIBILI || app == HostApp.TWITTER) return false;
         int color = GlassConfig.selectedIconColor(0);
-        if (color == 0 || !GlassConfig.enabled || selected == null) {
+        if (color == 0 || !GlassConfig.enabled || selected == null || preservesNativeColor(selected)) {
             return clear(owner);
         }
         TabIconTint binding = BINDINGS.computeIfAbsent(owner, ignored -> new TabIconTint());
         return binding.apply(selected, color);
+    }
+
+    static boolean preservesNativeColor(View tab) {
+        HostApp app = LiquidGlassModule.app();
+        if (app != HostApp.TAOBAO && app != HostApp.ALIPAY) return false;
+        View source = tab instanceof Source adapter ? adapter.tintSource() : tab;
+        TextView title = RuntimeTabCatalog.titleView(source);
+        return (title != null && TabCatalogRules.homeTitle(GlassConfig.key(), title.getText().toString()))
+                || (tab.getParent() instanceof ViewGroup row && row.indexOfChild(tab) == 0);
     }
 
     static boolean clear(View owner) {
@@ -68,8 +70,7 @@ public final class TabIconTint {
         TabIconTint binding = BINDINGS.get(owner);
         return GlassConfig.enabled && GlassConfig.selectedIconColor(0) != 0
                 && binding != null && binding.lastCell.get() == tab
-                && (!binding.custom.isEmpty() || !binding.images.isEmpty()
-                    || !binding.compounds.isEmpty() || binding.appliedLabel != null);
+                && !binding.custom.isEmpty();
     }
 
     private boolean apply(View selected, int color) {
@@ -79,34 +80,14 @@ public final class TabIconTint {
         }
         View source = selected instanceof Source adapter ? adapter.tintSource() : selected;
         int current = ++seen;
-        boolean changed = tintImages(source, color, current, true, LiquidGlassModule.app());
-        TextView label = lastLabel.get();
-        if (!isVisibleLabel(source, label)) {
-            TextView resolved = RuntimeTabCatalog.titleView(source);
-            if (resolved != label) {
-                changed |= label != null;
-                restoreLabel();
-                label = resolved;
-            }
-        }
-        if (label != null) {
-            ColorStateList colors = label.getTextColors();
-            if (colors != appliedLabel) originalLabel = colors;
-            if (colors != appliedLabel || colors.getDefaultColor() != color) {
-                lastLabel = new WeakReference<>(label);
-                appliedLabel = ColorStateList.valueOf(color);
-                label.setTextColor(appliedLabel);
-                changed = true;
-            }
-            for (Drawable drawable : label.getCompoundDrawables()) {
-                if (drawable == null) continue;
-                Artwork binding = compounds.computeIfAbsent(drawable, ignored -> new Artwork());
-                ColorFilter filter = binding.update(drawable, drawable.getColorFilter(), label.getResources(), color, current);
-                if (filter != null) {
-                    drawable.setColorFilter(filter);
-                    label.invalidate();
-                    changed = true;
-                }
+        boolean changed = selected instanceof QqMusicTab
+                ? tintDrawnArtwork(selected, color, current)
+                : tintImages(source, color, current, true, LiquidGlassModule.app());
+        TextView label = RuntimeTabCatalog.titleView(source);
+        if (isVisibleLabel(source, label)) {
+            if (!(selected instanceof QqMusicTab)
+                    && DRAW_CLASSES.computeIfAbsent(label.getClass(), TabIconTint::installDrawHook)) {
+                changed |= tintDrawnArtwork(label, color, current);
             }
         }
         boolean restored = restoreArtwork(current);
@@ -135,11 +116,8 @@ public final class TabIconTint {
         if (view instanceof ImageView icon && icon.getDrawable() != null
                 && !RuntimeTabCatalog.isIdlefishTabAnimation(icon)
                 && Math.min(icon.getWidth(), icon.getHeight()) >= 12 * icon.getResources().getDisplayMetrics().density) {
-            Artwork binding = images.computeIfAbsent(icon, ignored -> new Artwork());
-            ColorFilter filter = binding.update(icon.getDrawable(), icon.getColorFilter(), icon.getResources(), color, current);
-            if (filter != null) {
-                icon.setColorFilter(filter);
-                changed = true;
+            if (DRAW_CLASSES.computeIfAbsent(icon.getClass(), TabIconTint::installDrawHook)) {
+                changed |= tintDrawnArtwork(icon, color, current);
             }
         }
         if (view instanceof ViewGroup group) {
@@ -164,32 +142,14 @@ public final class TabIconTint {
             iterator.remove();
             restored = true;
         }
-        for (Iterator<Map.Entry<ImageView, Artwork>> iterator = images.entrySet().iterator(); iterator.hasNext();) {
-            Map.Entry<ImageView, Artwork> entry = iterator.next();
-            Artwork binding = entry.getValue();
-            if (binding.seen == retained) continue;
-            ImageView icon = entry.getKey();
-            if (icon != null && icon.getColorFilter() == binding.applied) icon.setColorFilter(binding.original);
-            iterator.remove();
-            restored = true;
-        }
-        for (Iterator<Map.Entry<Drawable, Artwork>> iterator = compounds.entrySet().iterator(); iterator.hasNext();) {
-            Map.Entry<Drawable, Artwork> entry = iterator.next();
-            Artwork binding = entry.getValue();
-            if (binding.seen == retained) continue;
-            Drawable drawable = entry.getKey();
-            if (drawable != null && drawable.getColorFilter() == binding.applied) drawable.setColorFilter(binding.original);
-            iterator.remove();
-            restored = true;
-        }
         return restored;
     }
 
     private static boolean installDrawHook(Class<?> type) {
         try {
             Method method = null;
-            for (Class<?> candidate = type; candidate != null && View.class.isAssignableFrom(candidate)
-                    && !candidate.getName().startsWith("android."); candidate = candidate.getSuperclass()) {
+            for (Class<?> candidate = type; candidate != null && View.class.isAssignableFrom(candidate);
+                    candidate = candidate.getSuperclass()) {
                 try {
                     method = candidate.getDeclaredMethod("onDraw", Canvas.class);
                     break;
@@ -229,6 +189,7 @@ public final class TabIconTint {
     }
 
     private boolean tintDrawnArtwork(View icon, int color, int current) {
+        if (!DRAW_CLASSES.computeIfAbsent(icon.getClass(), TabIconTint::installDrawHook)) return false;
         DrawnArtwork binding = custom.get(icon);
         if (binding == null) {
             DrawnArtwork active = ACTIVE_DRAW_TINTS.get(icon);
@@ -255,47 +216,11 @@ public final class TabIconTint {
         }
     }
 
-    private void restoreLabel() {
-        TextView label = lastLabel.get();
-        if (label != null && label.getTextColors() == appliedLabel) label.setTextColor(originalLabel);
-        lastLabel.clear();
-        appliedLabel = null;
-        originalLabel = null;
-    }
-
     private void restore() {
         restoreArtwork(0);
-        restoreLabel();
         View previous = lastCell.get();
         if (previous != null) previous.invalidate();
         lastCell.clear();
-    }
-
-    private static final class Artwork {
-        WeakReference<Drawable> source = new WeakReference<>(null);
-        ColorFilter original;
-        ColorFilter applied;
-        float luminance;
-        int color;
-        int state;
-        int seen;
-
-        ColorFilter update(Drawable drawable, ColorFilter filter, Resources resources, int tint, int pass) {
-            seen = pass;
-            Drawable current = currentArtwork(drawable);
-            int signature = Arrays.hashCode(current.getState());
-            boolean same = source.get() == current && signature == state;
-            if (same && color == tint && filter == applied) return null;
-            if (filter != applied) original = filter;
-            if (!same) {
-                source = new WeakReference<>(current);
-                state = signature;
-                luminance = sampleLuminance(current, resources);
-            }
-            color = tint;
-            applied = new ColorMatrixColorFilter(tintMatrix(tint, luminance));
-            return applied;
-        }
     }
 
     private static Drawable currentArtwork(Drawable artwork) {

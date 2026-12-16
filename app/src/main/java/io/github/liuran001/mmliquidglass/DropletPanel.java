@@ -285,6 +285,10 @@ final class DropletPanel extends View {
                 || tab.getWidth() <= 0 || tab.getHeight() <= 0) {
             return;
         }
+        if (GlassConfig.selectedIconColor(0) != 0) {
+            tab.draw(c);
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.IDLEFISH) {
             tab.draw(c);
             return;

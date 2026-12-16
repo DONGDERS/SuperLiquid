@@ -460,7 +460,7 @@ internal object TwitterPublishGlass {
             return layer
         }
 
-        private fun iconColor() = if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
+        private fun iconColor() = GlassConfig.selectedIconColor(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
 
         private fun forwardLongPress(): Boolean {
             val native = slot?.takeIf { active && root.hasWindowFocus() && page.isShown && it.suppressed }

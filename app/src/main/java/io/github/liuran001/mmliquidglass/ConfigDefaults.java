@@ -1,0 +1,73 @@
+package io.github.liuran001.mmliquidglass;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+public final class ConfigDefaults {
+    public static final String PERFORMANCE = "extreme";
+
+    private ConfigDefaults() {}
+
+    public static float width(String key) {
+        return switch (key) {
+            case "qq" -> 1.1f;
+            case "heybox" -> 0.75f;
+            case "xhs", "idlefish" -> 0.7f;
+            default -> 1f;
+        };
+    }
+
+    public static float scale(String key) {
+        return switch (key) {
+            case "qq" -> 1.2f;
+            case "bili", "heybox" -> 0.8f;
+            default -> 1f;
+        };
+    }
+
+    public static int offsetX(String key) {
+        return switch (key) {
+            case "bili" -> -13;
+            case "heybox" -> -26;
+            default -> 0;
+        };
+    }
+
+    public static JSONObject snapshot() {
+        JSONObject defaults = new JSONObject();
+        try {
+            defaults.put("performance_mode", PERFORMANCE);
+            defaults.put("selected_icon_color", 0);
+            for (String key : new String[] {"mm", "qq", "bili", "heybox", "kugou", "qqmusic", "netease",
+                    "pinduoduo", "taobao", "alipay", "xhs", "idlefish", "steam", "twitter", "railway"}) {
+                defaults.put(key + "_enabled", true);
+                defaults.put(key + "_width_scale", width(key));
+                defaults.put(key + "_pill_scale", scale(key));
+                defaults.put(key + "_offset_dp", key.equals("railway") ? 3 : 12);
+                defaults.put(key + "_offsetx_dp", offsetX(key));
+                defaults.put(key + "_blur", 1);
+                for (String optic : new String[] {"tint", "saturation", "gloss", "border"}) {
+                    defaults.put(key + "_" + optic, 1f);
+                }
+                defaults.put(key + "_performance", "follow");
+                defaults.put(key + "_selected_icon_color", 0);
+                defaults.put(key + "_tab_order", "[]");
+                defaults.put(key + "_tab_hidden", "[]");
+                defaults.put(key + "_tab_catalog", "");
+                defaults.put(key + "_tab_labels", "{}");
+            }
+            for (String key : new String[] {"bili", "heybox", "xhs", "idlefish"}) {
+                defaults.put(key + "_pub_scale", key.equals("bili") ? 0.95f : 1f);
+                defaults.put(key + "_pub_bottom_dp", 12);
+                defaults.put(key + "_pub_side_dp", 16);
+            }
+            for (String key : new String[] {"kugou_player", "qqmusic_player", "qqmusic_video", "netease_player",
+                    "railway_notice", "twitter_grok"}) {
+                defaults.put(key + "_lift_dp", 0);
+            }
+            return defaults;
+        } catch (JSONException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+}
