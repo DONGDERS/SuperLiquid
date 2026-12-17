@@ -8,6 +8,8 @@ on:
 jobs:
   assemble:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -109,7 +111,9 @@ jobs:
           sha256sum out/SuperLiquid-debug-signed.apk | tee out/sha256.txt
 
       - name: Upload signed debug APK
+        id: signed_artifact
         if: github.event_name == 'workflow_dispatch'
+        continue-on-error: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
           name: SuperLiquid-debug-signed
@@ -118,8 +122,23 @@ jobs:
             out/sha256.txt
           if-no-files-found: error
 
+      - name: Back up signed debug APK to private draft Release
+        id: private_backup
+        if: github.event_name == 'workflow_dispatch' && github.event.repository.private == true && steps.signed_artifact.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq '.isPrivate')" = true
+          sha256sum --check out/sha256.txt
+          tag="ci-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" out/SuperLiquid-debug-signed.apk out/sha256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Signed Debug CI ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}" \
+            --notes "Signed Debug APK for ${GITHUB_SHA}. Actions artifact upload failed."
+
       - name: Upload APK
-        if: always()
+        if: always() && steps.private_backup.outcome != 'success'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
@@ -127,7 +146,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload reports
-        if: always()
+        if: always() && steps.private_backup.outcome != 'success'
         uses: actions/upload-artifact@v4
         with:
           name: build-reports
