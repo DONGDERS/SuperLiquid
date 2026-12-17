@@ -26,7 +26,8 @@ LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替
 | 支付宝 | `com.eg.android.AlipayGphone` | 12.12.20 | 标准玻璃 |
 | 小红书 | `com.xingin.xhs` | 9.56.0 | 左右双玻璃 |
 | Steam | `com.valvesoftware.android.steam.community` | 3.10.14 | 标准玻璃 |
-| X | `com.twitter.android` | 12.49.0-prod.01 | 普通五项底栏；发帖按钮保留原生（待真机验收） |
+| 闲鱼 | `com.taobao.idlefish` | 7.27.90 (516) | 左右双玻璃 |
+| X | `com.twitter.android` | 12.49.0-prod.01 | 左右双玻璃；消息新聊天按钮玻璃、Grok 输入区域避让 |
 
 类型说明：标准玻璃为整条底栏；左右双玻璃把底栏和加号按钮分成两块分别渲染；底栏和迷你播放器玻璃在底栏之外还覆盖宿主的迷你播放器。
 

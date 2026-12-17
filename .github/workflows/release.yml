@@ -8,6 +8,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -105,6 +107,8 @@ jobs:
           sha256sum out/SuperLiquid-release.apk | tee out/sha256.txt
 
       - name: Upload signed APK
+        id: signed_artifact
+        continue-on-error: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
           name: SuperLiquid-release
@@ -112,3 +116,17 @@ jobs:
             out/SuperLiquid-release.apk
             out/sha256.txt
           if-no-files-found: error
+
+      - name: Back up signed release APK to private draft Release
+        if: github.event.repository.private == true && steps.signed_artifact.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq '.isPrivate')" = true
+          sha256sum --check out/sha256.txt
+          tag="ci-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" out/SuperLiquid-release.apk out/sha256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Signed Release CI ${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}" \
+            --notes "Signed Release APK for ${GITHUB_SHA}. Actions artifact upload failed."

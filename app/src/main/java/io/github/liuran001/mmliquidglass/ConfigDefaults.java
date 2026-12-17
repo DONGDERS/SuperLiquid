@@ -10,7 +10,7 @@ public final class ConfigDefaults {
 
     public static float width(String key) {
         return switch (key) {
-            case "qq" -> 1.1f;
+            case "qq" -> 0.9f;
             case "heybox" -> 0.75f;
             case "xhs", "idlefish" -> 0.7f;
             default -> 1f;
@@ -19,7 +19,7 @@ public final class ConfigDefaults {
 
     public static float scale(String key) {
         return switch (key) {
-            case "qq" -> 1.2f;
+            case "qq" -> 1.3f;
             case "bili", "heybox" -> 0.8f;
             default -> 1f;
         };
