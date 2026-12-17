@@ -11,23 +11,23 @@ LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替
 
 ## 支持的 App
 
-| App | 包名 | 版本 | 类型 |
+| App | 包名 | 本机版本（versionCode） | 类型 |
 |---|---|---|---|
-| 微信 | `com.tencent.mm` | 8.0.72+ (3085+) | 标准玻璃 |
-| QQ | `com.tencent.mobileqq` | 9.2.85+ (13860+) | 标准玻璃 |
-| Bilibili | `tv.danmaku.bili` | 9.13.0 (9130500+) | 左右双玻璃 |
-| 小黑盒 | `com.max.xiaoheihe` | 1.3.396 (1135) | 左右双玻璃 |
-| 酷狗音乐 | `com.kugou.android` | 20.5.3 (20539) | 标准玻璃 |
+| 微信 | `com.tencent.mm` | 8.0.80 (3220) | 标准玻璃 |
+| QQ | `com.tencent.mobileqq` | 9.2.10 (11310) | 标准玻璃 |
+| Bilibili | `tv.danmaku.bili` | 9.22.0 (9220300) | 左右双玻璃 |
+| 小黑盒 | `com.max.xiaoheihe` | 1.3.404 (1159) | 左右双玻璃 |
+| 酷狗音乐 | `com.kugou.android` | 20.9.2 (20929) | 标准玻璃 |
 | QQ 音乐 | `com.tencent.qqmusic` | 21.0.5.8 (7758) | 底栏和迷你播放器玻璃 |
 | 网易云音乐 | `com.netease.cloudmusic` | 9.6.40 (9006040) | 底栏和迷你播放器玻璃 |
-| 淘宝 | `com.taobao.taobao` | 10.62.20 (849) | 标准玻璃 |
-| 拼多多 | `com.xunmeng.pinduoduo` | 7.96.0 (79600) | 标准玻璃 |
+| 淘宝 | `com.taobao.taobao` | 10.70.1 (870) | 标准玻璃 |
+| 拼多多 | `com.xunmeng.pinduoduo` | 8.34.0 (83400) | 标准玻璃 |
 | 铁路 12306 | `com.MobileTicket` | 5.9.6.8 (280) | 标准玻璃 |
-| 支付宝 | `com.eg.android.AlipayGphone` | 12.12.20 | 标准玻璃 |
-| 小红书 | `com.xingin.xhs` | 9.56.0 | 左右双玻璃 |
-| Steam | `com.valvesoftware.android.steam.community` | 3.10.14 | 标准玻璃 |
+| 支付宝 | `com.eg.android.AlipayGphone` | 12.12.60.8100 (212511) | 标准玻璃 |
+| 小红书 | `com.xingin.xhs` | 9.57.0 (9570805) | 左右双玻璃 |
+| Steam | `com.valvesoftware.android.steam.community` | 3.10.14 (11248354) | 标准玻璃 |
 | 闲鱼 | `com.taobao.idlefish` | 7.27.90 (516) | 左右双玻璃 |
-| X | `com.twitter.android` | 12.49.0-prod.01 | 左右双玻璃；消息新聊天按钮玻璃、Grok 输入区域避让 |
+| X | `com.twitter.android` | 12.49.0-prod.01 (312490001) | 左右双玻璃 |
 
 类型说明：标准玻璃为整条底栏；左右双玻璃把底栏和加号按钮分成两块分别渲染；底栏和迷你播放器玻璃在底栏之外还覆盖宿主的迷你播放器。
 
