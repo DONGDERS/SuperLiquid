@@ -1,3 +1,4 @@
+# 仅支持一键构建签名 Release APK，不支持单独出 Debug APK。
 name: release
 
 on:
@@ -30,6 +31,27 @@ jobs:
       - name: Assemble release
         run: gradle testDebugUnitTest assembleRelease --stacktrace --no-daemon
 
+      - name: Subset Glasmio SFCompose assets
+        run: |
+          set -euo pipefail
+          mkdir -p out/glasmio-sources
+          version="$(sed -n 's/.*io.github.neoruaa.glasmio:glasmio-glass:\([^"]*\).*/\1/p' app/build.gradle.kts)"
+          test -n "$version"
+          for module in core glass icons ui scaffold; do
+            curl --fail --location --retry 3 \
+              "https://repo.maven.apache.org/maven2/io/github/neoruaa/glasmio/glasmio-${module}/${version}/glasmio-${module}-${version}-sources.jar" \
+              --output "out/glasmio-sources/glasmio-${module}.jar"
+          done
+          curl --fail --location --retry 3 \
+            https://repo.maven.apache.org/maven2/io/github/nevodev/sfcompose-catalog/0.1.2/sfcompose-catalog-0.1.2-build-data.zip \
+            --output out/sfcompose-catalog.zip
+          echo '52ac7afb6b50c7bb1bb9cdd11662563899257256  out/sfcompose-catalog.zip' | sha1sum --check
+          python3 scripts/subset-sfcompose.py \
+            --catalog out/sfcompose-catalog.zip \
+            --sources app/src --library-sources out/glasmio-sources \
+            --input app/build/outputs/apk/release/app-release-unsigned.apk \
+            --output out/subset-unsigned.apk
+
       # The LSPosed entry point is discovered only from META-INF/xposed at the
       # APK root, and AGP strips META-INF from the merge. It has to be appended
       # to the unsigned APK before signing, and appended (never rewritten) so
@@ -46,7 +68,7 @@ jobs:
           [ -d "$BT" ] || BT="$(ls -d ${ANDROID_HOME}/build-tools/* | sort -V | tail -1)"
           echo "build-tools: $BT"
 
-          UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+          UNSIGNED=out/subset-unsigned.apk
           ls -la app/build/outputs/apk/release/
 
           mkdir -p out
@@ -103,6 +125,7 @@ jobs:
             || { echo "FATAL: signed APK is missing META-INF/xposed" >&2; exit 1; }
 
           "$BT/apksigner" verify --print-certs "out/SuperLiquid-release.apk" | head -5
+          test "$(stat -c %s out/SuperLiquid-release.apk)" -le 10000000
           ls -la out/SuperLiquid-release.apk
           sha256sum out/SuperLiquid-release.apk | tee out/sha256.txt
 
