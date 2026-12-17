@@ -82,7 +82,7 @@ gradle testDebugUnitTest assembleDebug
 
 调试产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 执行 `gradle assembleRelease` 可生成 `app/build/outputs/apk/release/app-release-unsigned.apk`。
-用于 LSPosed 的正式模块包还需要写入 APK 根目录的 `META-INF/xposed`、检查 APK 对齐并完成签名。可用下面的签名构建一步完成。
+用于 LSPosed 的正式模块包还需要写入 APK 根目录的 `META-INF/xposed`、检查 APK 对齐并完成签名。可使用下面的签名构建流程。
 
 ### 使用 GitHub Actions 构建
 
