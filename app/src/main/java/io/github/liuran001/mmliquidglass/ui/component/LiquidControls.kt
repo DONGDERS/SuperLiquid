@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackground
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
