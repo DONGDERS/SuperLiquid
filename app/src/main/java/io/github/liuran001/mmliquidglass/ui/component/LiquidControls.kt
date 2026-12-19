@@ -2,11 +2,16 @@ package io.github.liuran001.mmliquidglass.ui.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.LocalSfToolbarSymbols
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -24,7 +29,8 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.liuran001.mmliquidglass.ui.LocalUiMode
@@ -84,10 +90,12 @@ internal fun LiquidPreference(
     trailing: (@Composable () -> Unit)? = null,
     showTopSeparator: Boolean = true,
     showDisclosure: Boolean = onClick != null && trailing == null,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (summary == null) 52.dp else 68.dp)
+            .then(modifier)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -120,26 +128,72 @@ internal fun LiquidDropdown(
     title: String, items: List<String>, selectedIndex: Int, onSelectedIndexChange: (Int) -> Unit,
     summary: String? = null, startAction: (@Composable () -> Unit)? = null,
 ) {
-    LiquidPreference(title, summary, startAction, trailing = {
-        if (items.isNotEmpty()) GlasmioPopUpButton(
-            selected = selectedIndex.coerceIn(items.indices),
-            items = items.indices.toList(),
-            onSelected = onSelectedIndexChange,
-            label = { items[it] },
-            modifier = Modifier.widthIn(max = 160.dp),
-        )
-    })
+    if (items.isEmpty()) {
+        LiquidPreference(title, summary, startAction)
+        return
+    }
+    var expanded by remember { mutableStateOf(false) }
+    val selection = selectedIndex.coerceIn(items.indices)
+    LiquidPreference(
+        title, summary, startAction,
+        onClick = { expanded = !expanded },
+        trailing = {
+            GlasmioMenu(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                itemCount = items.size,
+                exportChildBackdrop = false,
+                anchor = {
+                    val accent = LocalGlassColors.current.accent
+                    Row(
+                        Modifier.height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(items[selection], Modifier.weight(1f, fill = false), style = IosTypography.body, color = accent)
+                        CompositionLocalProvider(LocalSfToolbarSymbols provides true) {
+                            SfIcon(
+                                "chevron.up.chevron.down", null, size = 18.dp, fontSize = 18.sp, tint = accent,
+                                modifier = Modifier.size(width = 14.dp, height = 18.dp), fontFeatureSettings = "'ss15' 1",
+                            )
+                        }
+                    }
+                },
+            ) { backdrop, close ->
+                val scroll = rememberScrollState()
+                Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
+                    items.forEachIndexed { index, label ->
+                        GlasmioMenuItem(
+                            title = label,
+                            onClick = { onSelectedIndexChange(index); close() },
+                            systemName = if (index == selection) "checkmark" else null,
+                            backdrop = backdrop,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
 internal fun LiquidSwitchPreference(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit,
     summary: String? = null, startAction: (@Composable () -> Unit)? = null, enabled: Boolean = true) {
-    LiquidPreference(title, summary, startAction, trailing = { ManagerGlassSwitch(checked, onCheckedChange, enabled) })
+    LiquidPreference(
+        title, summary, startAction,
+        modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+        trailing = { ManagerGlassSwitch(checked, onCheckedChange, enabled, Modifier.clearAndSetSemantics {}) },
+    )
 }
 
 @Composable
-internal fun ManagerGlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    GlasmioSwitch(checked, onCheckedChange, enabled = enabled)
+internal fun ManagerGlassSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    GlasmioSwitch(checked, onCheckedChange, modifier = modifier, enabled = enabled)
 }
 
 @Composable internal fun isLiquidTheme() = LocalUiMode.current == UiMode.LiquidGlass

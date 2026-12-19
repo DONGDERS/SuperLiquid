@@ -2,6 +2,8 @@ package io.github.liuran001.mmliquidglass.ui.util
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -11,6 +13,7 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.LocalWallpaperBackdrop
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -42,6 +45,25 @@ internal fun miuixBarSurface(color: Color = MiuixTheme.colorScheme.surfaceContai
         color.copy(alpha = miuixWallpaperBarAlpha(isInDarkTheme()))
     } else color
     return interfaceSurface(tint)
+}
+
+@Composable
+internal fun isMiuixTopBarCollapsed(scrollBehavior: ScrollBehavior): Boolean =
+    remember(scrollBehavior) {
+        derivedStateOf { scrollBehavior.state.collapsedFraction > 0.01f }
+    }.value
+
+@Composable
+internal fun MiuixTopBarSurface(
+    contentBackdrop: LayerBackdrop?,
+    collapsed: Boolean,
+    content: @Composable (Color) -> Unit,
+) {
+    val backdrop = barBackdrop(contentBackdrop)
+    val tint = miuixBarSurface()
+    BlurredBar(backdrop = backdrop, blurActive = collapsed, surface = tint) {
+        content(if (collapsed && backdrop == null) tint else Color.Transparent)
+    }
 }
 
 @Composable

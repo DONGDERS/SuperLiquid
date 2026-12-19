@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.Color
 import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.component.LiquidSwitchPreference
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import androidx.compose.foundation.rememberScrollState
@@ -144,21 +145,23 @@ fun LSwitchRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit
 ) {
+    val mode = LocalUiMode.current
+    if (mode == UiMode.LiquidGlass) {
+        LiquidSwitchPreference(title, checked, onChange, summary = subtitle)
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = if (LocalUiMode.current == UiMode.Miuix) 12.dp else 0.dp),
+            .padding(vertical = 4.dp, horizontal = if (mode == UiMode.Miuix) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             LText(title)
             if (subtitle != null) LText(subtitle, subtitle = true)
         }
-        when (LocalUiMode.current) {
-            UiMode.LiquidGlass -> io.github.liuran001.mmliquidglass.ui.component.ManagerGlassSwitch(checked, onChange)
-            UiMode.Material -> Switch(checked = checked, onCheckedChange = onChange)
-            UiMode.Miuix -> MiuixSwitch(checked = checked, onCheckedChange = onChange)
-        }
+        if (mode == UiMode.Miuix) MiuixSwitch(checked = checked, onCheckedChange = onChange)
+        else Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

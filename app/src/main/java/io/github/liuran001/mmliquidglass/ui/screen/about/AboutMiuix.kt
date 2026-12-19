@@ -64,10 +64,8 @@ import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackg
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.ColorBlendToken
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
-import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
+import io.github.liuran001.mmliquidglass.ui.util.MiuixTopBarSurface
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
-import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
-import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -152,17 +150,15 @@ fun AboutScreenMiuix(
 
     val wallpaper = LocalCustomBackground.current != null
     val barBlurBackdrop = rememberBlurBackdrop(LocalEnableBlur.current, if (wallpaper) Color.Transparent else colorScheme.surface)
-    val topBarBackdrop = barBackdrop(barBlurBackdrop)
-    val tint = miuixBarSurface()
 
     Scaffold(
         containerColor = if (wallpaper) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop = topBarBackdrop, surface = tint) {
+            MiuixTopBarSurface(barBlurBackdrop, collapsed = scrollProgress == 1f) { barColor ->
                 SmallTopAppBar(
                     title = state.title,
                     scrollBehavior = topAppBarScrollBehavior,
-                    color = if (topBarBackdrop != null) Color.Transparent else tint,
+                    color = barColor,
                     titleColor = colorScheme.onSurface.copy(
                         alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
                     ),

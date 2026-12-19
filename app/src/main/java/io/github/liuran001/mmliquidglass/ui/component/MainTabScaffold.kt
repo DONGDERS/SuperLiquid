@@ -26,8 +26,8 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
-import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
-import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
+import io.github.liuran001.mmliquidglass.ui.util.MiuixTopBarSurface
+import io.github.liuran001.mmliquidglass.ui.util.isMiuixTopBarCollapsed
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -88,19 +88,17 @@ internal fun MainTabScaffold(
             val backdrop = rememberBlurBackdrop(
                 LocalEnableBlur.current, if (wallpaper) Color.Transparent else surface,
             )
-            val topBarBackdrop = barBackdrop(backdrop)
-            val tint = miuixBarSurface()
             val scroll = MiuixScrollBehavior()
             MiuixScaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = if (globalShader || wallpaper) Color.Transparent else MiuixTheme.colorScheme.surface,
                 topBar = {
-                    BlurredBar(topBarBackdrop, surface = tint) {
+                    MiuixTopBarSurface(backdrop, isMiuixTopBarCollapsed(scroll)) { barColor ->
                         MiuixTopAppBar(
                             title = title,
                             actions = actions,
                             bottomContent = belowTopBar,
-                            color = if (topBarBackdrop != null) Color.Transparent else tint,
+                            color = barColor,
                             scrollBehavior = scroll,
                         )
                     }

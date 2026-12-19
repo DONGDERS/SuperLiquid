@@ -65,7 +65,6 @@ import io.github.liuran001.mmliquidglass.R
 
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.keyColorOptions
-import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.liuran001.mmliquidglass.ui.component.ManagerCard
@@ -85,8 +84,8 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
 import io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown
 import io.github.liuran001.mmliquidglass.ui.component.ManagerSwitch
-import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
-import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
+import io.github.liuran001.mmliquidglass.ui.util.MiuixTopBarSurface
+import io.github.liuran001.mmliquidglass.ui.util.isMiuixTopBarCollapsed
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -381,14 +380,12 @@ fun ColorPaletteScreenMiuix(
         return
     }
     val backdrop = rememberBlurBackdrop(LocalEnableBlur.current, if (customBackground) Color.Transparent else colorScheme.surface)
-    val topBarBackdrop = barBackdrop(backdrop)
-    val tint = miuixBarSurface()
     Scaffold(
         containerColor = if (customBackground) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(topBarBackdrop, surface = tint) {
+            MiuixTopBarSurface(backdrop, isMiuixTopBarCollapsed(scrollBehavior)) { barColor ->
                 TopAppBar(
-                    color = if (topBarBackdrop != null) Color.Transparent else tint,
+                    color = barColor,
                     title = stringResource(R.string.settings_theme),
                     navigationIcon = {
                         IconButton(

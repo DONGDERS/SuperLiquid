@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,15 +330,25 @@ fun TabLayoutDialog(
                             moveUpLabel = "上移",
                             moveDownLabel = "下移",
                         ) { (id, hidden) ->
-                            M3Text(snapshot.items.firstOrNull { it.key == id }?.label ?: id,
-                                color = colors.content, style = io.github.neoruaa.glasmio.core.IosTypography.body,
-                                modifier = Modifier.weight(1f))
-                            if (TabLayoutEditor.locked(appKey, id)) {
-                                Icon(Icons.Filled.Lock, "基础项目", tint = colors.secondaryContent)
-                            } else {
-                                io.github.liuran001.mmliquidglass.ui.component.ManagerGlassSwitch(
-                                    !hidden, { setIncluded(id, it) }, enabled = show,
-                                )
+                            val locked = TabLayoutEditor.locked(appKey, id)
+                            val updateIncluded: (Boolean) -> Unit = { setIncluded(id, it) }
+                            Row(
+                                Modifier.weight(1f).fillMaxHeight().then(
+                                    if (locked) Modifier
+                                    else Modifier.toggleable(!hidden, enabled = show, role = Role.Switch, onValueChange = updateIncluded),
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                M3Text(snapshot.items.firstOrNull { it.key == id }?.label ?: id,
+                                    color = colors.content, style = io.github.neoruaa.glasmio.core.IosTypography.body,
+                                    modifier = Modifier.weight(1f))
+                                if (locked) {
+                                    Icon(Icons.Filled.Lock, "基础项目", tint = colors.secondaryContent)
+                                } else {
+                                    io.github.liuran001.mmliquidglass.ui.component.ManagerGlassSwitch(
+                                        !hidden, updateIncluded, enabled = show, modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                }
                             }
                         }
                     }
