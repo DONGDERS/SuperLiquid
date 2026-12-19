@@ -163,7 +163,14 @@
     <string name="settings_choose_background">选择或更换背景图片</string>
     <string name="settings_background_blur">背景模糊：%1$d dp</string>
     <string name="settings_crop_background">裁剪背景</string>
-    <string name="settings_crop_background_summary">拖动调整位置，双指缩放图片</string>
+    <string name="settings_crop_background_summary">拖动调整位置 · 双指缩放</string>
+    <string name="background_crop_done">完成</string>
+    <string name="background_crop_original">使用原图</string>
+    <string name="background_crop_gallery">相册裁剪</string>
+    <string name="background_crop_rotate">旋转</string>
+    <string name="background_crop_reset">重置</string>
+    <string name="background_crop_screen">屏幕</string>
+    <string name="background_crop_gallery_failed">相册未返回可用图片</string>
     <string name="settings_shader_paused_for_background">自定义背景开启时不可用，关闭后自动恢复此前设置</string>
     <string name="settings_interface_transparency">界面透明度：%1$d%%</string>
     <string name="settings_interface_transparency_summary">调节卡片和栏位底色的透明度，不影响文字或图标</string>

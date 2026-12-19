@@ -85,7 +85,8 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
 import io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown
 import io.github.liuran001.mmliquidglass.ui.component.ManagerSwitch
-import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
+import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
+import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -110,12 +111,6 @@ fun ColorPaletteScreenMiuix(
     val scrollBehavior = MiuixScrollBehavior()
     val liquid = io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()
     val customBackground = io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground.current != null
-    val transparentBar = io.github.liuran001.mmliquidglass.ui.theme.transparentTopBar()
-    val enableBlurState = LocalEnableBlur.current && !liquid && !transparentBar
-    val backdrop = rememberBlurBackdrop(enableBlurState)
-    val blurActive = backdrop != null
-    val barColor = if (liquid || blurActive || customBackground) Color.Transparent
-        else io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(colorScheme.surface)
     val uiState = state.uiState
     val currentColorMode = state.currentColorMode
     val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
@@ -385,14 +380,15 @@ fun ColorPaletteScreenMiuix(
         )
         return
     }
-    Box(Modifier.fillMaxSize()) {
-        CustomBackgroundImage(Modifier.matchParentSize())
-        Scaffold(
+    val backdrop = rememberBlurBackdrop(LocalEnableBlur.current, if (customBackground) Color.Transparent else colorScheme.surface)
+    val topBarBackdrop = barBackdrop(backdrop)
+    val tint = miuixBarSurface()
+    Scaffold(
         containerColor = if (customBackground) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop) {
+            BlurredBar(topBarBackdrop, surface = tint) {
                 TopAppBar(
-                    color = barColor,
+                    color = if (topBarBackdrop != null) Color.Transparent else tint,
                     title = stringResource(R.string.settings_theme),
                     navigationIcon = {
                         IconButton(
@@ -438,7 +434,6 @@ fun ColorPaletteScreenMiuix(
                     )
                 }
             }
-        }
         }
     }
 }

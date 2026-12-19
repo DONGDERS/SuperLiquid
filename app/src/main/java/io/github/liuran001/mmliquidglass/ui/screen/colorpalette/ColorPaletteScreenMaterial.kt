@@ -85,7 +85,6 @@ import io.github.liuran001.mmliquidglass.ui.component.material.TonalCard
 import io.github.liuran001.mmliquidglass.ui.component.material.TopBarBackButton
 import io.github.liuran001.mmliquidglass.ui.component.material.expressiveTopAppBarColors
 import io.github.liuran001.mmliquidglass.ui.theme.ColorMode
-import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
 import io.github.liuran001.mmliquidglass.ui.theme.keyColorOptions
 import io.github.liuran001.mmliquidglass.ui.theme.rememberKernelSUColorScheme
 import kotlin.math.roundToInt
@@ -115,8 +114,6 @@ fun ColorPaletteScreenMaterial(
     val colorSpec = state.currentColorSpec
     val haptic = LocalHapticFeedback.current
 
-    Box(Modifier.fillMaxSize()) {
-    CustomBackgroundImage(Modifier.matchParentSize())
     ExpressiveScaffold(
         topBar = {
             LargeFlexibleTopAppBar(
@@ -341,7 +338,6 @@ fun ColorPaletteScreenMaterial(
                 Spacer(modifier = Modifier.height(16.dp + navBars.calculateBottomPadding() + captionBar.calculateBottomPadding()))
             }
         }
-    }
     }
 }
 

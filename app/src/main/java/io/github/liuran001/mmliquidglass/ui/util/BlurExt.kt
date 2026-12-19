@@ -5,6 +5,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import io.github.liuran001.mmliquidglass.ui.component.liquid.rememberCombinedBackdrop
+import io.github.liuran001.mmliquidglass.ui.component.miuixWallpaperBarAlpha
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.LocalWallpaperBackdrop
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
+import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -24,8 +31,22 @@ fun rememberBlurBackdrop(enableBlur: Boolean, surface: Color? = null): LayerBack
 }
 
 @Composable
+internal fun barBackdrop(content: LayerBackdrop?): Backdrop? {
+    val wallpaper = LocalWallpaperBackdrop.current
+    return if (content != null && wallpaper != null) rememberCombinedBackdrop(wallpaper, content) else content
+}
+
+@Composable
+internal fun miuixBarSurface(color: Color = MiuixTheme.colorScheme.surfaceContainer): Color {
+    val tint = if (LocalCustomBackground.current != null) {
+        color.copy(alpha = miuixWallpaperBarAlpha(isInDarkTheme()))
+    } else color
+    return interfaceSurface(tint)
+}
+
+@Composable
 fun BlurredBar(
-    backdrop: LayerBackdrop?,
+    backdrop: Backdrop?,
     blurActive: Boolean = true,
     surface: Color? = null,
     content: @Composable () -> Unit,

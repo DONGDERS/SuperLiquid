@@ -26,6 +26,8 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
+import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
+import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -51,11 +53,11 @@ internal fun MainTabScaffold(
         UiMode.Material, UiMode.LiquidGlass -> MaterialTheme.colorScheme.surface
         UiMode.Miuix -> MiuixTheme.colorScheme.surface
     }
-    val backdrop = rememberBlurBackdrop(LocalEnableBlur.current && !globalShader &&
-        !io.github.liuran001.mmliquidglass.ui.theme.transparentTopBar() && mode != UiMode.LiquidGlass, surface)
     when (mode) {
         UiMode.LiquidGlass -> error("LiquidGlass pages use GlasmioPinnedListPage")
         UiMode.Material -> {
+            val backdrop = rememberBlurBackdrop(LocalEnableBlur.current && !globalShader &&
+                !io.github.liuran001.mmliquidglass.ui.theme.transparentTopBar(), surface)
             val scroll = TopAppBarDefaults.pinnedScrollBehavior()
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -83,17 +85,22 @@ internal fun MainTabScaffold(
             }
         }
         UiMode.Miuix -> {
+            val backdrop = rememberBlurBackdrop(
+                LocalEnableBlur.current, if (wallpaper) Color.Transparent else surface,
+            )
+            val topBarBackdrop = barBackdrop(backdrop)
+            val tint = miuixBarSurface()
             val scroll = MiuixScrollBehavior()
             MiuixScaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = if (globalShader || wallpaper) Color.Transparent else MiuixTheme.colorScheme.surface,
                 topBar = {
-                    BlurredBar(backdrop, surface = surface) {
+                    BlurredBar(topBarBackdrop, surface = tint) {
                         MiuixTopAppBar(
                             title = title,
                             actions = actions,
                             bottomContent = belowTopBar,
-                            color = if (globalShader || wallpaper || backdrop != null) Color.Transparent else interfaceSurface(surface),
+                            color = if (topBarBackdrop != null) Color.Transparent else tint,
                             scrollBehavior = scroll,
                         )
                     }

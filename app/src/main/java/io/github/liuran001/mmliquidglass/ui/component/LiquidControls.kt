@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackground
 import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -32,18 +33,19 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
+import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 internal fun ManagerDetailPage(content: @Composable () -> Unit) {
-    if (isLiquidTheme()) LiquidScene(opaque = true) {
+    if (isLiquidTheme() && LocalCustomBackground.current == null) LiquidScene(opaque = true) {
         val page = rememberLayerBackdrop()
         val background = LocalGlassColors.current.groupedBackground.copy(alpha = 1f)
         CompositionLocalProvider(LocalBlurBackdrop provides page) {
             Box(Modifier.fillMaxSize().glassBackdropSource(page).trackBackdropPosition(page).background(background)) {
-                CustomBackgroundImage(Modifier.matchParentSize())
                 content()
             }
         }
@@ -170,5 +172,13 @@ internal fun ManagerGlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> 
 @Composable internal fun ManagerSegments(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit) {
     if (isLiquidTheme()) GlasmioSegmentedControl(tabs.mapIndexed { i, title -> i to title },
         selectedTabIndex, onTabSelected, modifier = Modifier.fillMaxWidth(), height = 40.dp)
-    else TabRow(tabs = tabs, selectedTabIndex = selectedTabIndex, onTabSelected = onTabSelected)
+    else TabRow(
+        tabs = tabs,
+        selectedTabIndex = selectedTabIndex,
+        onTabSelected = onTabSelected,
+        colors = TabRowDefaults.tabRowColors(
+            backgroundColor = Color.Transparent,
+            selectedBackgroundColor = interfaceSurface(MiuixTheme.colorScheme.surfaceContainer),
+        ),
+    )
 }

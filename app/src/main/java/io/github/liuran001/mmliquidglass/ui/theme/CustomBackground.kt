@@ -21,6 +21,7 @@ import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 internal object CustomBackground {
     private const val ENABLED = "custom_background_enabled"
@@ -69,20 +70,20 @@ internal object CustomBackground {
         }
     }
 
-    suspend fun save(context: Context, source: Bitmap, left: Int, top: Int, width: Int, height: Int) {
+    suspend fun save(context: Context, bitmap: Bitmap) {
         image = withContext(Dispatchers.IO) {
-            val cropped = Bitmap.createBitmap(source, left, top, width, height)
             val output = file(context)
             val stream = output.startWrite()
             try {
-                val format = if (cropped.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                if (!cropped.compress(format, 94, stream)) throw IOException("Could not encode background")
+                if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, stream)) {
+                    throw IOException("Could not encode background")
+                }
                 output.finishWrite(stream)
             } catch (error: Exception) {
                 output.failWrite(stream)
                 throw error
             }
-            cropped
+            bitmap
         }
         updateEnabled(true)
     }
@@ -108,6 +109,7 @@ internal object CustomBackground {
 }
 
 internal val LocalCustomBackground = staticCompositionLocalOf<Bitmap?> { null }
+internal val LocalWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 internal val LocalInterfaceOpacity = staticCompositionLocalOf { 1f }
 
 @Composable

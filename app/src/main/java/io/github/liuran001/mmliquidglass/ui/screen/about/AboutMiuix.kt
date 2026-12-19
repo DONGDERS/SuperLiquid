@@ -66,6 +66,9 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
 import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
+import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
+import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
+import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -147,25 +150,19 @@ fun AboutScreenMiuix(
         }
     }
 
-    val liquid = io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()
-    val enableBlur = LocalEnableBlur.current && !liquid
-    val barBlurBackdrop = rememberBlurBackdrop(enableBlur)
-    val blurActive = barBlurBackdrop != null && scrollProgress == 1f
-    val barColor = if (liquid || blurActive) {
-        Color.Transparent
-    } else {
-        if (scrollProgress == 1f) colorScheme.surface else Color.Transparent
-    }
+    val wallpaper = LocalCustomBackground.current != null
+    val barBlurBackdrop = rememberBlurBackdrop(LocalEnableBlur.current, if (wallpaper) Color.Transparent else colorScheme.surface)
+    val topBarBackdrop = barBackdrop(barBlurBackdrop)
+    val tint = miuixBarSurface()
 
     Scaffold(
-        containerColor = if (liquid || io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground.current != null)
-            Color.Transparent else colorScheme.surface,
+        containerColor = if (wallpaper) Color.Transparent else colorScheme.surface,
         topBar = {
-            BlurredBar(backdrop = barBlurBackdrop, blurActive = blurActive) {
+            BlurredBar(backdrop = topBarBackdrop, surface = tint) {
                 SmallTopAppBar(
                     title = state.title,
                     scrollBehavior = topAppBarScrollBehavior,
-                    color = barColor,
+                    color = if (topBarBackdrop != null) Color.Transparent else tint,
                     titleColor = colorScheme.onSurface.copy(
                         alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
                     ),
@@ -221,7 +218,8 @@ private fun AboutContent(
 
     val isInDark = isInDarkTheme()
     val liquid = io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()
-    val enableBlur = LocalEnableBlur.current && !liquid
+    val wallpaper = LocalCustomBackground.current != null
+    val enableBlur = LocalEnableBlur.current && !liquid && !wallpaper
     val effectBackground =
         remember(enableBlur) { isRuntimeShaderSupported() && enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM }
 
@@ -304,7 +302,7 @@ private fun AboutContent(
         bgModifier = Modifier.layerBackdrop(backdrop),
         isFullSize = true,
         effectBackground = effectBackground,
-        drawBackground = !liquid,
+        drawBackground = !liquid && !wallpaper,
         alpha = { 1f - scrollProgress },
     ) {
         // Logo area

@@ -66,9 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.liuran001.mmliquidglass.ui.component.FloatingBottomBar
 import io.github.liuran001.mmliquidglass.ui.component.FloatingBottomBarItem
-import io.github.liuran001.mmliquidglass.ui.component.miuixWallpaperBarAlpha
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -93,12 +91,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.liuran001.mmliquidglass.R
 import io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsState
 import io.github.liuran001.mmliquidglass.ui.theme.LocalColorMode
-import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.LocalInterfaceOpacity
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
+import io.github.liuran001.mmliquidglass.ui.theme.LocalWallpaperBackdrop
+import io.github.liuran001.mmliquidglass.ui.screen.colorpalette.BackgroundCropScreen
+import io.github.liuran001.mmliquidglass.ui.screen.colorpalette.LocalOpenBackgroundCrop
+import io.github.liuran001.mmliquidglass.ui.util.WallpaperNavTransition
+import io.github.liuran001.mmliquidglass.ui.util.BlurredBar
+import io.github.liuran001.mmliquidglass.ui.util.barBackdrop
+import io.github.liuran001.mmliquidglass.ui.util.miuixBarSurface
+import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBar
@@ -154,14 +161,18 @@ class MainActivity : ComponentActivity() {
                         val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
                             else androidx.compose.material3.MaterialTheme.colorScheme.background
                         val wallpaperBackdrop = if (uiMode == UiMode.Miuix && background != null &&
-                            settings.enableFloatingBottomBar && settings.enableFloatingBottomBarBlur)
+                            (settings.enableBlur || settings.enableFloatingBottomBar && settings.enableFloatingBottomBarBlur))
                             rememberLayerBackdrop() else null
                         Box(Modifier.fillMaxSize().background(base)) {
-                            if (wallpaperBackdrop == null) CustomBackgroundImage(Modifier.matchParentSize())
-                            else Box(Modifier.matchParentSize().layerBackdrop(wallpaperBackdrop).background(base)) {
-                                CustomBackgroundImage(Modifier.matchParentSize())
+                            if (background != null) {
+                                val record = if (wallpaperBackdrop == null) Modifier else Modifier.layerBackdrop(wallpaperBackdrop)
+                                Box(Modifier.matchParentSize().then(record).background(base)) {
+                                    CustomBackgroundImage(Modifier.matchParentSize())
+                                }
                             }
-                            MainRoot(pagerState, wallpaperBackdrop)
+                            CompositionLocalProvider(LocalWallpaperBackdrop provides wallpaperBackdrop) {
+                                MainRoot(pagerState)
+                            }
                         }
                     }
                 }
@@ -188,22 +199,35 @@ private val NAV = listOf(
 // library. The old boolean toggle hard-swapped screens (no animation) and
 // its plain BackHandler swallowed the system back gesture entirely.
 @Serializable
-private data object RouteMain : NavKey
+private sealed interface ManagerRoute : NavKey
 @Serializable
-private data object RouteAbout : NavKey
+private data object RouteMain : ManagerRoute
 @Serializable
-private data object RouteColorPalette : NavKey
+private data object RouteAbout : ManagerRoute
+@Serializable
+private data object RouteColorPalette : ManagerRoute
+@Serializable
+private data class RouteBackgroundCrop(val uri: String) : ManagerRoute
 
 @Composable
-fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
+fun MainRoot(pager: PagerState) {
     val scope = rememberCoroutineScope()
-    val backStack = rememberNavBackStack(RouteMain)
+    val backStack = rememberNavBackStack<ManagerRoute>(RouteMain)
+    var cropBack by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val navigateBack: () -> Unit = {
+        if (backStack.lastOrNull() is RouteBackgroundCrop) cropBack?.invoke()
+        else backStack.removeLastOrNull()
+    }
 
     val backGateSettings = SettingsState.flow.collectAsStateWithLifecycle().value
+    val wallpaperBackdrop = LocalWallpaperBackdrop.current
+    val hasWallpaper = LocalCustomBackground.current != null
 
     NavDisplay(
         backStack = backStack,
-        onBack = { backStack.removeLastOrNull() },
+        onBack = navigateBack,
+        transition = if (hasWallpaper) WallpaperNavTransition else NavTransitions.MiuixDefault,
+        effects = NavDisplayEffects(dimAmount = if (hasWallpaper) 0f else 0.5f),
     ) {
         entry<RouteMain> {
             val settings = SettingsState.flow.collectAsStateWithLifecycle().value
@@ -226,10 +250,11 @@ fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
             else pageBackdrop
             // KSU: capture only when the floating glass bar actually blurs.
             val captureGlass = enableFloating && settings.enableFloatingBottomBarBlur
-            val blurBackdrop = io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop(
-                enableBlur = LocalUiMode.current == UiMode.Miuix && !enableFloating && !wallpaper && settings.enableBlur,
-                surface = backdropSurface,
+            val blurBackdrop = rememberBlurBackdrop(
+                enableBlur = LocalUiMode.current == UiMode.Miuix && !enableFloating && settings.enableBlur,
+                surface = if (wallpaper) androidx.compose.ui.graphics.Color.Transparent else backdropSurface,
             )
+            val bottomBarBackdrop = barBackdrop(blurBackdrop)
             android.util.Log.println(android.util.Log.INFO, "SuperLiquid",
                 "dongder.super.liquid glass wiring: uiMode=" + LocalUiMode.current
                         + " floating=" + enableFloating
@@ -455,14 +480,16 @@ fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
                         if (enableFloating) floatingBar() else {
                             // KSU BottomBarMiuix non-floating branch: the bar
                             // blurs the content behind it via BlurredBar.
-                            io.github.liuran001.mmliquidglass.ui.util.BlurredBar(backdrop = blurBackdrop) {
+                            val tint = miuixBarSurface(backdropSurface)
+                            BlurredBar(
+                                backdrop = bottomBarBackdrop,
+                                surface = tint,
+                            ) {
                                 MiuixNavigationBar(
                                     color = when {
-                                        wallpaper -> backdropSurface.copy(
-                                            alpha = miuixWallpaperBarAlpha(isInDarkTheme()),
-                                        )
-                                        globalShader || blurBackdrop != null -> androidx.compose.ui.graphics.Color.Transparent
-                                        else -> interfaceSurface(backdropSurface)
+                                        blurBackdrop != null -> androidx.compose.ui.graphics.Color.Transparent
+                                        globalShader && !wallpaper -> androidx.compose.ui.graphics.Color.Transparent
+                                        else -> tint
                                     },
                                 ) {
                                     NAV.forEachIndexed { i, e ->
@@ -492,9 +519,19 @@ fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
 
         entry<RouteColorPalette>(swipeDismiss = NavSwipeDirection.LeftToRight) {
             io.github.liuran001.mmliquidglass.ui.component.ManagerDetailPage {
-                io.github.liuran001.mmliquidglass.ui.screen.colorpalette.ColorPaletteScreen(
-                    onBack = { backStack.removeLastOrNull() }
-                )
+                CompositionLocalProvider(LocalOpenBackgroundCrop provides { uri ->
+                    if (backStack.lastOrNull() == RouteColorPalette) backStack.add(RouteBackgroundCrop(uri.toString()))
+                }) {
+                    io.github.liuran001.mmliquidglass.ui.screen.colorpalette.ColorPaletteScreen(
+                        onBack = { backStack.removeLastOrNull() }
+                    )
+                }
+            }
+        }
+
+        entry<RouteBackgroundCrop>(swipeDismiss = NavSwipeDirection.None) { route ->
+            BackgroundCropScreen(android.net.Uri.parse(route.uri), registerBack = { cropBack = it }) {
+                if (backStack.lastOrNull() == route) backStack.removeLastOrNull()
             }
         }
     }
@@ -509,10 +546,11 @@ fun MainRoot(pager: PagerState, wallpaperBackdrop: LayerBackdrop? = null) {
     val gateState = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = gateState,
-        isBackEnabled = backStack.size > 1 && !backGateSettings.enablePredictiveBack,
+        isBackEnabled = backStack.size > 1 &&
+            (backStack.lastOrNull() is RouteBackgroundCrop || !backGateSettings.enablePredictiveBack),
         onBackCompleted = {
             Log.i("SLBack", "gate: instant pop (toggle off), stack=${backStack.size}")
-            backStack.removeLastOrNull()
+            navigateBack()
         },
     )
 
