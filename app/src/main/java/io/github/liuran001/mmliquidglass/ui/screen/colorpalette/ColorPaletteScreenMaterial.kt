@@ -57,6 +57,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,8 @@ import io.github.liuran001.mmliquidglass.ui.component.material.expressiveTopAppB
 import io.github.liuran001.mmliquidglass.ui.theme.ColorMode
 import io.github.liuran001.mmliquidglass.ui.theme.keyColorOptions
 import io.github.liuran001.mmliquidglass.ui.theme.rememberKernelSUColorScheme
+import io.github.liuran001.mmliquidglass.ui.theme.LocalInterfaceOpacity
+import io.github.liuran001.mmliquidglass.ui.Config
 import kotlin.math.roundToInt
 import io.github.liuran001.mmliquidglass.ui.AspectRatio
 import io.github.liuran001.mmliquidglass.ui.BlurOn
@@ -364,103 +367,111 @@ private fun ThemePreviewCard(
         colorSpec = colorSpec,
     )
 
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.4f)
-                .aspectRatio(screenRatio),
-            color = colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, color = colorScheme.outlineVariant)
-        ) {
-            val content: @Composable ColumnScope.() -> Unit = {
-                // top bar
-                Box(
+    MaterialTheme(colorScheme = colorScheme) {
+        CompositionLocalProvider(LocalInterfaceOpacity provides 1f) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Surface(
                     modifier = Modifier
-                        .height(if (useRail) 36.dp else 48.dp)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.TopStart
+                        .fillMaxWidth(0.4f)
+                        .aspectRatio(screenRatio),
+                    color = colorScheme.background,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, color = colorScheme.outlineVariant)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 12.dp, top = if (useRail) 8.dp else 16.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurface
-                        )
-                    }
-                }
-
-                BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                    val showInfoCard = maxHeight >= 72.dp
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        TonalCard(
-                            containerColor = colorScheme.secondaryContainer,
+                    val content: @Composable ColumnScope.() -> Unit = {
+                        // top bar
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(40.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            content = { }
-                        )
-                        if (showInfoCard) {
-                            TonalCard(
-                                containerColor = colorScheme.surfaceBright,
+                                .height(if (useRail) 36.dp else 48.dp)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                content = { }
-                            )
+                                    .fillMaxSize()
+                                    .padding(start = 12.dp, top = if (useRail) 8.dp else 16.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(id = R.string.app_name),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                            val showInfoCard = maxHeight >= 72.dp
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                TonalCard(
+                                    containerColor = if (Config.serviceConnected) colorScheme.secondaryContainer else colorScheme.errorContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    content = { }
+                                )
+                                if (showInfoCard) {
+                                    TonalCard(
+                                        containerColor = colorScheme.surfaceBright,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        content = { }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            if (useRail) {
-                Row {
-                    Surface(
-                        color = colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(36.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Filled.Home, null, tint = colorScheme.primary)
+                    if (useRail) {
+                        Row {
+                            Surface(
+                                color = colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxHeight()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .width(36.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(Icons.Filled.Home, null, tint = colorScheme.primary)
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) { content() }
                         }
-                    }
-                    Column(modifier = Modifier.weight(1f)) { content() }
-                }
-            } else {
-                Column {
-                    content()
+                    } else {
+                        Column {
+                            content()
 
-                    // bottom bar
-                    Surface(
-                        color = colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .height(40.dp)
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Filled.Home, null, tint = colorScheme.primary)
+                            // bottom bar
+                            Surface(
+                                color = colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            Icons.Filled.Home, null, tint = colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.background(colorScheme.secondaryContainer, CircleShape)
+                                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -119,9 +119,6 @@ fun KernelSUTheme(
             } else io.github.neoruaa.glasmio.core.glasmioColorScheme(dark)
             io.github.neoruaa.glasmio.core.GlasmioTheme(
                 isDark = dark, colorScheme = scheme,
-                appearance = io.github.neoruaa.glasmio.core.GlassAppearance(
-                    reduceTransparency = !LocalEnableBlur.current,
-                ),
             ) { io.github.liuran001.mmliquidglass.ui.component.LiquidScene(content = content) }
         }
         UiMode.Miuix -> MiuixKernelSUTheme(

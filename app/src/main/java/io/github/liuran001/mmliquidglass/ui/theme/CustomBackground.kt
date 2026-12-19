@@ -113,9 +113,6 @@ internal val LocalWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> {
 internal val LocalInterfaceOpacity = staticCompositionLocalOf { 1f }
 
 @Composable
-internal fun transparentTopBar() = LocalCustomBackground.current != null || LocalInterfaceOpacity.current < 1f
-
-@Composable
 internal fun interfaceSurface(color: Color): Color =
     if (color == Color.Unspecified) color else color.copy(alpha = color.alpha * LocalInterfaceOpacity.current)
 
