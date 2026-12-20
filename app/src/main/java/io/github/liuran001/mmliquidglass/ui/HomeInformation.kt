@@ -137,7 +137,8 @@ private fun HomeInfoSection(title: String, rows: List<Pair<Int, String>>) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(MaterialTheme.colorScheme.surfaceContainer),
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Column(Modifier.padding(vertical = 4.dp)) {
                     rows.forEach { (label, value) ->

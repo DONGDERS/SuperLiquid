@@ -1,8 +1,6 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import android.os.Bundle
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as recordGlassLayer
 import androidx.compose.ui.geometry.Rect
@@ -16,6 +14,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioFloatingSearch
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
 
 import io.github.liuran001.mmliquidglass.ui.component.LiquidBottomBar
+import io.github.liuran001.mmliquidglass.ui.component.StartupTransition
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -124,8 +123,6 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 
 class MainActivity : ComponentActivity() {
-    private var startupReady = false
-
     override fun onResume() {
         super.onResume()
         Config.requestPublish()
@@ -135,14 +132,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val content = findViewById<View>(android.R.id.content)
-        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                if (!startupReady) return false
-                content.viewTreeObserver.removeOnPreDrawListener(this)
-                return true
-            }
-        })
         io.github.liuran001.mmliquidglass.GlassPreviewConfig.releaseLegacyDirectory(applicationContext)
         Config.init(applicationContext)
         CustomBackground.readSettings()
@@ -151,6 +140,7 @@ class MainActivity : ComponentActivity() {
             val appSettings = AppSettingsStore.state
             val settings by SettingsState.flow.collectAsStateWithLifecycle()
             val uiMode = Config.uiModeEnum
+            var startupReady by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 coroutineScope {
                     launch { CustomBackground.restore(applicationContext) }
@@ -180,22 +170,24 @@ class MainActivity : ComponentActivity() {
                 LocalEnableFloatingBottomBarBlur provides settings.enableFloatingBottomBarBlur,
             ) {
                 io.github.liuran001.mmliquidglass.ui.theme.KernelSUTheme(appSettings = appSettings) {
-                    if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState)
-                    else {
-                        val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
-                            else androidx.compose.material3.MaterialTheme.colorScheme.background
-                        val wallpaperBackdrop = if (uiMode == UiMode.Miuix && background != null &&
-                            (settings.enableBlur || settings.enableFloatingBottomBar && settings.enableFloatingBottomBarBlur))
-                            rememberLayerBackdrop() else null
-                        Box(Modifier.fillMaxSize().background(base)) {
-                            if (background != null) {
-                                val record = if (wallpaperBackdrop == null) Modifier else Modifier.layerBackdrop(wallpaperBackdrop)
-                                Box(Modifier.matchParentSize().then(record).background(base)) {
-                                    CustomBackgroundImage(Modifier.matchParentSize())
+                    StartupTransition(startupReady) {
+                        if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState)
+                        else {
+                            val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+                                else androidx.compose.material3.MaterialTheme.colorScheme.background
+                            val wallpaperBackdrop = if (uiMode == UiMode.Miuix && background != null &&
+                                (settings.enableBlur || settings.enableFloatingBottomBar && settings.enableFloatingBottomBarBlur))
+                                rememberLayerBackdrop() else null
+                            Box(Modifier.fillMaxSize().background(base)) {
+                                if (background != null) {
+                                    val record = if (wallpaperBackdrop == null) Modifier else Modifier.layerBackdrop(wallpaperBackdrop)
+                                    Box(Modifier.matchParentSize().then(record).background(base)) {
+                                        CustomBackgroundImage(Modifier.matchParentSize())
+                                    }
                                 }
-                            }
-                            CompositionLocalProvider(LocalWallpaperBackdrop provides wallpaperBackdrop) {
-                                MainRoot(pagerState)
+                                CompositionLocalProvider(LocalWallpaperBackdrop provides wallpaperBackdrop) {
+                                    MainRoot(pagerState)
+                                }
                             }
                         }
                     }

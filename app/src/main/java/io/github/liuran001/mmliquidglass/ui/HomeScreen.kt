@@ -73,7 +73,7 @@ private fun HomeScreenMaterial(connected: Boolean, bottomOverlay: Dp, onOpenAbou
         Surface(
             onClick = {},
             modifier = Modifier.fillMaxWidth(),
-            color = container,
+            color = io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface(container),
             contentColor = contentColor,
             shape = MaterialTheme.shapes.large,
         ) {
