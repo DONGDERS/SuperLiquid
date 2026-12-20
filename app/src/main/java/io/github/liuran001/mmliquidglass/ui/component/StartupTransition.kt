@@ -19,16 +19,24 @@ import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.R
 import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun StartupTransition(ready: Boolean, content: @Composable () -> Unit) {
-    val miuix = LocalUiMode.current == UiMode.Miuix
-    val background = if (miuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.background
-    val foreground = if (miuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onBackground
+    val background = when (LocalUiMode.current) {
+        UiMode.Miuix -> MiuixTheme.colorScheme.surface
+        UiMode.Material -> MaterialTheme.colorScheme.background
+        UiMode.LiquidGlass -> LocalGlassColors.current.groupedBackground
+    }
+    val foreground = when (LocalUiMode.current) {
+        UiMode.Miuix -> MiuixTheme.colorScheme.onSurface
+        UiMode.Material -> MaterialTheme.colorScheme.onBackground
+        UiMode.LiquidGlass -> LocalGlassColors.current.content
+    }
     Crossfade(
         targetState = ready,
-        modifier = Modifier.fillMaxSize().background(background),
+        modifier = Modifier.fillMaxSize(),
         label = "startup",
     ) { loaded ->
         if (loaded) {
