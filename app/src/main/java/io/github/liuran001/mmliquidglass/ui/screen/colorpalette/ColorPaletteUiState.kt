@@ -26,7 +26,6 @@ data class ColorPaletteScreenActions(
     val onSetEnableBlur: (Boolean) -> Unit,
     val onSetEnableFloatingBottomBar: (Boolean) -> Unit,
     val onSetEnableFloatingBottomBarBlur: (Boolean) -> Unit,
-    val onSetEnablePredictiveBack: (Boolean) -> Unit,
     val onSetEnableGlobalShaderBg: (Boolean) -> Unit = {},
     val onSetEnableAppExpandLimit: (Boolean) -> Unit = {},
     val onSetAppExpandLimit: (Int) -> Unit = {},

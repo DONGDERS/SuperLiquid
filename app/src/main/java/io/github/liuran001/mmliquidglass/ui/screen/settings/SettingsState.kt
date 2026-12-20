@@ -25,7 +25,6 @@ object SettingsState {
             keyColor = r.keyColor,
             colorStyle = r.colorStyle,
             colorSpec = r.colorSpec,
-            enablePredictiveBack = r.enablePredictiveBack,
             enableBlur = r.enableBlur,
             enableFloatingBottomBar = r.enableFloatingBottomBar,
             enableFloatingBottomBarBlur = r.enableFloatingBottomBarBlur,

@@ -1,6 +1,8 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as recordGlassLayer
 import androidx.compose.ui.geometry.Rect
@@ -85,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -113,11 +116,16 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBarBl
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 
 class MainActivity : ComponentActivity() {
+    private var startupReady = false
+
     override fun onResume() {
         super.onResume()
         Config.requestPublish()
@@ -127,6 +135,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val content = findViewById<View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!startupReady) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
         io.github.liuran001.mmliquidglass.GlassPreviewConfig.releaseLegacyDirectory(applicationContext)
         Config.init(applicationContext)
         CustomBackground.readSettings()
@@ -135,7 +151,15 @@ class MainActivity : ComponentActivity() {
             val appSettings = AppSettingsStore.state
             val settings by SettingsState.flow.collectAsStateWithLifecycle()
             val uiMode = Config.uiModeEnum
-            LaunchedEffect(Unit) { CustomBackground.restore(applicationContext) }
+            LaunchedEffect(Unit) {
+                coroutineScope {
+                    launch { CustomBackground.restore(applicationContext) }
+                    withTimeoutOrNull(3_000L) {
+                        snapshotFlow { Config.serviceConnected }.first { it }
+                    }
+                }
+                startupReady = true
+            }
             val background = CustomBackground.image.takeIf { CustomBackground.enabled }
             val opacity = 1f - CustomBackground.transparency / 100f
             // Pager state lives OUTSIDE the theme-switched subtree: the Mat/
@@ -145,7 +169,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalUiMode provides uiMode,
                 LocalColorMode provides appSettings.colorMode.value,
-                LocalEnableBlur provides settings.enableBlur,
+                LocalEnableBlur provides (uiMode == UiMode.Miuix && settings.enableBlur),
                 LocalCustomBackground provides background,
                 LocalInterfaceOpacity provides opacity,
                 LocalGroupedListBackgroundAlpha provides opacity,
@@ -219,7 +243,6 @@ fun MainRoot(pager: PagerState) {
         else backStack.removeLastOrNull()
     }
 
-    val backGateSettings = SettingsState.flow.collectAsStateWithLifecycle().value
     val wallpaperBackdrop = LocalWallpaperBackdrop.current
     val hasWallpaper = LocalCustomBackground.current != null
 
@@ -536,20 +559,12 @@ fun MainRoot(pager: PagerState) {
         }
     }
 
-    // Sub-page predictive-back gate. miuix-nav ships finger-following
-    // predictive back for backStackSize > 1 (PredictiveBackHandlerWithSessions).
-    // Handlers dispatch newest-first within the shared processor, so a handler
-    // composed AFTER NavDisplay wins over the library's own. Toggle OFF (or any
-    // legacy fallback where the system never sends progressive events): pop
-    // instantly. Toggle ON: this gate disables itself and the library's
-    // finger-following gesture takes over.
     val gateState = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = gateState,
-        isBackEnabled = backStack.size > 1 &&
-            (backStack.lastOrNull() is RouteBackgroundCrop || !backGateSettings.enablePredictiveBack),
+        isBackEnabled = backStack.size > 1,
         onBackCompleted = {
-            Log.i("SLBack", "gate: instant pop (toggle off), stack=${backStack.size}")
+            Log.i("SLBack", "gate: instant pop, stack=${backStack.size}")
             navigateBack()
         },
     )
@@ -566,7 +581,7 @@ fun MainRoot(pager: PagerState) {
         Log.i("SLBack", "probe attached dispatcher=${probeDispatcher?.hashCode()}")
         if (probeDispatcher == null) return@LaunchedEffect
         probeDispatcher.transitionState.collect { state ->
-            Log.i("SLBack", "gesture state=$state stack=${backStack.size} toggle=${backGateSettings.enablePredictiveBack}")
+            Log.i("SLBack", "gesture state=$state stack=${backStack.size}")
         }
     }
 }

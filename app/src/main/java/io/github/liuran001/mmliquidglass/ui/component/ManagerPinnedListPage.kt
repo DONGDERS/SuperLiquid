@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
-import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -60,7 +59,7 @@ internal fun ManagerPinnedListPage(
 ) {
     val list = rememberLazyListState()
     val contentAppearance = LocalGlassAppearance.current
-    val navigationAppearance = contentAppearance.copy(reduceTransparency = !LocalEnableBlur.current)
+    val navigationAppearance = contentAppearance
     if (LocalCustomBackground.current == null) {
         val collapse = rememberGlasmioHeaderCollapse(list)
         val edge = rememberGlasmioHeaderScrollEdgeState(list)

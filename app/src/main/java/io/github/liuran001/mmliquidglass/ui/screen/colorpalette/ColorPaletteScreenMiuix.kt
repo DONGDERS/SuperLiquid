@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
@@ -253,7 +252,7 @@ fun ColorPaletteScreenMiuix(
                 .padding(top = 12.dp)
                 .fillMaxWidth(),
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ManagerSwitch(
                     title = stringResource(id = R.string.settings_enable_blur),
                     summary = stringResource(id = R.string.settings_enable_blur_summary),
@@ -350,20 +349,6 @@ fun ColorPaletteScreenMiuix(
                     onSelectedIndexChange = { index -> actions.onSetAppExpandLimit(counts[index]) },
                 )
             }
-            ManagerSwitch(
-                title = stringResource(id = R.string.settings_predictive_back),
-                summary = stringResource(id = R.string.settings_predictive_back_summary),
-                startAction = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        modifier = Modifier.padding(end = 6.dp),
-                        contentDescription = stringResource(id = R.string.settings_predictive_back),
-                        tint = colorScheme.onBackground,
-                    )
-                },
-                checked = uiState.enablePredictiveBack,
-                onCheckedChange = actions.onSetEnablePredictiveBack,
-            )
 
         }
 

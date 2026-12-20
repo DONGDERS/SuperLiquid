@@ -215,7 +215,7 @@ private fun AboutContent(
     val isInDark = isInDarkTheme()
     val liquid = io.github.liuran001.mmliquidglass.ui.component.isLiquidTheme()
     val wallpaper = LocalCustomBackground.current != null
-    val enableBlur = LocalEnableBlur.current && !liquid && !wallpaper
+    val enableBlur = !liquid && !wallpaper
     val effectBackground =
         remember(enableBlur) { isRuntimeShaderSupported() && enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM }
 

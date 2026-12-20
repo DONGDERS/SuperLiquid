@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
@@ -288,18 +287,6 @@ fun ColorPaletteScreenMaterial(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     content = listOf(
                         {
-                            // Blur is consumed by the Material skin as well
-                            // (LocalEnableBlur), so it needs an entry here —
-                            // it used to be settable only from the Miuix page.
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                SegmentedSwitchItem(
-                                    icon = Icons.Filled.BlurOn,
-                                    title = stringResource(id = R.string.settings_enable_blur),
-                                    summary = stringResource(id = R.string.settings_enable_blur_summary),
-                                    checked = uiState.enableBlur,
-                                    onCheckedChange = actions.onSetEnableBlur,
-                                )
-                            }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                                 SegmentedSwitchItem(
                                     icon = Icons.Filled.BlurOn,
@@ -325,13 +312,6 @@ fun ColorPaletteScreenMaterial(
                                     onItemSelected = { index -> actions.onSetAppExpandLimit(counts[index]) },
                                 )
                             }
-                            SegmentedSwitchItem(
-                                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                                title = stringResource(id = R.string.settings_predictive_back),
-                                summary = stringResource(id = R.string.settings_predictive_back_summary),
-                                checked = uiState.enablePredictiveBack,
-                                onCheckedChange = actions.onSetEnablePredictiveBack,
-                            )
                         },
                     ),
                 )

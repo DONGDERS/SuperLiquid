@@ -56,7 +56,7 @@ internal fun MainTabScaffold(
     when (mode) {
         UiMode.LiquidGlass -> error("LiquidGlass pages use GlasmioPinnedListPage")
         UiMode.Material -> {
-            val backdrop = rememberBlurBackdrop(LocalEnableBlur.current && !globalShader && !wallpaper, surface)
+            val backdrop: LayerBackdrop? = null
             val scroll = TopAppBarDefaults.pinnedScrollBehavior()
             Scaffold(
                 modifier = Modifier.fillMaxSize(),

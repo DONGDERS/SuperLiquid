@@ -110,11 +110,9 @@
     <string name="settings_color_spec">色彩标准</string>
     <string name="settings_color_style">色彩风格</string>
     <string name="settings_enable_blur">模糊</string>
-    <string name="settings_enable_blur_summary">启用顶栏和底栏的模糊效果</string>
+    <string name="settings_enable_blur_summary">仅控制 Miuix 主题顶栏和底栏的模糊效果</string>
     <string name="settings_enable_glass">液态玻璃</string>
     <string name="settings_enable_glass_summary">启用悬浮底栏的液态玻璃效果</string>
-    <string name="settings_enable_predictive_back">预测性返回手势</string>
-    <string name="settings_enable_predictive_back_summary">启用对预测性返回手势的支持</string>
     <string name="settings_floating_bottom_bar">悬浮底栏</string>
     <string name="settings_floating_bottom_bar_summary">使用 Apple 风格的悬浮底栏</string>
     <string name="settings_key_color">强调色</string>
@@ -129,8 +127,6 @@
     <string name="settings_pager_gesture_cross_axis">跨轴拦截</string>
     <string name="settings_pager_gesture_ios_like">iOS 风格</string>
     <string name="settings_pager_gesture_mode">页面切换手势</string>
-    <string name="settings_predictive_back">预测性返回手势</string>
-    <string name="settings_predictive_back_summary">在非首页使用返回手势时，页面跟手滑回首页</string>
     <string name="settings_pager_gesture_native">默认</string>
     <string name="settings_theme">主题设置</string>
     <string name="settings_theme_mode_dark">深色</string>

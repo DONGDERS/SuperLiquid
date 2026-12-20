@@ -12,7 +12,6 @@ interface SettingsRepository {
     var keyColor: Int
     var colorStyle: String
     var colorSpec: String
-    var enablePredictiveBack: Boolean
     var enableBlur: Boolean
     var enableFloatingBottomBar: Boolean
     var enableFloatingBottomBarBlur: Boolean
@@ -49,10 +48,6 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var colorSpec: String
         get() = p.getString("color_spec", "SPEC_2025") ?: "SPEC_2025"
         set(value) { p.edit().putString("color_spec", value).apply() }
-
-    override var enablePredictiveBack: Boolean
-        get() = p.getBoolean("enable_predictive_back", false)
-        set(value) { p.edit().putBoolean("enable_predictive_back", value).apply() }
 
     override var enableBlur: Boolean
         get() = p.getBoolean("enable_blur", true)

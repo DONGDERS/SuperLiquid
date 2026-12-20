@@ -47,7 +47,6 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
         onSetEnableBlur = { repo.enableBlur = it; SettingsState.refresh() },
         onSetEnableFloatingBottomBar = { repo.enableFloatingBottomBar = it; SettingsState.refresh() },
         onSetEnableFloatingBottomBarBlur = { repo.enableFloatingBottomBarBlur = it; SettingsState.refresh() },
-        onSetEnablePredictiveBack = { repo.enablePredictiveBack = it; SettingsState.refresh() },
         onSetEnableGlobalShaderBg = { repo.enableGlobalShaderBg = it; SettingsState.refresh() },
         onSetEnableAppExpandLimit = { repo.enableAppExpandLimit = it; SettingsState.refresh() },
         onSetAppExpandLimit = { repo.appExpandLimit = it; SettingsState.refresh() },
