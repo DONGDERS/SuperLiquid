@@ -107,7 +107,7 @@ public class LiquidGlassModule extends XposedModule {
             Method callOnPause = Instrumentation.class.getMethod(
                     "callActivityOnPause", Activity.class);
             hookAfter(callOnPause, chain -> {
-                if (chain.getArg(0) instanceof Activity activity) {
+                if (GlassConfig.enabled && chain.getArg(0) instanceof Activity activity) {
                     GlassConfig.onPause(activity);
                     if (app == HostApp.TWITTER) TwitterHomeBar.onPause(activity);
                 }
@@ -120,7 +120,7 @@ public class LiquidGlassModule extends XposedModule {
                 Method callOnDestroy = Instrumentation.class.getMethod(
                         "callActivityOnDestroy", Activity.class);
                 hookAfter(callOnDestroy, chain -> {
-                    if (chain.getArg(0) instanceof Activity activity) {
+                    if (GlassConfig.enabled && chain.getArg(0) instanceof Activity activity) {
                         TwitterHomeBar.onDestroy(activity);
                     }
                 });
@@ -135,6 +135,7 @@ public class LiquidGlassModule extends XposedModule {
                     .setExceptionMode(ExceptionMode.PROTECTIVE)
                     .intercept(chain -> {
                         Object result = chain.proceed();
+                        if (!GlassConfig.enabled) return result;
                         try {
                             Object arg0 = chain.getArg(0);
                             if (arg0 instanceof Activity) {
@@ -248,7 +249,7 @@ public class LiquidGlassModule extends XposedModule {
         GlassConfig.setModule(this, param.getPackageName());
         log(android.util.Log.INFO, "glass dispatch: " + app
                 + " enabled=" + GlassConfig.enabled);
-        if (!GlassConfig.enabled && app != HostApp.TWITTER) {
+        if (!GlassConfig.enabled) {
             log(android.util.Log.INFO,
                     "manager config: disabled for " + app + ", skipping install");
             return;

@@ -269,16 +269,8 @@ object Config {
         val prefs = hookPrefs ?: return
         publisher.execute {
             try {
-                val config = JSONObject(prefs.all.toSortedMap())
-                GlassPreviewConfig.read(appContext)?.let { config.put(RemoteConfigFile.PREVIEW, it) }
-                val bytes = RemoteConfigFile.encode(config)
-                if (publishedService === service && bytes.contentEquals(publishedBytes)) return@execute
-                publishedBytes = null
-                RemoteConfigFile.write(service.openRemoteFile(RemoteConfigFile.NAME), bytes)
-                publishedService = service
-                publishedBytes = bytes
+                writeSnapshot(service, prefs)
                 publishFailed = false
-                Log.i("LiquidGlass", "config: published LSPosed Remote File (${bytes.size} bytes)")
             } catch (failure: Exception) {
                 if (!publishFailed) Log.w("LiquidGlass", "config: LSPosed Remote File publish failed", failure)
                 publishFailed = true
@@ -289,6 +281,18 @@ object Config {
                 }
             }
         }
+    }
+
+    private fun writeSnapshot(service: XposedService, prefs: SharedPreferences) {
+        val config = JSONObject(prefs.all.toSortedMap())
+        GlassPreviewConfig.read(appContext)?.let { config.put(RemoteConfigFile.PREVIEW, it) }
+        val bytes = RemoteConfigFile.encode(config)
+        if (publishedService === service && bytes.contentEquals(publishedBytes)) return
+        publishedBytes = null
+        RemoteConfigFile.write(service.openRemoteFile(RemoteConfigFile.NAME), bytes)
+        publishedService = service
+        publishedBytes = bytes
+        Log.i("LiquidGlass", "config: published LSPosed Remote File (${bytes.size} bytes)")
     }
 
     fun setUiMode(v: String) {
@@ -322,9 +326,10 @@ object Config {
     internal var globalOptics by mutableStateOf(AppCfg().optics)
         private set
 
-    internal fun applyGlobalOptics(optics: GlassOptics) {
+    internal fun applyGlobalOptics(optics: GlassOptics, selectedIconColor: Int) {
+        setGlobalSelectedIconColor(selectedIconColor)
         for (key in appStates.keys + "bili") {
-            setApp(key, optics.applyTo(appConfig(key)).copy(selectedIconColor = globalSelectedIconColor))
+            setApp(key, optics.applyTo(appConfig(key)).copy(selectedIconColor = selectedIconColor))
         }
         saveGlobalOptics(optics)
     }
@@ -474,9 +479,7 @@ object Config {
         fun mode(key: String, default: String): String? = p.getString(key, default)
         _performanceMode.value = if (mode("performance_mode", ConfigDefaults.PERFORMANCE) == "extreme") "extreme" else "standard"
         fun app(key: String, def: AppCfg): AppCfg = AppCfg(
-            // No per-app enable switch any more (LSPosed gates the module):
-            // ignore legacy stored values so an old "off" can't stick.
-            enabled = true,
+            enabled = p.getBoolean("${key}_enabled", def.enabled),
             widthScale = p.getFloat("${key}_width_scale", def.widthScale),
             offsetDp = p.getInt("${key}_offset_dp", def.offsetDp),
             offsetXdp = p.getInt("${key}_offsetx_dp", def.offsetXdp),

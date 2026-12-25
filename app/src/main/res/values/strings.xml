@@ -38,6 +38,8 @@
     <!-- apps -->
     <string name="apps_title">应用配置</string>
     <string name="apps_not_installed">未安装</string>
+    <string name="apps_glass_switch">启用此 App 的玻璃</string>
+    <string name="apps_glass_restart_required">重启此 App 后生效，不影响其他 App。</string>
     <string name="apps_glass_section">液态玻璃</string>
     <string name="apps_width_scale">宽度</string>
     <string name="apps_bar_offset">高度</string>
@@ -91,6 +93,9 @@
     <string name="apps_glass_params">底栏外观参数</string>
     <string name="apps_global_params">全局参数配置</string>
     <string name="apps_global_params_summary">一键修改同步修改所有App参数</string>
+    <string name="apps_global_apply_confirm_title">是否覆盖配置？</string>
+    <string name="apps_global_apply_confirm_message">此操作覆盖所有App的配置，是否确认？</string>
+    <string name="apps_global_apply_confirm">确认覆盖</string>
     <string name="apps_apply_global_params">应用到全部应用</string>
     <string name="apps_slider_minimum">最小值</string>
     <string name="apps_slider_value">数值</string>

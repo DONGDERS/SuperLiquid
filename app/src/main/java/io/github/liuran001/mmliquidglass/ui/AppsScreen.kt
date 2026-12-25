@@ -138,10 +138,28 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var globalExpanded by rememberSaveable { mutableStateOf(false) }
+    var globalApplyVisible by rememberSaveable { mutableStateOf(false) }
     val lastApplied = Config.globalOptics
+    val lastAppliedColor = Config.globalSelectedIconColor
     var globalDraft by rememberSaveable(lastApplied, stateSaver = opticsSaver) { mutableStateOf(lastApplied) }
+    var globalColorDraft by rememberSaveable(lastAppliedColor) { mutableStateOf(lastAppliedColor) }
     val liquid = LocalUiMode.current == UiMode.LiquidGlass
     val identities = rememberAppIdentities()
+    if (floatingQuery == null) {
+        AppConfigConfirmationDialog(
+            visible = globalApplyVisible,
+            title = stringResourceCompat(R.string.apps_global_apply_confirm_title),
+            message = stringResourceCompat(R.string.apps_global_apply_confirm_message),
+            confirm = stringResourceCompat(R.string.apps_global_apply_confirm),
+            onDismiss = { globalApplyVisible = false },
+            onConfirm = {
+                if (globalApplyVisible) {
+                    globalApplyVisible = false
+                    Config.applyGlobalOptics(globalDraft, globalColorDraft)
+                }
+            },
+        )
+    }
     val cardState = rememberSaveableStateHolder()
     val uiSettings by io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsState.flow.collectAsState()
     // Expanded cards in open order (oldest first); the limit collapses the oldest.
@@ -174,6 +192,12 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
         cardState.SaveableStateProvider(t.key) {
             AppCard(t, identities.getValue(t.key), t.key in expandedKeys, { toggleCard(t.key) }) {
             val cfg = Config.appConfig(t.key)
+            AppGlassControls(
+                checked = cfg.enabled,
+                onCheckedChange = { enabled ->
+                    Config.setApp(t.key, Config.appConfig(t.key).copy(enabled = enabled))
+                },
+            )
             val tabs = RuntimeTabs.snapshot(t.key)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 LText(tabs.status, subtitle = true)
@@ -226,8 +250,15 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
         }
     }
     val globalCard: @Composable () -> Unit = {
-        GlobalGlassParams(globalDraft, globalExpanded, { globalExpanded = !globalExpanded },
-            { globalDraft = it }, { Config.applyGlobalOptics(globalDraft) })
+        GlobalGlassParams(
+            optics = globalDraft,
+            selectedIconColor = globalColorDraft,
+            expanded = globalExpanded,
+            onToggle = { globalExpanded = !globalExpanded },
+            onChange = { globalDraft = it },
+            onColorChange = { globalColorDraft = it },
+            onApply = { globalApplyVisible = true },
+        )
     }
     val list: @Composable ColumnScope.() -> Unit = {
         if (floatingQuery == null) {
@@ -390,9 +421,11 @@ private fun ExpandableConfigCard(
 @Composable
 private fun GlobalGlassParams(
     optics: Config.GlassOptics,
+    selectedIconColor: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
     onChange: (Config.GlassOptics) -> Unit,
+    onColorChange: (Int) -> Unit,
     onApply: () -> Unit,
 ) {
     val title = stringResourceCompat(R.string.apps_global_params)
@@ -401,17 +434,17 @@ private fun GlobalGlassParams(
     ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
         when (LocalUiMode.current) {
             UiMode.LiquidGlass -> GlasmioGroupedList {
-                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
+                TabIconColorPreference(null, selectedIconColor, onColorChange)
                 GlassOpticsSliders("global", optics, grouped = true, set = onChange)
                 LiquidPreference(apply, onClick = onApply)
             }
             UiMode.Miuix -> {
-                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
+                TabIconColorPreference(null, selectedIconColor, onColorChange)
                 GlassOpticsSliders("global", optics, grouped = false, set = onChange)
                 ManagerArrow(title = apply, onClick = onApply)
             }
             UiMode.Material -> {
-                TabIconColorPreference(null, Config.globalSelectedIconColor, Config::setGlobalSelectedIconColor)
+                TabIconColorPreference(null, selectedIconColor, onColorChange)
                 GlassOpticsSliders("global", optics, grouped = false, set = onChange)
                 Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(apply) }
             }

@@ -151,7 +151,7 @@ public final class GlassConfig {
                 if (FOREGROUND.isEmpty()) return;
                 try {
                     String oldPreview = preview;
-                    if (applySnapshot(text)) LiquidGlassInstaller.refreshConfig();
+                    if (applySnapshot(text, false)) LiquidGlassInstaller.refreshConfig();
                     if (!Objects.equals(oldPreview, preview)) {
                         Activity latest = null;
                         for (Activity candidate : FOREGROUND) latest = candidate;
@@ -179,7 +179,7 @@ public final class GlassConfig {
         }
     }
 
-    private static boolean applySnapshot(String text) {
+    private static boolean applySnapshot(String text, boolean initial) {
         if (text == null || text.equals(lastText)) return false;
         JSONObject config;
         try {
@@ -190,8 +190,11 @@ public final class GlassConfig {
         }
         lastText = text;
         preview = config.optString(RemoteConfigFile.PREVIEW, null);
+        String enabledKey = k("enabled");
+        if (initial) enabled = config.optBoolean(enabledKey, true);
         Map<String, Object> params = new HashMap<>();
         config.keys().forEachRemaining(key -> {
+            if (key.equals(enabledKey)) return;
             if (key.startsWith(keyPrefix + "_") || "performance_mode".equals(key)
                     || "selected_icon_color".equals(key)) {
                 params.put(key, config.opt(key));
@@ -242,8 +245,11 @@ public final class GlassConfig {
         keyPrefix = prefixFor(pkg);
         hostPackage = pkg;
         module = xp;
+        enabled = true;
+        lastText = null;
+        lastParams = null;
         resetValues();
-        if (applySnapshot(readRemoteFile())) return;
+        if (applySnapshot(readRemoteFile(), true)) return;
         HostApp app = HostApp.forPackage(pkg);
         if (app != null) app.widthScale = widthScale;
     }
@@ -251,7 +257,6 @@ public final class GlassConfig {
     private static void resetValues() {
         // Reset to per-app defaults before layering, so a prefix switch in a
         // long-lived process cannot inherit another app's values.
-        enabled = true;
         extremePerformance = true;
         selectedIconColor = 0;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
@@ -324,7 +329,6 @@ public final class GlassConfig {
     }
 
     private static void apply(JSONObject p) {
-        enabled = p.optBoolean(k("enabled"), enabled);
         barOffsetDp = p.optInt(k("offset_dp"), barOffsetDp);
         barOffsetXDp = p.optInt(k("offsetx_dp"), barOffsetXDp);
         widthScale = (float) p.optDouble(k("width_scale"), widthScale);
