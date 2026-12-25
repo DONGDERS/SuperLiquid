@@ -86,7 +86,7 @@ fun SettingsPage(
                             icon = Icons.Filled.DisplaySettings,
                             title = stringResource(R.string.settings_ui_mode),
                             summary = stringResource(R.string.settings_ui_mode_summary),
-                            items = UiMode.entries.map { it.name },
+                            items = UiMode.entries.map { it.displayName },
                             selectedIndex = selectedIndex,
                             onItemSelected = selectMode,
                         )
@@ -120,7 +120,7 @@ fun SettingsPage(
                     ManagerDropdown(
                         title = stringResource(R.string.settings_ui_mode),
                         summary = stringResource(R.string.settings_ui_mode_summary),
-                        items = UiMode.entries.map { it.name },
+                        items = UiMode.entries.map { it.displayName },
                         selectedIndex = selectedIndex,
                         onSelectedIndexChange = selectMode,
                     )

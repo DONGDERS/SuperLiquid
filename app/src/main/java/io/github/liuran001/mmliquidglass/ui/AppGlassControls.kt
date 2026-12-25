@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.R
 import io.github.liuran001.mmliquidglass.ui.component.ManagerCard
 import io.github.liuran001.mmliquidglass.ui.component.ManagerSwitch
+import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedSwitchItem
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -28,9 +29,12 @@ internal fun AppGlassControls(
     val title = stringResource(R.string.apps_glass_switch)
     val summary = stringResource(R.string.apps_glass_restart_required)
     when (LocalUiMode.current) {
-        UiMode.Material -> LCard {
-            LSwitchRow(title, summary, checked, onCheckedChange)
-        }
+        UiMode.Material -> SegmentedSwitchItem(
+            title = title,
+            summary = summary,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
         UiMode.Miuix -> ManagerCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             ManagerSwitch(title, checked, onCheckedChange, summary = summary)
         }

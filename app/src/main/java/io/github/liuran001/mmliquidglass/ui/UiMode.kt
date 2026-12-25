@@ -8,6 +8,8 @@ enum class UiMode(val value: String) {
     Material("material"),
     LiquidGlass("liquid_glass");
 
+    val displayName: String get() = if (this == LiquidGlass) "IOS-Glasmio" else name
+
     val supportsLightEffects: Boolean get() = this != Material
 
     companion object {

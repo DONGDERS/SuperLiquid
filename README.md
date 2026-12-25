@@ -1,6 +1,6 @@
 # SuperLiquid — 液态玻璃底栏
 
-LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替换为 iOS 26 风格的液态玻璃底栏。模块界面支持 Material、Miuix、LiquidGlass 三种主题。
+LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替换为 iOS 26 风格的液态玻璃底栏。模块界面支持 Material、Miuix、IOS-Glasmio 三种主题。
 
 原项目：[liuran001/WeChat-LiquidGlass](https://github.com/liuran001/WeChat-LiquidGlass) · [下载与更新日志](https://github.com/DONGDERS/SuperLiquid/releases)
 

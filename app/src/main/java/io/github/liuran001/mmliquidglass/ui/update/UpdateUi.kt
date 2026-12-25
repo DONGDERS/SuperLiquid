@@ -28,6 +28,7 @@ import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
 import io.github.liuran001.mmliquidglass.ui.component.LiquidPreference
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
+import io.github.liuran001.mmliquidglass.ui.component.ManagerCard
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedColumn
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedListItem
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -39,7 +40,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -53,7 +53,7 @@ internal fun UpdateCheckSection(modifier: Modifier = Modifier) {
         UiMode.Material -> SegmentedColumn(modifier = modifier, content = listOf({
             SegmentedListItem(onClick = check, enabled = !checker.checking, headlineContent = { Text(title) })
         }))
-        UiMode.Miuix -> Card(modifier = modifier) {
+        UiMode.Miuix -> ManagerCard(modifier = modifier) {
             ManagerArrow(title = title, onClick = check)
         }
         UiMode.LiquidGlass -> GlasmioGroupedList(modifier = modifier) {

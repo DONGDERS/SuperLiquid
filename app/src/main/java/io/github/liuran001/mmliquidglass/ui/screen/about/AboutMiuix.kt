@@ -68,6 +68,7 @@ import io.github.liuran001.mmliquidglass.ui.theme.isInDarkTheme
 import io.github.liuran001.mmliquidglass.ui.util.MiuixTopBarSurface
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -479,7 +480,7 @@ private fun AboutContent(
                                 } else Modifier
                             ),
                         colors = CardDefaults.defaultColors(
-                            if (enableBlur) Color.Transparent else colorScheme.surfaceContainer,
+                            if (enableBlur) Color.Transparent else interfaceSurface(colorScheme.surfaceContainer),
                             Color.Transparent,
                         ),
                     ) {

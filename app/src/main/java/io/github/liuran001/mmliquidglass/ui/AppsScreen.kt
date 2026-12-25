@@ -440,12 +440,16 @@ private fun GlobalGlassParams(
             }
             UiMode.Miuix -> {
                 TabIconColorPreference(null, selectedIconColor, onColorChange)
-                GlassOpticsSliders("global", optics, grouped = false, set = onChange)
+                CollapsibleGlassParams { grouped ->
+                    GlassOpticsSliders("global", optics, grouped, set = onChange)
+                }
                 ManagerArrow(title = apply, onClick = onApply)
             }
             UiMode.Material -> {
                 TabIconColorPreference(null, selectedIconColor, onColorChange)
-                GlassOpticsSliders("global", optics, grouped = false, set = onChange)
+                CollapsibleGlassParams { grouped ->
+                    GlassOpticsSliders("global", optics, grouped, set = onChange)
+                }
                 Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(apply) }
             }
         }
@@ -519,7 +523,6 @@ private fun AppParams(
         extraSliders(grouped)
     }
     if (mode == UiMode.LiquidGlass) {
-        var expanded by rememberSaveable { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlasmioGroupedList {
                 if (onEditTabs != null) LiquidPreference(editTitle, editSummary,
@@ -527,23 +530,45 @@ private fun AppParams(
                 performance()
                 iconColor()
             }
-            GlasmioGroupedList {
-                LiquidPreference(
-                    stringResourceCompat(R.string.apps_glass_params),
-                    onClick = { expanded = !expanded }, showTopSeparator = false,
-                    trailing = { Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
-                )
-                AnimatedVisibility(visible = expanded) {
-                    Column { sliders(true) }
-                }
-            }
+            CollapsibleGlassParams(content = sliders)
         }
     } else {
         Column {
             if (onEditTabs != null) LActionRow(editTitle, editSummary, onClick = onEditTabs)
             performance()
             iconColor()
-            sliders(false)
+            CollapsibleGlassParams(content = sliders)
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleGlassParams(content: @Composable (Boolean) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val mode = LocalUiMode.current
+    val title = stringResourceCompat(R.string.apps_glass_params)
+    val arrow = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore
+    if (mode == UiMode.LiquidGlass) {
+        GlasmioGroupedList {
+            LiquidPreference(
+                title, onClick = { expanded = !expanded }, showTopSeparator = false,
+                trailing = { Icon(arrow, null) },
+            )
+            AnimatedVisibility(visible = expanded) {
+                Column { content(true) }
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+                .heightIn(min = 48.dp).padding(horizontal = if (mode == UiMode.Miuix) 12.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) { LText(title) }
+            if (mode == UiMode.Miuix) MiuixIcon(arrow, null) else Icon(arrow, null)
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column { content(false) }
         }
     }
 }
