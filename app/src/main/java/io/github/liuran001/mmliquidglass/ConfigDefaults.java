@@ -4,6 +4,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class ConfigDefaults {
+    public static final float GLASS_CLARITY = 50f;
+
+    public static float normalizeClarity(float percent) {
+        return Float.isFinite(percent) ? Math.max(0f, Math.min(100f, percent)) : GLASS_CLARITY;
+    }
+
+    static float standardTintMultiplier(float percent) {
+        return 2f * (1f - normalizeClarity(percent) / 100f);
+    }
+
     public static final String PERFORMANCE = "extreme";
 
     private ConfigDefaults() {}
@@ -46,6 +56,7 @@ public final class ConfigDefaults {
                 defaults.put(key + "_offset_dp", key.equals("railway") ? 3 : 12);
                 defaults.put(key + "_offsetx_dp", offsetX(key));
                 defaults.put(key + "_blur", 1);
+                defaults.put(key + "_clarity", GLASS_CLARITY);
                 for (String optic : new String[] {"tint", "saturation", "gloss", "border"}) {
                     defaults.put(key + "_" + optic, 1f);
                 }

@@ -49,6 +49,7 @@ public final class GlassConfig {
     static volatile float pillScale = 1f;
     /** Multiplier over the built-in glass tint alphas (0.2 – 2.0). */
     static volatile float tintStrength = 1f;
+    static volatile float clarity = ConfigDefaults.GLASS_CLARITY;
     /** Extra saturation on the sampled backdrop (refraction feel, 1.0 – 1.3). */
     static volatile float saturationBoost = 1f;
     /** Gloss highlight strength multiplier (0 – 2). */
@@ -264,6 +265,7 @@ public final class GlassConfig {
         widthScale = ConfigDefaults.width(keyPrefix);
         blurRadius = 1;
         tintStrength = 1f;
+        clarity = ConfigDefaults.GLASS_CLARITY;
         // These six were missing from the reset and would have survived a
         // prefix switch in a long-lived process, contradicting the contract
         // stated above (and the comment claiming a complete reset).
@@ -329,6 +331,7 @@ public final class GlassConfig {
         pillScale = (float) p.optDouble(k("pill_scale"), pillScale);
         blurRadius = p.optInt(k("blur"), blurRadius);
         tintStrength = (float) p.optDouble(k("tint"), tintStrength);
+        clarity = ConfigDefaults.normalizeClarity((float) p.optDouble(k("clarity"), ConfigDefaults.GLASS_CLARITY));
         saturationBoost = (float) p.optDouble(k("saturation"), saturationBoost);
         glossStrength = (float) p.optDouble(k("gloss"), glossStrength);
         borderWidthScale = (float) p.optDouble(k("border"), borderWidthScale);
@@ -373,7 +376,7 @@ public final class GlassConfig {
                         + " enabled=" + enabled
                         + " width=" + widthScale + " pill=" + pillScale
                         + " offset=" + barOffsetDp + " offsetX=" + barOffsetXDp + " blur=" + blurRadius
-                        + " tint=" + tintStrength + " sat=" + saturationBoost
+                        + " tint=" + tintStrength + " clarity=" + clarity + " sat=" + saturationBoost
                         + " gloss=" + glossStrength + " border=" + borderWidthScale
                         + " tabs(order=" + tabOrder.length + " hidden=" + tabHidden.length + ")");
     }

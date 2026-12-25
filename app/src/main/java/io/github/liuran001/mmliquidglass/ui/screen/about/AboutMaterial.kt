@@ -33,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.R
+import io.github.liuran001.mmliquidglass.ui.update.UpdateCheckSection
 import io.github.liuran001.mmliquidglass.ui.component.material.ExpressiveScaffold
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedColumn
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedListItem
@@ -108,6 +109,7 @@ fun AboutScreenMaterial(
                         }
                     }
                 )
+                UpdateCheckSection(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                 Spacer(
                     Modifier.height(
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +

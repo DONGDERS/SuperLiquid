@@ -416,7 +416,9 @@ final class LiquidGlassPanel extends View {
         if (mUseAppTuning) {
             int color = mNight ? 0x002C2C2E : 0x00F2F2F7;
             int baseAlpha = mBackdropRef.get() == null ? 176 : 102;
-            int alpha = Math.min(255, Math.round(baseAlpha * tuning(GlassConfig.tintStrength, 0.2f, 2f)));
+            float tint = tuning(GlassConfig.tintStrength, 0.2f, 2f)
+                    * ConfigDefaults.standardTintMultiplier(GlassConfig.clarity);
+            int alpha = Math.min(255, Math.round(baseAlpha * tint));
             mSurfacePaint.setColor(color | (alpha << 24));
             mHighlightPaint.setStrokeWidth(mDensity * tuning(GlassConfig.borderWidthScale, 0.5f, 2f));
         }

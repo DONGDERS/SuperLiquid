@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.R
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
@@ -95,8 +96,13 @@ private val TARGETS = listOf(
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
 
 private val opticsSaver = listSaver<Config.GlassOptics, Float>(
-    save = { listOf(it.blur.toFloat(), it.tint, it.saturation, it.gloss, it.border) },
-    restore = { Config.GlassOptics(it[0].toInt(), it[1], it[2], it[3], it[4]) },
+    save = { listOf(it.blur.toFloat(), it.tint, it.saturation, it.gloss, it.border, it.clarity) },
+    restore = {
+        Config.GlassOptics(
+            it[0].toInt(), it[1], it[2], it[3], it[4],
+            it.getOrElse(5) { ConfigDefaults.GLASS_CLARITY },
+        )
+    },
 )
 
 @Composable
@@ -513,6 +519,10 @@ private fun AppParams(
 private fun GlassOpticsSliders(scope: String, optics: Config.GlassOptics, grouped: Boolean, set: (Config.GlassOptics) -> Unit) {
     LSliderRow(scope, R.string.apps_blur, optics.blur.toFloat(), 1f..8f, steps = 6, grouped = grouped) {
         set(optics.copy(blur = it.toInt()))
+    }
+    LSliderRow(scope, R.string.apps_glass_clarity, optics.clarity, 0f..100f,
+        format = { "${it.roundToInt()}%" }, grouped = grouped, wholeNumber = true, nonNegative = true) {
+        set(optics.copy(clarity = ConfigDefaults.normalizeClarity(it).roundToInt().toFloat()))
     }
     LSliderRow(scope, R.string.apps_tint, optics.tint, 0.2f..2f, grouped = grouped) {
         set(optics.copy(tint = (it * 100).roundToInt() / 100f))

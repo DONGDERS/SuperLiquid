@@ -57,9 +57,6 @@ import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
 
-private val fixedGlassAppearance = GlassAppearance()
-private val adaptiveGlassAppearance = GlassAppearance(adaptiveColorScheme = true)
-
 /** The complete Glasmio bottom navigation, including its own input handling. */
 internal class GlasmioPanel(
     context: Context, private var page: ViewGroup, night: Boolean,
@@ -98,6 +95,7 @@ internal class GlasmioPanel(
     private var adaptive by mutableStateOf(false)
     fun setAdaptiveAppearance(enabled: Boolean) { adaptive = enabled }
     private var blur by mutableStateOf(configuredBlur())
+    private var clarity by mutableStateOf(GlassConfig.clarity)
     private var surfaceHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
     private var navigationOutsetPx by androidx.compose.runtime.mutableIntStateOf(0)
     fun updateSurfaceHeight(px: Int) { surfaceHeightPx = px }
@@ -110,6 +108,7 @@ internal class GlasmioPanel(
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
     fun updateButton(night: Boolean) {
         blur = configuredBlur()
+        clarity = GlassConfig.clarity
         customIconColor = GlassConfig.selectedIconColor(0)
         if (dark == night) return
         dark = night
@@ -192,7 +191,9 @@ internal class GlasmioPanel(
             compose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             compose.setContent {
                 val tabs = items
-                val appearance = if (adaptive) adaptiveGlassAppearance else fixedGlassAppearance
+                val appearance = remember(adaptive, clarity) {
+                    GlassAppearance(adaptiveColorScheme = adaptive, glassDiffusion = 1f - clarity / 100f)
+                }
                 if (onProbedDark != null) {
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
                         val material = rememberGlassMaterialContext(inheritLuminance = false)
@@ -221,7 +222,7 @@ internal class GlasmioPanel(
                     return@setContent
                 }
                 if (onAdd != null) {
-                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark)) {
+                    GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             val outset = with(LocalDensity.current) { actionDrawOutsetPx.toDp() }
                             val buttonSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)

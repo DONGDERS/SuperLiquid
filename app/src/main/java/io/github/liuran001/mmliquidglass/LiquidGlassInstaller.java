@@ -572,8 +572,7 @@ final class LiquidGlassInstaller {
         // The shadow is drawn inside the host's own padding — setElevation never
         // renders anything in this view tree — so the host is inflated by that
         // much and pulled back down by the same amount.
-        setupStandardHost(host, density, LiquidGlassModule.app() == HostApp.ALIPAY
-                ? host.isDark() : isNight(ctx));
+        setupStandardHost(host, density, host.isDark());
         int shadowPad = host.shadowPad();
 
         TabGeometrySnapshot geometry = new TabGeometrySnapshot(tabView, tabRow);
@@ -2272,6 +2271,7 @@ final class LiquidGlassInstaller {
             @Override public void run() {
                 if (host != sHostRef.get() || !host.isAttachedToWindow()) return;
                 if (host.isShown() && host.hasWindowFocus()) {
+                    if (LiquidGlassModule.app() == HostApp.QQ) host.requestThemeProbe();
                     try {
                         reconcileSelection(host);
                     } catch (Throwable t) {
@@ -3066,7 +3066,7 @@ final class LiquidGlassInstaller {
             return;
         }
         try {
-            boolean night = LiquidGlassModule.app() == HostApp.ALIPAY ? host.isDark() : isNight(ctx);
+            boolean night = host.isDark();
 
             // The glass surface is a direct port of KernelSU's effect stack,
             // see LiquidGlassPanel.

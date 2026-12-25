@@ -1,6 +1,10 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import android.os.Bundle
+import androidx.lifecycle.ViewModelProvider
+import io.github.liuran001.mmliquidglass.ui.update.LocalUpdateChecker
+import io.github.liuran001.mmliquidglass.ui.update.UpdateDialogs
+import io.github.liuran001.mmliquidglass.ui.update.UpdateViewModel
 import androidx.compose.foundation.background
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as recordGlassLayer
 import androidx.compose.ui.geometry.Rect
@@ -136,6 +140,7 @@ class MainActivity : ComponentActivity() {
         Config.init(applicationContext)
         CustomBackground.readSettings()
         SettingsState.refresh()
+        val updateChecker = ViewModelProvider(this)[UpdateViewModel::class.java]
         setContent {
             val appSettings = AppSettingsStore.state
             val settings by SettingsState.flow.collectAsStateWithLifecycle()
@@ -149,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 startupReady = true
+                updateChecker.checkAutomatically()
             }
             val background = CustomBackground.image.takeIf { CustomBackground.enabled }
             val opacity = 1f - CustomBackground.transparency / 100f
@@ -157,6 +163,7 @@ class MainActivity : ComponentActivity() {
             // pager remembered inside it would reset to page 0 on each flip.
             val pagerState = rememberPagerState(initialPage = 0) { NAV.size }
             CompositionLocalProvider(
+                LocalUpdateChecker provides updateChecker,
                 LocalUiMode provides uiMode,
                 LocalColorMode provides appSettings.colorMode.value,
                 LocalEnableBlur provides (uiMode == UiMode.Miuix && settings.enableBlur),
@@ -171,6 +178,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 io.github.liuran001.mmliquidglass.ui.theme.KernelSUTheme(appSettings = appSettings) {
                     StartupTransition(startupReady) {
+                        UpdateDialogs(updateChecker)
                         if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState)
                         else {
                             val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface

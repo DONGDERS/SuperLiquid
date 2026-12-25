@@ -42,6 +42,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private final ClockThrottle mThemeProbe = new ClockThrottle(300L, this::probeTheme);
     private boolean mThemeProbed;
     private boolean mExternalTheme;
+    private boolean mLastSystemNight;
     private java.lang.ref.WeakReference<LiquidGlassHostLayout> mThemeCompanion;
 
     /** Hooks for the GPU glass (LiquidGlassPanel). Null = the software frost here. */
@@ -320,6 +321,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         mTouchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         mDensity = context.getResources().getDisplayMetrics().density;
         Boolean detected = readThemeSignal(bar);
+        mLastSystemNight = isSystemNight(context);
         mDarkMode = resolveDark(context, detected);
         setTag(GLASS_TAG);
         setWillNotDraw(false);
@@ -357,7 +359,27 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private static Boolean readThemeSignal(ViewGroup bar) {
         HostApp app = LiquidGlassModule.app();
         if (app == HostApp.ALIPAY) return AlipayHomeBar.detectDarkTheme(bar);
+        if (app == HostApp.QQ) return readQqThemeSignal(TabBarBridge.findTabRow(bar));
         return app != null && app.preferTextColorProbe ? detectDarkFromText(bar) : null;
+    }
+
+    private static Boolean readQqThemeSignal(ViewGroup row) {
+        if (row == null || row.getVisibility() != VISIBLE) return null;
+        int dark = 0;
+        int light = 0;
+        for (int index = 0; index < row.getChildCount(); index++) {
+            View cell = row.getChildAt(index);
+            if (cell.getVisibility() != VISIBLE || cell.isSelected()) continue;
+            android.widget.TextView label = RuntimeTabCatalog.titleView(cell);
+            if (label == null) continue;
+            int color = label.getCurrentTextColor();
+            if (Color.alpha(color) == 0) continue;
+            float luminance = (0.299f * Color.red(color)
+                    + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f;
+            if (luminance > 0.5f) dark++;
+            else light++;
+        }
+        return dark == light ? null : dark > light;
     }
     /** The live theme the glass is currently painted for (see probeTheme). */
     boolean isDark() {
@@ -475,7 +497,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
 
     /** Manager tint-strength knob: scale the tint paint's alpha channel. */
     private static int scaleTintAlpha(int color) {
-        float s = GlassConfig.tintStrength;
+        float s = GlassConfig.tintStrength * ConfigDefaults.standardTintMultiplier(GlassConfig.clarity);
         int a = Math.round(((color >>> 24) / 255f) * s * 255f);
         if (a < 0) a = 0;
         if (a > 255) a = 255;
@@ -496,11 +518,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
         if (mDarkMode) {
             // KSU-style night glass: WHITE veils (frosted-luminous), never
             // black-on-dark which is what read as "dim" before.
-            mTintPaint.setColor(scaleTintAlpha(0x33000000));
             mBorderPaint.setColor(0x1FFFFFFF);
             mBackdropPaint.setColor(0x40000000);
         } else {
-            mTintPaint.setColor(scaleTintAlpha(0x4DFFFFFF));
             mBorderPaint.setColor(0x2EFFFFFF);
             mBackdropPaint.setColor(0x8CFFFFFF);
         }
@@ -648,16 +668,24 @@ final class LiquidGlassHostLayout extends FrameLayout {
     @Override
     protected void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (LiquidGlassModule.app() == HostApp.ALIPAY && !mExternalTheme) {
-            mThemeProbe.request();
-        }
+        HostApp app = LiquidGlassModule.app();
+        if (app == HostApp.ALIPAY || app == HostApp.QQ) requestThemeProbe();
+    }
+
+    void requestThemeProbe() {
+        if (!mExternalTheme) mThemeProbe.request();
     }
 
     /** Reads dark/light through the same signal {@link #resolveDark} picked at install. */
     private void probeTheme() {
         if (mExternalTheme) return;
+        boolean qq = LiquidGlassModule.app() == HostApp.QQ;
+        if (qq && (!isAttachedToWindow() || !isShown() || !hasWindowFocus())) return;
         Boolean probe = readThemeSignal(mBar);
-        boolean detected = resolveDark(getContext(), probe);
+        boolean systemNight = isSystemNight(getContext());
+        boolean detected = qq && probe == null && mLastSystemNight == systemNight
+                ? mDarkMode : resolveDark(getContext(), probe);
+        mLastSystemNight = systemNight;
         if (!mThemeProbed) {
             mThemeProbed = true;
             LiquidGlassModule.log(android.util.Log.INFO,
@@ -667,7 +695,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         if (detected != mDarkMode) {
             applyTheme(detected);
             LiquidGlassModule.log(android.util.Log.INFO,
-                    "theme switched: dark=" + mDarkMode);
+                    "theme switched: dark=" + mDarkMode + " source=" + darkSource(probe));
         }
     }
 
@@ -717,6 +745,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         }
         canvas.drawRoundRect(mBounds, r, r, mBackdropPaint);
 
+        mTintPaint.setColor(scaleTintAlpha(mDarkMode ? 0x33000000 : 0x4DFFFFFF));
         canvas.drawRoundRect(mBounds, r, r, mTintPaint);
         canvas.drawRoundRect(mBounds, r, r, mGlossPaint);
 

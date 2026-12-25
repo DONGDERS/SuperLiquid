@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.onEach
 import io.github.liuran001.mmliquidglass.R
+import io.github.liuran001.mmliquidglass.ui.update.UpdateCheckSection
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.BgEffectBackground
 import io.github.liuran001.mmliquidglass.ui.component.miuix.effect.ColorBlendToken
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
@@ -127,6 +128,7 @@ fun AboutScreenMiuix(
                                 onClick = { actions.onOpenLink(link.url) })
                         }
                     }
+                    UpdateCheckSection(Modifier.fillMaxWidth().padding(top = 20.dp))
                 }
             }
         }
@@ -490,6 +492,7 @@ private fun AboutContent(
                             )
                         }
                     }
+                    UpdateCheckSection(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp))
                     Spacer(
                         Modifier.height(
                             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +

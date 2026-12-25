@@ -46,12 +46,17 @@ object Config {
         val border: Float = 1.0f,
         val performance: String = "follow",
         val selectedIconColor: Int = 0,
+        val clarity: Float = ConfigDefaults.GLASS_CLARITY,
     ) {
-        internal val optics get() = GlassOptics(blur, tint, saturation, gloss, border)
+        internal val optics get() = GlassOptics(blur, tint, saturation, gloss, border, clarity)
     }
 
-    internal data class GlassOptics(val blur: Int, val tint: Float, val saturation: Float, val gloss: Float, val border: Float) {
-        fun applyTo(cfg: AppCfg) = cfg.copy(blur = blur, tint = tint, saturation = saturation, gloss = gloss, border = border)
+    internal data class GlassOptics(
+        val blur: Int, val tint: Float, val saturation: Float, val gloss: Float, val border: Float, val clarity: Float,
+    ) {
+        fun applyTo(cfg: AppCfg) = cfg.copy(
+            blur = blur, tint = tint, saturation = saturation, gloss = gloss, border = border, clarity = clarity,
+        )
     }
 
     data class BiliCfg(
@@ -427,6 +432,7 @@ object Config {
         putFloat("${key}_saturation", optics.saturation)
         putFloat("${key}_gloss", optics.gloss)
         putFloat("${key}_border", optics.border)
+        putFloat("${key}_clarity", optics.clarity)
     }
 
     private fun SharedPreferences.readOptics(key: String, defaults: GlassOptics) = GlassOptics(
@@ -435,6 +441,7 @@ object Config {
         getFloat("${key}_saturation", defaults.saturation),
         getFloat("${key}_gloss", defaults.gloss),
         getFloat("${key}_border", defaults.border),
+        ConfigDefaults.normalizeClarity(getFloat("${key}_clarity", defaults.clarity)),
     )
 
     private fun write(key: String, cfg: AppCfg) {
@@ -479,6 +486,7 @@ object Config {
             saturation = p.getFloat("${key}_saturation", def.saturation),
             gloss = p.getFloat("${key}_gloss", def.gloss),
             border = p.getFloat("${key}_border", def.border),
+            clarity = ConfigDefaults.normalizeClarity(p.getFloat("${key}_clarity", def.clarity)),
             selectedIconColor = p.getInt("${key}_selected_icon_color", 0),
             performance = when (val mode = mode("${key}_performance", "follow")) {
                 "standard", "extreme" -> mode
