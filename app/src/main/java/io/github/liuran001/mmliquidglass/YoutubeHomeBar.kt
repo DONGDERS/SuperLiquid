@@ -74,10 +74,11 @@ internal object YoutubeHomeBar {
         private val traceVisible = Rect()
         private val lastGeometry = mutableMapOf<String, String>()
         private var shortsVisible = false
-        private var shortsMaterial = false
+        private var shortsBackdrop = false
         private var shortsBandTop = 0
         private var shortsBandBottom = 0
         private var openingShorts = false
+        private var videoBackdrop: YoutubeVideoBackdrop? = null
         private var observer = root.viewTreeObserver
         private var disposed = false
         private var dock: Dock? = null
@@ -239,8 +240,8 @@ internal object YoutubeHomeBar {
                     extremeNav?.refreshTabContent()
                 }
             }
-            updateShortsBackdrop(target, shortsRoot != null, shorts != null)
-            layout(geometry, active, dark || shortsMaterial)
+            updateShortsBackdrop(target, shortsRoot, shorts != null)
+            layout(geometry, active, dark || shortsBackdrop)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
             if (ready()) {
                 hideNative(target.container)
@@ -304,6 +305,16 @@ internal object YoutubeHomeBar {
             }
             mount = container
             Backdrop.setCaptureTrace(target.page, true)
+            videoBackdrop = YoutubeVideoBackdrop(root) {
+                standard?.refresh()
+                standardAction?.panel()?.invalidate()
+                extremeNav?.refreshBackdrop()
+                extremeAction?.refreshBackdrop()
+            }.also {
+                val shorts = findShortsRoot(target.page)
+                it.update(shorts != null, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView)
+                Backdrop.setPixelSource(target.page, it)
+            }
             Backdrop.setSamplingGuard(target.page) { !openingShorts && findShortsRoot(target.page) == null }
             trace("renderer_install page=${viewRef(target.page)}")
             root.addView(container, FrameLayout.LayoutParams(-1, -1))
@@ -334,11 +345,9 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun updateShortsBackdrop(target: Dock, hasShorts: Boolean, visible: Boolean) {
-            standard?.setSamplingEnabled(!hasShorts)
-            standardAction?.panel()?.setSamplingEnabled(!hasShorts)
-            extremeNav?.setSamplingEnabled(!hasShorts)
-            extremeAction?.setSamplingEnabled(!hasShorts)
+        private fun updateShortsBackdrop(target: Dock, shorts: View?, visible: Boolean) {
+            val hasShorts = shorts != null
+            videoBackdrop?.update(hasShorts, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView)
             var top = 0
             var bottom = 0
             if (visible && root.getGlobalVisibleRect(rootBounds, rootOffset)) {
@@ -347,12 +356,12 @@ internal object YoutubeHomeBar {
                 bottom = (nativeTop + target.container.height).coerceIn(0, root.height)
                 top = maxOf(nativeTop, shortsBounds.bottom - rootOffset.y).coerceIn(0, bottom)
             }
-            if (shortsMaterial != hasShorts || shortsBandTop != top || shortsBandBottom != bottom) {
-                shortsMaterial = hasShorts
+            if (shortsBackdrop != hasShorts || shortsBandTop != top || shortsBandBottom != bottom) {
+                shortsBackdrop = hasShorts
                 shortsBandTop = top
                 shortsBandBottom = bottom
                 mount?.invalidate()
-                trace("backdrop=${if (hasShorts) "shorts_material" else "page"} native_band=$top..$bottom")
+                trace("backdrop=${if (hasShorts) "shorts_pixels" else "page"} native_band=$top..$bottom")
             }
         }
 
@@ -439,12 +448,15 @@ internal object YoutubeHomeBar {
 
         private fun tracePlayer(page: ViewGroup?, shorts: View?, phase: String) {
             if (shorts == null && lastGeometry.isEmpty()) return
-            val player = if (shortsPlayerId == 0) null else shorts?.findViewById<View>(shortsPlayerId)
+            val player = findShortsPlayer(shorts)
             traceGeometry("page", page?.takeIf { shorts != null }, phase)
             traceGeometry("shorts", shorts, phase)
             traceGeometry("player", player, phase)
             traceGeometry("surface", player?.let(::findVideoSurface), phase)
         }
+
+        private fun findShortsPlayer(shorts: View?): View? =
+            if (shortsPlayerId == 0) null else shorts?.findViewById<View>(shortsPlayerId)
 
         private fun findVideoSurface(view: View): View? {
             if (view.visibility != View.VISIBLE) return null
@@ -514,9 +526,12 @@ internal object YoutubeHomeBar {
                 dock?.page?.let {
                     Backdrop.setCaptureTrace(it, false)
                     Backdrop.setSamplingGuard(it, null)
+                    Backdrop.setPixelSource(it, null)
                 }
             }
-            shortsMaterial = false
+            videoBackdrop?.close()
+            videoBackdrop = null
+            shortsBackdrop = false
             shortsBandTop = 0
             shortsBandBottom = 0
             if (takenOver) dock?.container?.takeIf { it.visibility == View.INVISIBLE }?.let {

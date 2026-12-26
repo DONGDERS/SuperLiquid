@@ -51,6 +51,18 @@ final class Backdrop {
         else SAMPLING_GUARDS.put(pager, guard);
     }
 
+    interface PixelSource {
+        boolean draw(RecordingCanvas canvas, int left, int top, int width, int height,
+                     BackdropCaptureSource source);
+    }
+
+    private static final Map<ViewGroup, PixelSource> PIXEL_SOURCES = new WeakHashMap<>();
+
+    static void setPixelSource(ViewGroup pager, PixelSource source) {
+        if (source == null) PIXEL_SOURCES.remove(pager);
+        else PIXEL_SOURCES.put(pager, source);
+    }
+
     private enum CapturePath { DISPLAY_LIST, ANIMATED_REDRAW, PAGE_REDRAW, PAGER_REDRAW }
     private static final int MAX_CAPTURE_TRACE_SAMPLES = 4;
     private static final long CAPTURE_TRACE_INTERVAL_MS = 64;
@@ -142,14 +154,16 @@ final class Backdrop {
     // most of what the shader shows when content is sparse.
         c.drawColor(night ? 0xFF111111 : 0xFFF7F7F7);
         if (MATERIAL_ONLY.contains(pager)) return;
-        java.util.function.BooleanSupplier guard = SAMPLING_GUARDS.get(pager);
-        if (guard != null && !guard.getAsBoolean()) return;
         // Minify the page content about the capture centre; the base fill above
         // stays full-size so the outer band keeps a colour under the blur.
         if (Math.abs(contentScale - 1f) > 0.001f) {
             c.scale(contentScale, contentScale,
                     width * 0.5f, height * 0.5f);
         }
+        PixelSource pixels = PIXEL_SOURCES.get(pager);
+        if (pixels != null && pixels.draw(c, left, top, width, height, source)) return;
+        java.util.function.BooleanSupplier guard = SAMPLING_GUARDS.get(pager);
+        if (guard != null && !guard.getAsBoolean()) return;
         Method drawChild = drawChild();
         boolean recorded = false;
         boolean sawPage = false;
