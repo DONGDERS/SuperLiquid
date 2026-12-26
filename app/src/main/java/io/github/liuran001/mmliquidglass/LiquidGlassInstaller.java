@@ -1528,6 +1528,8 @@ final class LiquidGlassInstaller {
         }
         QqTabWidth qqWidth = host == null ? null : host.qqTabWidth;
         boolean qq = qqWidth != null;
+        float resourceDensity = density;
+        if (qq) density = qqWidth.sizingDensity();
         boolean iconOnly = isQqIconOnlyRow(tabRow);
         boolean measureQqTitle = qq && !iconOnly && qqWidth.needsTitleMeasurement();
         applyQqIconOnlyAlignment(tabRow, iconOnly, density);
@@ -1608,7 +1610,7 @@ final class LiquidGlassInstaller {
         // basis, which together with the normal 32dp breathing room gives each
         // icon a 56dp touch column.
         int widest = alipay ? AlipayHomeBar.stableColumnContentWidth(tabRow)
-                : qq ? qqWidth.basisPx(density, iconOnly, leaf) : Math.max(measured, leaf);
+                : qq ? qqWidth.basisPx(iconOnly, leaf) : Math.max(measured, leaf);
         if (titleSlot >= 0) {
             qqWidth.rememberTitleOrigin(System.identityHashCode(tabRow), titleSlot, leaf,
                     titleTextSizePx, density);
@@ -1652,7 +1654,8 @@ final class LiquidGlassInstaller {
                     : !measureQqTitle ? "cached-title"
                     : leaf > 0 ? "title-measured" : "missing-title-fallback";
             qqWidth.traceSizing(host, "row=" + System.identityHashCode(tabRow) + " source=" + source
-                    + " density=" + density + " basisPx=" + widest + " tabs=" + count
+                    + " density=" + density + " resourceDensity=" + resourceDensity
+                    + " basisPx=" + widest + " tabs=" + count
                     + " widthScale=" + widthScale + " pillScale=" + outerScale
                     + " screenPx=" + screen + " capPx=" + maxTotal + " insetPx=" + pad
                     + " uncappedTabPx=" + uncappedTabWidth + " tabPx=" + tabWidth

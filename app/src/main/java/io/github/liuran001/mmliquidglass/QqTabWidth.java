@@ -1,22 +1,32 @@
 package io.github.liuran001.mmliquidglass;
 
 final class QqTabWidth {
-    private float titleWidthDp;
+    private final float sizingDensity;
+    private int titleWidthPx;
     private int contentWidthPx;
     private String titleOrigin;
     private String lastSizing;
     private String lastRebind;
     private RenderedWidth lastRendered;
 
-    boolean needsTitleMeasurement() {
-        return titleWidthDp == 0f;
+    QqTabWidth(float sizingDensity) {
+        this.sizingDensity = sizingDensity;
     }
 
-    int basisPx(float density, boolean iconOnly, int measuredTitlePx) {
+    float sizingDensity() {
+        return sizingDensity;
+    }
+
+    boolean needsTitleMeasurement() {
+        return titleWidthPx == 0;
+    }
+
+    int basisPx(boolean iconOnly, int measuredTitlePx) {
         if (!iconOnly && needsTitleMeasurement() && measuredTitlePx > 0) {
-            titleWidthDp = measuredTitlePx / density;
+            titleWidthPx = measuredTitlePx;
         }
-        return Math.round(density * (iconOnly ? 24f : Math.max(24f, titleWidthDp)));
+        int iconBasis = Math.round(sizingDensity * 24f);
+        return iconOnly ? iconBasis : Math.max(iconBasis, titleWidthPx);
     }
 
     void setContentWidthPx(int width) {
