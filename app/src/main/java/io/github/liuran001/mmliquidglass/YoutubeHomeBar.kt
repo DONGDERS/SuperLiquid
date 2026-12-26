@@ -27,7 +27,6 @@ internal object YoutubeHomeBar {
     private const val KEY = "youtube"
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
-    private const val SHORTS_SAMPLING_QUIET_MS = 750L
     private val createLabels = setOf("创作", "創作", "创建", "建立", "Create", "＋", "+")
     private val shortsLabels = setOf("Shorts", "短视频", "短影片")
     private var current = WeakReference<Binding>(null)
@@ -89,8 +88,6 @@ internal object YoutubeHomeBar {
         private var takenOver = false
         private var deadline = 0L
         private var retryAt = 0L
-        private var samplingBlockedUntil = 0L
-        private var samplingEnabled = true
         private val guard = object : Runnable {
             override fun run() {
                 if (disposed || !root.isAttachedToWindow) return
@@ -178,11 +175,6 @@ internal object YoutubeHomeBar {
             }
             if (target == null || root.width <= 0 || root.height <= 0) return
             val now = SystemClock.uptimeMillis()
-            if (shorts != null) {
-                samplingBlockedUntil = now + SHORTS_SAMPLING_QUIET_MS
-            }
-            updateSampling(now >= samplingBlockedUntil,
-                if (shortsVisible) "shorts_visible" else "quiet_window")
             val known = catalog ?: RuntimeTabCatalog.reportCells(root.context, KEY, target.tabs.map(Cell::view)).also {
                 catalog = it
                 catalogAt = now + 3000L
@@ -205,7 +197,6 @@ internal object YoutubeHomeBar {
                 night = dark
                 actionOutset = outset
                 createRenderer(target)
-                updateSampling(samplingEnabled, "renderer_created", report = true)
                 deadline = now + DRAW_TIMEOUT_MS
             }
             val hasConfig = GlassConfig.matchesTabCatalog(known.keys)
@@ -364,10 +355,6 @@ internal object YoutubeHomeBar {
                 findVisibleShorts(page)?.let { tracePlayer(page, it, "before_native_click") }
                 trace("native_click_begin target=${viewRef(cell.view)} opensShorts=$opensShorts")
             }
-            if (opensShorts) {
-                samplingBlockedUntil = SystemClock.uptimeMillis() + SHORTS_SAMPLING_QUIET_MS
-                updateSampling(false, "shorts_click")
-            }
             val handled = cell.view.performClick()
             if (traceClick) {
                 trace("native_click_end handled=$handled")
@@ -375,17 +362,6 @@ internal object YoutubeHomeBar {
                 findVisibleShorts(page)?.let { tracePlayer(page, it, "after_native_click") }
             }
             root.postInvalidateOnAnimation()
-        }
-
-        private fun updateSampling(enabled: Boolean, reason: String, report: Boolean = false) {
-            standard?.setSamplingEnabled(enabled)
-            standardAction?.panel()?.setSamplingEnabled(enabled)
-            extremeNav?.setSamplingEnabled(enabled)
-            extremeAction?.setSamplingEnabled(enabled)
-            if (samplingEnabled != enabled || report) {
-                samplingEnabled = enabled
-                trace("sampling_enabled=$enabled reason=$reason page=${viewRef(dock?.page)}")
-            }
         }
 
         private fun trace(event: String) {
