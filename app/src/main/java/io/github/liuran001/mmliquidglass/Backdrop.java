@@ -9,7 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import java.lang.reflect.Method;
-import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -52,20 +52,51 @@ final class Backdrop {
     }
 
     private enum CapturePath { DISPLAY_LIST, ANIMATED_REDRAW, PAGE_REDRAW, PAGER_REDRAW }
-    private static final Map<ViewGroup, EnumSet<CapturePath>> CAPTURE_TRACES = new WeakHashMap<>();
+    private static final int MAX_CAPTURE_TRACE_SAMPLES = 4;
+    private static final long CAPTURE_TRACE_INTERVAL_MS = 64;
+    private static final Map<ViewGroup, CaptureTraces> CAPTURE_TRACES = new WeakHashMap<>();
+
+    private static final class CaptureTraces {
+        private final EnumMap<BackdropCaptureSource, EnumMap<CapturePath, CaptureTrace>> sources =
+                new EnumMap<>(BackdropCaptureSource.class);
+    }
+
+    private static final class CaptureTrace {
+        private final Rect sample = new Rect();
+        private int targetId;
+        private int count;
+        private long loggedAt;
+    }
 
     static void setCaptureTrace(ViewGroup pager, boolean enabled) {
-        if (enabled) CAPTURE_TRACES.put(pager, EnumSet.noneOf(CapturePath.class));
+        if (enabled) CAPTURE_TRACES.put(pager, new CaptureTraces());
         else CAPTURE_TRACES.remove(pager);
     }
 
-    private static void traceCapture(ViewGroup pager, View target, CapturePath path) {
+    private static void traceCapture(Canvas canvas, ViewGroup pager, View target, BackdropCaptureSource source,
+                                     CapturePath path, int left, int top, int width, int height) {
         if (CAPTURE_TRACES.isEmpty()) return;
-        EnumSet<CapturePath> seen = CAPTURE_TRACES.get(pager);
-        if (seen == null || !seen.add(path)) return;
-        LiquidGlassModule.log(Log.INFO, "YT_SHORTS uptimeMs=" + SystemClock.uptimeMillis()
-                + " capture_path=" + path + " page=" + Integer.toHexString(System.identityHashCode(pager))
-                + " target=" + Integer.toHexString(System.identityHashCode(target)));
+        CaptureTraces traces = CAPTURE_TRACES.get(pager);
+        if (traces == null) return;
+        CaptureTrace trace = traces.sources.computeIfAbsent(source, key -> new EnumMap<>(CapturePath.class))
+                .computeIfAbsent(path, key -> new CaptureTrace());
+        if (trace.count >= MAX_CAPTURE_TRACE_SAMPLES) return;
+        int targetId = System.identityHashCode(target);
+        int right = left + width;
+        int bottom = top + height;
+        long now = SystemClock.uptimeMillis();
+        if (trace.count != 0 && (now - trace.loggedAt < CAPTURE_TRACE_INTERVAL_MS
+                || (targetId == trace.targetId && trace.sample.left == left && trace.sample.top == top
+                    && trace.sample.right == right && trace.sample.bottom == bottom))) return;
+        trace.sample.set(left, top, right, bottom);
+        trace.targetId = targetId;
+        trace.count++;
+        trace.loggedAt = now;
+        LiquidGlassModule.log(Log.INFO, "YT_SHORTS uptimeMs=" + now + " drawingTimeMs=" + pager.getDrawingTime()
+                + " capture_path=" + path + " source=" + source
+                + " page=" + Integer.toHexString(System.identityHashCode(pager))
+                + " target=" + Integer.toHexString(targetId) + " target_class=" + target.getClass().getSimpleName()
+                + " sample_screen=" + trace.sample.toShortString() + " canvas_clip=" + canvas.getClipBounds().toShortString());
     }
 
     private static Method sDrawChild;
@@ -97,6 +128,11 @@ final class Backdrop {
      */
     static void draw(RecordingCanvas c, ViewGroup pager, boolean night,
                      int left, int top, int width, int height, float contentScale) {
+        draw(c, pager, night, left, top, width, height, contentScale, BackdropCaptureSource.UNSPECIFIED);
+    }
+
+    static void draw(RecordingCanvas c, ViewGroup pager, boolean night,
+                     int left, int top, int width, int height, float contentScale, BackdropCaptureSource source) {
         // Lay down the page colour first. Any part of the capture the pages do
         // not cover — which happens as soon as WeChat slides the bar past the
         // bottom of the content — is otherwise never drawn, and transparent
@@ -119,7 +155,7 @@ final class Backdrop {
         boolean sawPage = false;
         if (drawChild != null) {
             try {
-                sawPage = drawRecorded(c, pager, drawChild, left, top, width, height);
+                sawPage = drawRecorded(c, pager, drawChild, left, top, width, height, source);
                 recorded = true;
             } catch (Throwable t) {
                 // Not retried: a reflective call that fails once will again.
@@ -128,10 +164,10 @@ final class Backdrop {
             }
         }
         if (!recorded) {
-            sawPage = drawRedrawn(c, pager, left, top, width, height);
+            sawPage = drawRedrawn(c, pager, left, top, width, height, source);
         }
         if (!sawPage) {
-            drawPager(c, pager, left, top);
+            drawPager(c, pager, left, top, width, height, source);
         }
     }
 
@@ -141,7 +177,7 @@ final class Backdrop {
      * @return whether the pager has a visible page at all, drawn or culled
      */
     private static boolean drawRecorded(Canvas c, ViewGroup pager, Method drawChild,
-                                        int left, int top, int width, int height)
+                                        int left, int top, int width, int height, BackdropCaptureSource source)
             throws ReflectiveOperationException {
         // The pages sit in the pager's content space, which its own display
         // list shifts by the scroll before drawing them. That one shift puts
@@ -180,12 +216,12 @@ final class Backdrop {
                     // pager's own pass has already stepped it for this frame.
                     int s = c.save();
                     c.translate(pl, pt);
-                    traceCapture(pager, page, CapturePath.ANIMATED_REDRAW);
+                    traceCapture(c, pager, page, source, CapturePath.ANIMATED_REDRAW, left, top, width, height);
                     page.draw(c);
                     c.restoreToCount(s);
                 } else {
                     args[1] = page;
-                    traceCapture(pager, page, CapturePath.DISPLAY_LIST);
+                    traceCapture(c, pager, page, source, CapturePath.DISPLAY_LIST, left, top, width, height);
                     drawChild.invoke(pager, args);
                 }
             }
@@ -205,7 +241,7 @@ final class Backdrop {
      * bar with nothing to refract mid-swipe — it renders black.
      */
     private static boolean drawRedrawn(Canvas c, ViewGroup pager,
-                                       int left, int top, int width, int height) {
+                                       int left, int top, int width, int height, BackdropCaptureSource source) {
         boolean drewAny = false;
         for (int i = 0; i < pager.getChildCount(); i++) {
             View page = pager.getChildAt(i);
@@ -222,7 +258,7 @@ final class Backdrop {
             // ViewGroup can reject non-intersecting children early. Clipping
             // before the translate would reject everything.
             c.clipRect(-dx, -dy, -dx + width, -dy + height);
-            traceCapture(pager, page, CapturePath.PAGE_REDRAW);
+            traceCapture(c, pager, page, source, CapturePath.PAGE_REDRAW, left, top, width, height);
             page.draw(c);
             c.restoreToCount(save);
             drewAny = true;
@@ -231,11 +267,12 @@ final class Backdrop {
     }
 
     /** Last resort when no page is on screen: the pager as a whole. */
-    private static void drawPager(Canvas c, ViewGroup pager, int left, int top) {
+    private static void drawPager(Canvas c, ViewGroup pager, int left, int top, int width, int height,
+                                  BackdropCaptureSource source) {
         pager.getLocationOnScreen(sPos);
         int save = c.save();
         c.translate(sPos[0] - left, sPos[1] - top);
-        traceCapture(pager, pager, CapturePath.PAGER_REDRAW);
+        traceCapture(c, pager, pager, source, CapturePath.PAGER_REDRAW, left, top, width, height);
         pager.draw(c);
         c.restoreToCount(save);
     }

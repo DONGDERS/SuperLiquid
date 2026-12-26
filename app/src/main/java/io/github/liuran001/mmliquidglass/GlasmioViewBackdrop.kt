@@ -15,12 +15,15 @@ import androidx.compose.ui.unit.Density
 import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import kotlin.math.ceil
 
+internal enum class BackdropCaptureSource { UNSPECIFIED, GLASMIO_TAB, GLASMIO_PLUS }
+
 /** Feeds only the native page into Glasmio; the overlay is never its own source. */
 internal class GlasmioViewBackdrop(
     private var page: ViewGroup,
     private val anchor: View,
     private val night: () -> Boolean,
     private val failed: (Throwable) -> Unit,
+    private val captureSource: BackdropCaptureSource,
 ) : GlasmioBackdrop {
     override val isCoordinatesDependent = true
     private val revision = mutableIntStateOf(0)
@@ -66,7 +69,7 @@ internal class GlasmioViewBackdrop(
             Backdrop.draw(canvas, page, night(),
                 position[0] + local.x.toInt() + clip.left,
                 position[1] + local.y.toInt() + clip.top,
-                ceil(clip.width().toDouble()).toInt(), ceil(clip.height().toDouble()).toInt())
+                ceil(clip.width().toDouble()).toInt(), ceil(clip.height().toDouble()).toInt(), 1f, captureSource)
         } catch (error: Throwable) {
             failed(error)
         } finally {

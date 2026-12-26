@@ -291,9 +291,11 @@ internal object YoutubeHomeBar {
             val iconColor = if (night) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
             if (extreme) {
                 val failed: (Throwable) -> Unit = { error -> root.post { if (mount === container) fail(error) } }
-                extremeNav = GlasmioPanel(root.context, target.page, night, { (it as IconTab).performClick() }, failed)
+                extremeNav = GlasmioPanel(root.context, target.page, night, { (it as IconTab).performClick() }, failed,
+                    captureSource = BackdropCaptureSource.GLASMIO_TAB)
                 extremeAction = GlasmioPanel(root.context, target.page, night, {}, failed, onAdd = nativeClick,
-                    actionIconColor = iconColor, actionDrawOutsetPx = actionOutset, actionLabel = label).apply {
+                    actionIconColor = iconColor, actionDrawOutsetPx = actionOutset, actionLabel = label,
+                    captureSource = BackdropCaptureSource.GLASMIO_PLUS).apply {
                     setActionDrawable(artwork)
                     if (longClick != null) updateActionLongClick(Runnable { longClick.onLongClick(this) })
                 }

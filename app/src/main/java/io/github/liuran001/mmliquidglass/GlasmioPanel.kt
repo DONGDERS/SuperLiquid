@@ -70,7 +70,7 @@ internal class GlasmioPanel(
     private val navigationArt: ((View, Canvas, Float, Float) -> Unit)? = null,
     private val onProbedDark: ((Boolean) -> Unit)? = null,
     private val actionLabel: String = "发布",
-
+    captureSource: BackdropCaptureSource = BackdropCaptureSource.UNSPECIFIED,
 ) : FrameLayout(context) {
     var hasDrawnAction = false
         private set
@@ -124,7 +124,7 @@ internal class GlasmioPanel(
 
     fun refreshTabContent() { contentRevision.intValue++ }
     private var owner: GlasmioOwner? = null
-    private val source = GlasmioViewBackdrop(page, this, { dark }, failed)
+    private val source = GlasmioViewBackdrop(page, this, { dark }, failed, captureSource)
     private var requested = false
     private val position = IntArray(2)
     private var geometry = ""
