@@ -16,7 +16,7 @@ android {
         minSdk = 33
         targetSdk = 37
         versionCode = 217
-        versionName = "0.7.0-R1"
+        versionName = "0.7.1-R1"
     }
 
     lint {
