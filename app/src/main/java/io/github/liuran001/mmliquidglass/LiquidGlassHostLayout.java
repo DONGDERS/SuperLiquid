@@ -162,7 +162,37 @@ final class LiquidGlassHostLayout extends FrameLayout {
         extremeOwnsBar = ownsBar;
         if (standard != null) standard.setImportantForAccessibility(ownsBar
                 ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : standardAccessibility);
+        traceQqRenderWidth();
         invalidate();
+    }
+
+    void traceQqRenderWidth() {
+        if (qqTabWidth == null) return;
+        View frame = extremeOwnsBar ? extremePanel : getChildAt(0);
+        String mode;
+        int surfaceWidth;
+        if (extremeOwnsBar) {
+            mode = frame == null ? "extreme-hidden" : "extreme";
+            surfaceWidth = frame instanceof GlasmioPanel panel ? panel.layoutNavigationWidthPx() : 0;
+        } else if (frame instanceof LiquidGlassPanel) {
+            mode = "standard";
+            surfaceWidth = frame.getWidth();
+        } else {
+            mode = "standard-legacy";
+            frame = this;
+            surfaceWidth = getWidth();
+        }
+        ViewGroup.LayoutParams hostLp = getLayoutParams();
+        ViewGroup.LayoutParams frameLp = frame == null ? null : frame.getLayoutParams();
+        boolean scaleAnimating = mDragHandler instanceof DropletDragController drag
+                && drag.isPillScaleAnimating();
+        int availableWidth = Math.max(1, getWidth() - getPaddingLeft() - getPaddingRight());
+        qqTabWidth.traceRendered(this, new QqTabWidth.RenderedWidth(mode,
+                GlassConfig.extremePerformance, frame != null && frame.isShown(), scaleAnimating,
+                hostLp == null ? 0 : hostLp.width, getWidth(), availableWidth, qqTabWidth.contentWidthPx(),
+                frameLp == null ? 0 : frameLp.width, frame == null ? 0 : frame.getWidth(),
+                surfaceWidth, scaleAnimating ? GlassConfig.pillScale : getScaleX(),
+                frame == null || frame == this ? 1f : frame.getScaleX()));
     }
 
     @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {

@@ -103,6 +103,7 @@ internal class GlasmioPanel(
         updateSurfaceHeight(height)
         navigationOutsetPx = outset
     }
+    fun layoutNavigationWidthPx(): Int = (width - 2 * navigationOutsetPx).coerceAtLeast(0)
     fun navigationTopInWindow(): Float? = if (hasDrawnNavigation && isShown && isLaidOut && alpha > 0f)
         BottomClearance.edge(this, navigationOutsetPx) else null
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp

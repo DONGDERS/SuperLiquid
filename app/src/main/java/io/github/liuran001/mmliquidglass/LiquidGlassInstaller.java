@@ -81,7 +81,7 @@ final class LiquidGlassInstaller {
         try {
             if (LiquidGlassModule.app() == HostApp.RAILWAY) RailwayHomeBar.refreshConfig();
             else {
-                refreshTabStructure(host);
+                refreshTabStructure(host, "config");
                 applyRuntimeGeometry(host);
             }
             if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.refreshGlassConfig();
@@ -638,7 +638,7 @@ final class LiquidGlassInstaller {
 
         try {
             dropNavReserve(tabView);
-            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host.qqTabWidth);
+            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host);
             if (barWidth > 0) {
                 hostLp.width = barWidth + shadowPad * 2;
                 host.setLayoutParams(hostLp);
@@ -1521,10 +1521,12 @@ final class LiquidGlassInstaller {
         return hugContentWidth(tabRow, density, availableWidth, null);
     }
 
-    private static int hugContentWidth(ViewGroup tabRow, float density, int availableWidth, QqTabWidth qqWidth) {
+    private static int hugContentWidth(ViewGroup tabRow, float density, int availableWidth,
+                                       LiquidGlassHostLayout host) {
         if (tabRow == null || tabRow.getChildCount() == 0) {
             return 0;
         }
+        QqTabWidth qqWidth = host == null ? null : host.qqTabWidth;
         boolean qq = qqWidth != null;
         boolean iconOnly = isQqIconOnlyRow(tabRow);
         boolean measureQqTitle = qq && !iconOnly && qqWidth.needsTitleMeasurement();
@@ -1536,6 +1538,8 @@ final class LiquidGlassInstaller {
         int measured = 0;
         int leaf = 0;
         int slot = 0;
+        int titleSlot = -1;
+        float titleTextSizePx = 0f;
         for (int i = 0; i < childCount; i++) {
             View tab = tabRow.getChildAt(i);
             if (tab.getVisibility() == View.GONE) {
@@ -1548,8 +1552,13 @@ final class LiquidGlassInstaller {
                 // before layout. Size from glyph baseline and actual title text.
                 android.widget.TextView title = measureQqTitle ? findTabTitle(tab) : null;
                 if (title != null && hasUsableTabTitle(tab) && title.getText() != null) {
-                    leaf = Math.max(leaf, (int) Math.ceil(android.text.Layout.getDesiredWidth(
-                            title.getText(), title.getPaint())));
+                    int titleWidth = (int) Math.ceil(android.text.Layout.getDesiredWidth(
+                            title.getText(), title.getPaint()));
+                    if (titleWidth > leaf) {
+                        leaf = titleWidth;
+                        titleSlot = i;
+                        titleTextSizePx = title.getTextSize();
+                    }
                 }
                 continue;
             }
@@ -1600,6 +1609,10 @@ final class LiquidGlassInstaller {
         // icon a 56dp touch column.
         int widest = alipay ? AlipayHomeBar.stableColumnContentWidth(tabRow)
                 : qq ? qqWidth.basisPx(density, iconOnly, leaf) : Math.max(measured, leaf);
+        if (titleSlot >= 0) {
+            qqWidth.rememberTitleOrigin(System.identityHashCode(tabRow), titleSlot, leaf,
+                    titleTextSizePx, density);
+        }
         if (widest <= 0) {
             return 0;
         }
@@ -1629,8 +1642,21 @@ final class LiquidGlassInstaller {
         if (outerScale != 1f) {
             maxTotal = Math.max(1, Math.round(maxTotal / outerScale));
         }
+        int uncappedTabWidth = tabWidth;
         if (tabWidth * count + pad * 2 > maxTotal) {
             tabWidth = (maxTotal - pad * 2) / count;
+        }
+        int total = tabWidth <= 0 ? 0 : tabWidth * count + pad * 2;
+        if (qq) {
+            String source = iconOnly ? "icon-only"
+                    : !measureQqTitle ? "cached-title"
+                    : leaf > 0 ? "title-measured" : "missing-title-fallback";
+            qqWidth.traceSizing(host, "row=" + System.identityHashCode(tabRow) + " source=" + source
+                    + " density=" + density + " basisPx=" + widest + " tabs=" + count
+                    + " widthScale=" + widthScale + " pillScale=" + outerScale
+                    + " screenPx=" + screen + " capPx=" + maxTotal + " insetPx=" + pad
+                    + " uncappedTabPx=" + uncappedTabWidth + " tabPx=" + tabWidth
+                    + " contentPx=" + total);
         }
         if (tabWidth <= 0) return 0;
         for (int i = 0; i < childCount; i++) {
@@ -1657,9 +1683,9 @@ final class LiquidGlassInstaller {
         // Horizontal inset only: the bar's height is WeChat's own and adding
         // vertical padding pushes the tabs out through the bottom of the pill.
         tabRow.setPadding(pad, 0, pad, 0);
-        int total = tabWidth * count + pad * 2;
-        if (qq) qqWidth.setContentWidthPx(total);
-        LiquidGlassModule.log(android.util.Log.INFO,
+        if (qq) {
+            qqWidth.setContentWidthPx(total);
+        } else LiquidGlassModule.log(android.util.Log.INFO,
                 "tab row hugged: content=" + widest
                         + " (measured=" + measured + " leaf=" + leaf + ")"
                         + " mode=" + (iconOnly ? "icon-only" : "title")
@@ -1979,16 +2005,22 @@ final class LiquidGlassInstaller {
         int expectedWidth = host.qqTabWidth == null ? 0 : host.qqTabWidth.contentWidthPx();
         boolean hostWidthChanged = expectedWidth > 0 && hostLp != null
                 && hostLp.width != expectedWidth + host.shadowPad() * 2;
-        if (!hostWidthChanged && current == sTabRowRef.get() && signature == sTabStructureSignature) {
+        boolean rowChanged = current != sTabRowRef.get();
+        boolean structureChanged = signature != sTabStructureSignature;
+        if (!hostWidthChanged && !rowChanged && !structureChanged) {
             return false;
         }
         sTabStructureRefreshPosted = true;
-        host.post(() -> refreshTabStructure(host));
+        String reason = host.qqTabWidth == null ? "watcher" : "watcher"
+                + (rowChanged ? "+row-replaced" : "")
+                + (structureChanged ? "+structure-changed" : "")
+                + (hostWidthChanged ? "+host-width-drift" : "");
+        host.post(() -> refreshTabStructure(host, reason));
         return true;
     }
 
     /** Re-hugs and rebinds a bottom bar after its tab topology changes. */
-    private static void refreshTabStructure(LiquidGlassHostLayout host) {
+    private static void refreshTabStructure(LiquidGlassHostLayout host, String reason) {
         try {
             if (host != sHostRef.get() || host.getParent() == null) {
                 return;
@@ -2000,8 +2032,13 @@ final class LiquidGlassInstaller {
             ViewGroup tabRow = TabBarBridge.findTabRow((ViewGroup) tabView);
             if (tabRow == null || tabRow.getVisibility() != View.VISIBLE
                     || TabBarBridge.tabCount(tabRow) == 0) {
+                if (host.qqTabWidth != null) {
+                    host.qqTabWidth.traceRebind(host, "reason=" + reason + " row-unavailable");
+                }
                 return;
             }
+            String before = host.qqTabWidth == null ? null : qqWidthState(host, tabRow);
+            int boundRowId = System.identityHashCode(sTabRowRef.get());
 
             // Newly created Material TabViews bring QQ's own backgrounds and
             // equal-weight widths and docked height back with them. Apply the
@@ -2028,8 +2065,11 @@ final class LiquidGlassInstaller {
                 tabView.setLayoutParams(tabLp);
             }
             float density = host.getResources().getDisplayMetrics().density;
-            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host.qqTabWidth);
+            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host);
             if (barWidth <= 0) {
+                if (host.qqTabWidth != null) {
+                    host.qqTabWidth.traceRebind(host, "reason=" + reason + " no-width [" + before + "]");
+                }
                 return; // not laid out yet; leave the old signature so we retry
             }
             ViewGroup.LayoutParams lp = host.getLayoutParams();
@@ -2055,7 +2095,10 @@ final class LiquidGlassInstaller {
             tabRow.requestLayout();
             tabView.requestLayout();
             host.requestLayout();
-            LiquidGlassModule.log(android.util.Log.INFO,
+            if (host.qqTabWidth != null) {
+                host.qqTabWidth.traceRebind(host, "reason=" + reason + " boundRow=" + boundRowId
+                        + " [" + before + "] -> [" + qqWidthState(host, tabRow) + "]");
+            } else LiquidGlassModule.log(android.util.Log.INFO,
                     "tab structure rebound: row=" + tabRow.getClass().getName()
                             + " children=" + tabRow.getChildCount()
                             + " hostWidth=" + (lp == null ? 0 : lp.width)
@@ -2065,6 +2108,29 @@ final class LiquidGlassInstaller {
         } finally {
             sTabStructureRefreshPosted = false;
         }
+    }
+
+    private static String qqWidthState(LiquidGlassHostLayout host, ViewGroup row) {
+        ViewGroup.LayoutParams lp = host.getLayoutParams();
+        StringBuilder slots = new StringBuilder();
+        for (int index = 0; index < row.getChildCount(); index++) {
+            View tab = row.getChildAt(index);
+            ViewGroup.LayoutParams tabLp = tab.getLayoutParams();
+            if (index > 0) slots.append(',');
+            if (tab.getVisibility() == View.GONE) {
+                slots.append("gone");
+            } else {
+                slots.append(tab.getWidth()).append('/').append(tabLp == null ? 0 : tabLp.width);
+                if (tabLp instanceof android.widget.LinearLayout.LayoutParams linearLp
+                        && linearLp.weight != 0f) {
+                    slots.append('@').append(linearLp.weight);
+                }
+            }
+        }
+        return "row=" + System.identityHashCode(row) + " rowPx=" + row.getWidth()
+                + " hostPx=" + host.getWidth() + " hostLpPx=" + (lp == null ? 0 : lp.width)
+                + " contentPx=" + host.qqTabWidth.contentWidthPx()
+                + " shadowPadPx=" + host.shadowPad() + " slotsPx(actual/lp)=" + slots;
     }
 
     /**
@@ -2318,6 +2384,7 @@ final class LiquidGlassInstaller {
                 }
             }
             try {
+                host.traceQqRenderWidth();
                 if (restoreBarContentHeight(host)) {
                     return true;
                 }

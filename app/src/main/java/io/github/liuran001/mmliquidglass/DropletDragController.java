@@ -181,6 +181,10 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 + " x=" + (droplet == null ? Float.NaN : droplet.getTranslationX());
     }
 
+    boolean isPillScaleAnimating() {
+        return mDragging || mReleasePending || mPress.isRunning();
+    }
+
     /* ---------------- external drive ---------------- */
 
     /**

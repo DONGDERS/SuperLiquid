@@ -338,11 +338,13 @@ private fun AppSearchField(query: String, onQueryChange: (String) -> Unit) {
         UiMode.Material -> OutlinedTextField(
             value = query, onValueChange = onQueryChange, modifier = modifier,
             placeholder = { LText(hint, subtitle = true) }, singleLine = true,
-            trailingIcon = if (query.isNotEmpty()) @Composable {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, clearDescription)
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Filled.Close, clearDescription)
+                    }
                 }
-            } else null,
+            },
         )
         UiMode.LiquidGlass -> Unit
         UiMode.Miuix -> MiuixTextField(
