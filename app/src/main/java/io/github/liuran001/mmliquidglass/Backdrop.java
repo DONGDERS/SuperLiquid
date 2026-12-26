@@ -3,10 +3,15 @@ package io.github.liuran001.mmliquidglass;
 import android.graphics.Canvas;
 import android.graphics.RecordingCanvas;
 import android.graphics.Rect;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 
 import java.lang.reflect.Method;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Paints the host's pages into a glass capture.
@@ -44,6 +49,23 @@ final class Backdrop {
     static void setSamplingGuard(ViewGroup pager, java.util.function.BooleanSupplier guard) {
         if (guard == null) SAMPLING_GUARDS.remove(pager);
         else SAMPLING_GUARDS.put(pager, guard);
+    }
+
+    private enum CapturePath { DISPLAY_LIST, ANIMATED_REDRAW, PAGE_REDRAW, PAGER_REDRAW }
+    private static final Map<ViewGroup, EnumSet<CapturePath>> CAPTURE_TRACES = new WeakHashMap<>();
+
+    static void setCaptureTrace(ViewGroup pager, boolean enabled) {
+        if (enabled) CAPTURE_TRACES.put(pager, EnumSet.noneOf(CapturePath.class));
+        else CAPTURE_TRACES.remove(pager);
+    }
+
+    private static void traceCapture(ViewGroup pager, View target, CapturePath path) {
+        if (CAPTURE_TRACES.isEmpty()) return;
+        EnumSet<CapturePath> seen = CAPTURE_TRACES.get(pager);
+        if (seen == null || !seen.add(path)) return;
+        LiquidGlassModule.log(Log.INFO, "YT_SHORTS uptimeMs=" + SystemClock.uptimeMillis()
+                + " capture_path=" + path + " page=" + Integer.toHexString(System.identityHashCode(pager))
+                + " target=" + Integer.toHexString(System.identityHashCode(target)));
     }
 
     private static Method sDrawChild;
@@ -158,10 +180,12 @@ final class Backdrop {
                     // pager's own pass has already stepped it for this frame.
                     int s = c.save();
                     c.translate(pl, pt);
+                    traceCapture(pager, page, CapturePath.ANIMATED_REDRAW);
                     page.draw(c);
                     c.restoreToCount(s);
                 } else {
                     args[1] = page;
+                    traceCapture(pager, page, CapturePath.DISPLAY_LIST);
                     drawChild.invoke(pager, args);
                 }
             }
@@ -198,6 +222,7 @@ final class Backdrop {
             // ViewGroup can reject non-intersecting children early. Clipping
             // before the translate would reject everything.
             c.clipRect(-dx, -dy, -dx + width, -dy + height);
+            traceCapture(pager, page, CapturePath.PAGE_REDRAW);
             page.draw(c);
             c.restoreToCount(save);
             drewAny = true;
@@ -210,6 +235,7 @@ final class Backdrop {
         pager.getLocationOnScreen(sPos);
         int save = c.save();
         c.translate(sPos[0] - left, sPos[1] - top);
+        traceCapture(pager, pager, CapturePath.PAGER_REDRAW);
         pager.draw(c);
         c.restoreToCount(save);
     }

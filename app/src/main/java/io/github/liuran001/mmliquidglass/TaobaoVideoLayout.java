@@ -1,8 +1,11 @@
 package io.github.liuran001.mmliquidglass;
 
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
@@ -11,6 +14,9 @@ final class TaobaoVideoLayout {
     private static final String MULTI_TAB =
             "com.taobao.android.fluid.flexaremote.framework.container.render.view.MultiTabLayout";
     private static boolean sChecked;
+    private static WeakReference<ViewGroup> sLoggedViewport = new WeakReference<>(null);
+    private static int sLoggedOriginalHeight;
+    private static int sLoggedReplacementHeight;
 
     private TaobaoVideoLayout() { }
 
@@ -46,7 +52,9 @@ final class TaobaoVideoLayout {
                     if (glassHost.getParent() == viewport && glassHost.getHeight() > 0
                             && height instanceof Integer && (Integer) height == glassHost.getHeight()
                             && viewport.getHeight() > glassHost.getHeight()) {
-                        return viewport.getHeight();
+                        int replacement = viewport.getHeight();
+                        traceHeightOverride(viewport, (Integer) height, replacement);
+                        return replacement;
                     }
                     return height;
                 });
@@ -59,6 +67,18 @@ final class TaobaoVideoLayout {
         } catch (Throwable t) {
             LiquidGlassModule.logErr("Taobao video viewport hook failed", t);
         }
+    }
+
+    private static void traceHeightOverride(ViewGroup viewport, int original, int replacement) {
+        if (sLoggedViewport.get() == viewport && sLoggedOriginalHeight == original
+                && sLoggedReplacementHeight == replacement) return;
+        sLoggedViewport = new WeakReference<>(viewport);
+        sLoggedOriginalHeight = original;
+        sLoggedReplacementHeight = replacement;
+        LiquidGlassModule.log(Log.INFO, "VIDEO_LAYOUT uptimeMs=" + SystemClock.uptimeMillis()
+                + " source=TaobaoVideoLayout viewport="
+                + Integer.toHexString(System.identityHashCode(viewport))
+                + " helperHeight=" + original + "->" + replacement);
     }
 
     private static View findMultiTab(View view) {

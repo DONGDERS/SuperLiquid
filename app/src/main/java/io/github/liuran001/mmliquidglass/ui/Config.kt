@@ -162,7 +162,7 @@ object Config {
     val xhs: AppCfg get() = _xhs.value
     private val _idlefish = mutableStateOf(AppCfg(widthScale = 0.7f))
     private val _twitter = mutableStateOf(AppCfg())
-    private val _youtube = mutableStateOf(AppCfg())
+    private val _youtube = mutableStateOf(defaultApp("youtube"))
     private val _steam = mutableStateOf(AppCfg())
     val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
@@ -184,7 +184,7 @@ object Config {
     val idlefishPlus: PlusCfg get() = _idlefishPlus.value
     private val _heyboxPlus = mutableStateOf(PlusCfg())
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
-    private val _youtubePlus = mutableStateOf(PlusCfg())
+    private val _youtubePlus = mutableStateOf(PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
     val youtubePlus: PlusCfg get() = _youtubePlus.value
 
     private val _tabs = mutableStateOf(mapOf(
@@ -416,6 +416,7 @@ object Config {
         pillScale = ConfigDefaults.scale(key),
         offsetXdp = ConfigDefaults.offsetX(key),
         offsetDp = if (key == "railway") DEFAULT_RAILWAY_OFFSET_DP else 12,
+        clarity = ConfigDefaults.clarity(key),
     )
 
     private fun writeDefaults(overwrite: Boolean) {
@@ -519,7 +520,7 @@ object Config {
         _idlefish.value = app("idlefish", AppCfg(widthScale = 0.7f))
         _steam.value = app("steam", AppCfg())
         _twitter.value = app("twitter", AppCfg())
-        _youtube.value = app("youtube", AppCfg())
+        _youtube.value = app("youtube", defaultApp("youtube"))
         _twitterGrokLiftDp.value = p.getInt("twitter_grok_lift_dp", 0).coerceAtLeast(0)
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceAtLeast(0)
@@ -529,7 +530,7 @@ object Config {
         _xhsPlus.value = readPlus(p, "xhs")
         _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")
-        _youtubePlus.value = readPlus(p, "youtube")
+        _youtubePlus.value = readPlus(p, "youtube", PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),

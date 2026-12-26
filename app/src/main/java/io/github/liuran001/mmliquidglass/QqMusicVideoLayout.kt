@@ -1,6 +1,8 @@
 package io.github.liuran001.mmliquidglass
 
 import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -8,6 +10,15 @@ import android.widget.RelativeLayout
 import kotlin.math.ceil
 
 internal class QqMusicVideoLayout(private val root: FrameLayout) {
+    private companion object {
+        fun traceWrite(view: View, change: String) {
+            val ref = Integer.toHexString(System.identityHashCode(view))
+            LiquidGlassModule.log(Log.INFO, "VIDEO_LAYOUT uptimeMs=${SystemClock.uptimeMillis()} " +
+                "source=QqMusicVideoLayout view=${view.javaClass.simpleName}@$ref " +
+                "id=${view.id} bounds=${view.left},${view.top},${view.right},${view.bottom} $change")
+        }
+    }
+
     private class SizeState(view: View) {
         var height = view.layoutParams.height
         var margin = (view.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
@@ -19,6 +30,7 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
         fun clearBottomPadding(view: View) {
             if (view.paddingBottom != 0) {
                 paddingBottom = view.paddingBottom
+                traceWrite(view, "apply paddingBottom=${view.paddingBottom}->0")
                 view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, 0)
             }
         }
@@ -33,6 +45,8 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
             appliedHeight = nextHeight
             appliedMargin = if (margins != null) nextMargin else null
             if (params.height == nextHeight && margins?.bottomMargin == appliedMargin && !removeAbove) return
+            traceWrite(view, "apply height=${params.height}->$nextHeight " +
+                "bottomMargin=${margins?.bottomMargin}->$appliedMargin removeAbove=$removeAbove")
             params.height = nextHeight
             if (margins != null) margins.bottomMargin = nextMargin
             if (removeAbove) {
@@ -45,6 +59,9 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
         fun restore(view: View) {
             val params = view.layoutParams
             val margins = params as? ViewGroup.MarginLayoutParams
+            val previousHeight = params.height
+            val previousMargin = margins?.bottomMargin
+            val previousAbove = (params as? RelativeLayout.LayoutParams)?.getRule(RelativeLayout.ABOVE)
             var changed = false
             if (removedAbove != 0 && params is RelativeLayout.LayoutParams &&
                 params.getRule(RelativeLayout.ABOVE) == 0) {
@@ -62,9 +79,15 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
             }
             val originalPadding = paddingBottom
             if (view.paddingBottom == 0 && originalPadding != null) {
+                traceWrite(view, "restore paddingBottom=0->$originalPadding")
                 view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, originalPadding)
             }
-            if (changed) view.layoutParams = params
+            if (changed) {
+                val above = (params as? RelativeLayout.LayoutParams)?.getRule(RelativeLayout.ABOVE)
+                traceWrite(view, "restore height=$previousHeight->${params.height} " +
+                    "bottomMargin=$previousMargin->${margins?.bottomMargin} above=$previousAbove->$above")
+                view.layoutParams = params
+            }
         }
     }
 
@@ -124,7 +147,10 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
         }.toList()
         if (video !== port) { close(); video = port }
         if (reserve.visibility == View.VISIBLE || reserve in hidden) {
-            if (reserve.visibility != View.GONE) reserve.visibility = View.GONE
+            if (reserve.visibility != View.GONE) {
+                traceWrite(reserve, "hide_reserve visibility=${reserve.visibility}->${View.GONE}")
+                reserve.visibility = View.GONE
+            }
             hidden.add(reserve)
         }
         val retained = LinkedHashSet<View>()
@@ -156,7 +182,7 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
         val stale = sizes.keys.filter { it !in retained }
         stale.forEach { view -> sizes.remove(view)?.restore(view) }
         hidden.filter { it !== reserve }.forEach { view ->
-            if (view.visibility == View.GONE) view.visibility = View.VISIBLE
+            restoreReserve(view)
             hidden.remove(view)
         }
         return true
@@ -169,10 +195,17 @@ internal class QqMusicVideoLayout(private val root: FrameLayout) {
     fun close() {
         sizes.forEach { (view, state) -> state.restore(view) }
         sizes.clear()
-        hidden.forEach { if (it.visibility == View.GONE) it.visibility = View.VISIBLE }
+        hidden.forEach(::restoreReserve)
         hidden.clear()
         video = null
         glassTop = null
+    }
+
+    private fun restoreReserve(view: View) {
+        if (view.visibility == View.GONE) {
+            traceWrite(view, "restore_reserve visibility=${View.GONE}->${View.VISIBLE}")
+            view.visibility = View.VISIBLE
+        }
     }
 
     private fun id(name: String): Int = root.resources.getIdentifier(name, "id", "com.tencent.qqmusic")

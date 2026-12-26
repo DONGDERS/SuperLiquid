@@ -271,7 +271,7 @@ public final class GlassConfig {
         widthScale = ConfigDefaults.width(keyPrefix);
         blurRadius = 1;
         tintStrength = 1f;
-        clarity = ConfigDefaults.GLASS_CLARITY;
+        clarity = ConfigDefaults.clarity(keyPrefix);
         // These six were missing from the reset and would have survived a
         // prefix switch in a long-lived process, contradicting the contract
         // stated above (and the comment claiming a complete reset).
@@ -283,7 +283,7 @@ public final class GlassConfig {
         tabHidden = new String[0];
         tabCatalogToken = "";
         tabLabels = new org.json.JSONObject();
-        pubScale = "bili".equals(keyPrefix) ? 0.95f : 1f;
+        pubScale = ConfigDefaults.publishScale(keyPrefix);
         pubBottomDp = DEFAULT_PUB_BOTTOM_DP;
         pubSideDp = DEFAULT_PUB_SIDE_DP;
         biliPublishFallback = "bilibili://uper/center_plus";
@@ -336,7 +336,7 @@ public final class GlassConfig {
         pillScale = (float) p.optDouble(k("pill_scale"), pillScale);
         blurRadius = p.optInt(k("blur"), blurRadius);
         tintStrength = (float) p.optDouble(k("tint"), tintStrength);
-        clarity = ConfigDefaults.normalizeClarity((float) p.optDouble(k("clarity"), ConfigDefaults.GLASS_CLARITY));
+        clarity = ConfigDefaults.normalizeClarity((float) p.optDouble(k("clarity"), ConfigDefaults.clarity(keyPrefix)));
         saturationBoost = (float) p.optDouble(k("saturation"), saturationBoost);
         glossStrength = (float) p.optDouble(k("gloss"), glossStrength);
         borderWidthScale = (float) p.optDouble(k("border"), borderWidthScale);

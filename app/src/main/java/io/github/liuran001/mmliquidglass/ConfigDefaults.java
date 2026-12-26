@@ -21,6 +21,7 @@ public final class ConfigDefaults {
     public static float width(String key) {
         return switch (key) {
             case "qq" -> 0.9f;
+            case "youtube" -> 0.8f;
             case "heybox" -> 0.75f;
             case "xhs", "idlefish" -> 0.7f;
             default -> 1f;
@@ -39,7 +40,20 @@ public final class ConfigDefaults {
         return switch (key) {
             case "bili" -> -13;
             case "heybox" -> -26;
+            case "youtube" -> 9;
             default -> 0;
+        };
+    }
+
+    public static float clarity(String key) {
+        return "youtube".equals(key) ? 100f : GLASS_CLARITY;
+    }
+
+    public static float publishScale(String key) {
+        return switch (key) {
+            case "bili" -> 0.95f;
+            case "youtube" -> 1.25f;
+            default -> 1f;
         };
     }
 
@@ -56,7 +70,7 @@ public final class ConfigDefaults {
                 defaults.put(key + "_offset_dp", key.equals("railway") ? 3 : 12);
                 defaults.put(key + "_offsetx_dp", offsetX(key));
                 defaults.put(key + "_blur", 1);
-                defaults.put(key + "_clarity", GLASS_CLARITY);
+                defaults.put(key + "_clarity", clarity(key));
                 for (String optic : new String[] {"tint", "saturation", "gloss", "border"}) {
                     defaults.put(key + "_" + optic, 1f);
                 }
@@ -68,7 +82,7 @@ public final class ConfigDefaults {
                 defaults.put(key + "_tab_labels", "{}");
             }
             for (String key : new String[] {"bili", "heybox", "xhs", "idlefish", "youtube"}) {
-                defaults.put(key + "_pub_scale", key.equals("bili") ? 0.95f : 1f);
+                defaults.put(key + "_pub_scale", publishScale(key));
                 defaults.put(key + "_pub_bottom_dp", 12);
                 defaults.put(key + "_pub_side_dp", 16);
             }

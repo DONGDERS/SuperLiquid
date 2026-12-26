@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -25,7 +27,9 @@ internal object YoutubeHomeBar {
     private const val KEY = "youtube"
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
+    private const val SHORTS_SAMPLING_QUIET_MS = 750L
     private val createLabels = setOf("创作", "創作", "创建", "建立", "Create", "＋", "+")
+    private val shortsLabels = setOf("Shorts", "短视频", "短影片")
     private var current = WeakReference<Binding>(null)
 
     @JvmStatic fun onHomeResume(activity: Activity) {
@@ -54,10 +58,17 @@ internal object YoutubeHomeBar {
         private val containerId = id("bottom_bar_container")
         private val pivotId = id("pivot_bar")
         private val pageId = id("pane_fragment_container")
+        private val shortsRootId = id("reel_watch_fragment_root")
+        private val shortsPlayerId = id("reel_watch_player")
         private val iconId = id("image")
         private val avatarId = id("pivot_bar_thumbnail")
         private val origin = IntArray(2)
         private val position = IntArray(2)
+        private val shortsBounds = Rect()
+        private val tracePosition = IntArray(2)
+        private val traceVisible = Rect()
+        private val lastGeometry = mutableMapOf<String, String>()
+        private var shortsVisible = false
         private var observer = root.viewTreeObserver
         private var disposed = false
         private var dock: Dock? = null
@@ -78,6 +89,8 @@ internal object YoutubeHomeBar {
         private var takenOver = false
         private var deadline = 0L
         private var retryAt = 0L
+        private var samplingBlockedUntil = 0L
+        private var samplingEnabled = true
         private val guard = object : Runnable {
             override fun run() {
                 if (disposed || !root.isAttachedToWindow) return
@@ -118,8 +131,8 @@ internal object YoutubeHomeBar {
             try { sync() } catch (error: Throwable) { fail(error) }
         }
 
-        private fun findDock(): Dock? {
-            if (containerId == 0 || pivotId == 0 || pageId == 0 || iconId == 0) return null
+        private fun findDock(page: ViewGroup?): Dock? {
+            if (containerId == 0 || pivotId == 0 || iconId == 0 || page == null || !page.isShown) return null
             val container = root.findViewById<ViewGroup>(containerId) ?: return null
             if (container.visibility == View.GONE || (!takenOver || container !== dock?.container) && !container.isShown) return null
             val pivot = container.findViewById<HorizontalScrollView>(pivotId) ?: return null
@@ -127,7 +140,6 @@ internal object YoutubeHomeBar {
                 container.width <= 0 || container.height <= 0 || container.alpha <= 0f) return null
             val nativeRow = pivot.getChildAt(0) as? LinearLayout ?: return null
             if (nativeRow.visibility != View.VISIBLE) return null
-            val page = root.findViewById<ViewGroup>(pageId)?.takeIf { it.isShown } ?: return null
             val cells = nativeRow.children().filter { it.visibility == View.VISIBLE && it.isClickable }.map { cell ->
                 val glyph = cell.findViewById<ImageView>(iconId)?.takeIf { it.visibility == View.VISIBLE }
                     ?: if (avatarId == 0) null else cell.findViewById<ImageView>(avatarId)
@@ -144,13 +156,21 @@ internal object YoutubeHomeBar {
         }
 
         private fun sync() {
+            val page = if (pageId == 0) null else root.findViewById<View>(pageId) as? ViewGroup
+            val shorts = findVisibleShorts(page)
+            if (shortsVisible != (shorts != null)) {
+                shortsVisible = shorts != null
+                trace("shorts_visible=$shortsVisible")
+                dock?.page?.takeIf { mount != null }?.let { Backdrop.setCaptureTrace(it, true) }
+            }
+            tracePlayer(page, shorts, "sync")
             if (!GlassConfig.enabled || !root.isHardwareAccelerated) {
-                clearRenderer()
+                clearRenderer("disabled_or_software")
                 return
             }
-            val target = findDock()
+            val target = findDock(page)
             if (target != dock) {
-                clearRenderer()
+                clearRenderer("dock_changed")
                 dock = target
                 catalog = null
                 selected = null
@@ -158,6 +178,11 @@ internal object YoutubeHomeBar {
             }
             if (target == null || root.width <= 0 || root.height <= 0) return
             val now = SystemClock.uptimeMillis()
+            if (shorts != null) {
+                samplingBlockedUntil = now + SHORTS_SAMPLING_QUIET_MS
+            }
+            updateSampling(now >= samplingBlockedUntil,
+                if (shortsVisible) "shorts_visible" else "quiet_window")
             val known = catalog ?: RuntimeTabCatalog.reportCells(root.context, KEY, target.tabs.map(Cell::view)).also {
                 catalog = it
                 catalogAt = now + 3000L
@@ -168,18 +193,19 @@ internal object YoutubeHomeBar {
             }
             selected = target.tabs.singleOrNull { it.view.isSelected || it.icon.isSelected } ?: selected
             val active = selected ?: return
-            if (mount != null && extreme != GlassConfig.extremePerformance) clearRenderer()
+            if (mount != null && extreme != GlassConfig.extremePerformance) clearRenderer("mode_changed")
             if (now < retryAt) return
             extreme = GlassConfig.extremePerformance
             val dark = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-            val geometry = geometry(target) ?: run { clearRenderer(); return }
+            val geometry = geometry(target) ?: run { clearRenderer("invalid_dock_geometry"); return }
             val outset = if (extreme) PublishGlassButton.dragOutset(root.context, geometry.action.width()) else 0
-            if (mount != null && (dark != night || actionOutset != outset)) clearRenderer()
+            if (mount != null && (dark != night || actionOutset != outset)) clearRenderer("theme_or_action_size_changed")
             if (mount == null) {
                 if (!root.hasWindowFocus()) return
                 night = dark
                 actionOutset = outset
                 createRenderer(target)
+                updateSampling(samplingEnabled, "renderer_created", report = true)
                 deadline = now + DRAW_TIMEOUT_MS
             }
             val hasConfig = GlassConfig.matchesTabCatalog(known.keys)
@@ -263,6 +289,8 @@ internal object YoutubeHomeBar {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             mount = container
+            Backdrop.setCaptureTrace(target.page, true)
+            trace("renderer_install page=${viewRef(target.page)}")
             root.addView(container, FrameLayout.LayoutParams(-1, -1))
             val label = RuntimeTabCatalog.label(target.action.view)
             val artwork = target.action.icon.drawable?.constantState?.newDrawable(root.resources)?.mutate()
@@ -326,8 +354,99 @@ internal object YoutubeHomeBar {
 
         private fun forward(cell: Cell) {
             if (!takenOver || !root.hasWindowFocus() || !cell.view.isAttachedToWindow || !cell.view.isEnabled) return
-            cell.view.performClick()
+            val label = TabCatalogRules.accessibilityTitle(cell.view.contentDescription?.toString())
+            val opensShorts = shortsLabels.any { it.equals(label, ignoreCase = true) }
+            val page = dock?.page
+            val traceClick = opensShorts || shortsVisible
+            if (traceClick) {
+                page?.let { Backdrop.setCaptureTrace(it, true) }
+                traceGeometry("page", page, "before_native_click")
+                findVisibleShorts(page)?.let { tracePlayer(page, it, "before_native_click") }
+                trace("native_click_begin target=${viewRef(cell.view)} opensShorts=$opensShorts")
+            }
+            if (opensShorts) {
+                samplingBlockedUntil = SystemClock.uptimeMillis() + SHORTS_SAMPLING_QUIET_MS
+                updateSampling(false, "shorts_click")
+            }
+            val handled = cell.view.performClick()
+            if (traceClick) {
+                trace("native_click_end handled=$handled")
+                traceGeometry("page", page, "after_native_click")
+                findVisibleShorts(page)?.let { tracePlayer(page, it, "after_native_click") }
+            }
             root.postInvalidateOnAnimation()
+        }
+
+        private fun updateSampling(enabled: Boolean, reason: String, report: Boolean = false) {
+            standard?.setSamplingEnabled(enabled)
+            standardAction?.panel()?.setSamplingEnabled(enabled)
+            extremeNav?.setSamplingEnabled(enabled)
+            extremeAction?.setSamplingEnabled(enabled)
+            if (samplingEnabled != enabled || report) {
+                samplingEnabled = enabled
+                trace("sampling_enabled=$enabled reason=$reason page=${viewRef(dock?.page)}")
+            }
+        }
+
+        private fun trace(event: String) {
+            val mode = if (extreme) "extreme" else "standard"
+            LiquidGlassModule.log(Log.INFO, "YT_SHORTS uptimeMs=${SystemClock.uptimeMillis()} " +
+                "root=${viewRef(root)} mode=$mode $event")
+        }
+
+        private fun viewRef(view: View?): String =
+            view?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "-"
+
+        private fun findVisibleShorts(page: ViewGroup?): View? {
+            if (shortsRootId == 0) return null
+            return page?.findViewById<View>(shortsRootId)?.takeIf {
+                it.isShown && it.alpha > 0f && it.getGlobalVisibleRect(shortsBounds)
+            }
+        }
+
+        private fun tracePlayer(page: ViewGroup?, shorts: View?, phase: String) {
+            if (shorts == null && lastGeometry.isEmpty()) return
+            val player = if (shortsPlayerId == 0) null else shorts?.findViewById<View>(shortsPlayerId)
+            traceGeometry("page", page?.takeIf { shorts != null }, phase)
+            traceGeometry("shorts", shorts, phase)
+            traceGeometry("player", player, phase)
+            traceGeometry("surface", player?.let(::findVideoSurface), phase)
+        }
+
+        private fun findVideoSurface(view: View): View? {
+            if (view.visibility != View.VISIBLE) return null
+            if (view is SurfaceView || view is TextureView) return view
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    findVideoSurface(view.getChildAt(index))?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun traceGeometry(role: String, view: View?, phase: String) {
+            if (view == null) {
+                if (lastGeometry.remove(role) != null) trace("geometry role=$role phase=$phase gone")
+                return
+            }
+            view.getLocationInWindow(tracePosition)
+            val visible = if (view.getGlobalVisibleRect(traceVisible)) traceVisible.toShortString() else "-"
+            val params = view.layoutParams
+            val margins = (params as? ViewGroup.MarginLayoutParams)?.let {
+                " margins=${it.leftMargin},${it.topMargin},${it.rightMargin},${it.bottomMargin}"
+            }.orEmpty()
+            val surfaceFrame = (view as? SurfaceView)?.holder?.surfaceFrame?.let {
+                " holderFrame=${it.toShortString()}"
+            }.orEmpty()
+            val parent = view.parent as? ViewGroup
+            val state = "${view.javaClass.simpleName}@${viewRef(view)} parent=${viewRef(parent)} " +
+                "layout=${view.left},${view.top},${view.right},${view.bottom} " +
+                "params=${params?.width}x${params?.height}$margins " +
+                "window=${tracePosition[0]},${tracePosition[1]} visibleRoot=$visible " +
+                "clip=${view.clipBounds?.toShortString()} parentClip=${parent?.clipChildren}/${parent?.clipToPadding} " +
+                "translation=${view.translationX},${view.translationY} " +
+                "scale=${view.scaleX},${view.scaleY}$surfaceFrame"
+            if (lastGeometry.put(role, state) != state) trace("geometry role=$role phase=$phase $state")
         }
 
         private fun ready(): Boolean = if (extreme) {
@@ -338,7 +457,11 @@ internal object YoutubeHomeBar {
 
         private fun hideNative(native: View) {
             val restored = takenOver && native.visibility == View.VISIBLE
-            if (native.visibility == View.VISIBLE) native.visibility = View.INVISIBLE
+            if (native.visibility == View.VISIBLE) {
+                trace("native_visibility_write view=${viewRef(native)} visible->invisible " +
+                    "reason=${if (restored) "host_restored" else "takeover"}")
+                native.visibility = View.INVISIBLE
+            }
             if (native.visibility != View.INVISIBLE) error("initial native dock hide not confirmed")
             if (!takenOver || restored) {
                 val reason = if (restored) "native dock restored by host; rehidden" else "initial native dock hide confirmed"
@@ -352,8 +475,15 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun clearRenderer() {
-            if (takenOver) dock?.container?.takeIf { it.visibility == View.INVISIBLE }?.visibility = View.VISIBLE
+        private fun clearRenderer(reason: String) {
+            if (mount != null) {
+                trace("renderer_remove reason=$reason page=${viewRef(dock?.page)}")
+                dock?.page?.let { Backdrop.setCaptureTrace(it, false) }
+            }
+            if (takenOver) dock?.container?.takeIf { it.visibility == View.INVISIBLE }?.let {
+                trace("native_visibility_write view=${viewRef(it)} invisible->visible reason=$reason")
+                it.visibility = View.VISIBLE
+            }
             takenOver = false
             standard?.close()
             standard = null
@@ -369,7 +499,7 @@ internal object YoutubeHomeBar {
 
         private fun fail(error: Throwable) {
             val stage = if (takenOver) "after native dock takeover" else "before native dock takeover"
-            clearRenderer()
+            clearRenderer("renderer_failure")
             retryAt = SystemClock.uptimeMillis() + DRAW_TIMEOUT_MS
             LiquidGlassModule.logErr("YouTube glass unavailable "+stage+"; native dock retained", error)
         }
@@ -379,7 +509,7 @@ internal object YoutubeHomeBar {
             root.removeCallbacks(guard)
             if (observer.isAlive) observer.removeOnPreDrawListener(this)
             root.removeOnAttachStateChangeListener(this)
-            clearRenderer()
+            clearRenderer("binding_disposed")
         }
 
         override fun onViewAttachedToWindow(view: View) = Unit
