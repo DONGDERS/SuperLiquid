@@ -27,15 +27,22 @@ internal class GlasmioViewBackdrop(
 ) : GlasmioBackdrop {
     override val isCoordinatesDependent = true
     private val revision = mutableIntStateOf(0)
+    private val sourceObservers = mutableSetOf<() -> Unit>()
     private var samplingEnabled = true
     private val position = IntArray(2)
 
     private val clip = Rect()
     fun refresh() { revision.intValue++ }
+    override fun observeSourceChanges(observer: () -> Unit): () -> Unit {
+        sourceObservers.add(observer)
+        return { sourceObservers.remove(observer) }
+    }
+
     fun setSamplingEnabled(enabled: Boolean): Boolean {
         if (samplingEnabled == enabled) return false
         samplingEnabled = enabled
         refresh()
+        sourceObservers.toList().forEach { it() }
         return true
     }
     fun updatePage(page: ViewGroup) {

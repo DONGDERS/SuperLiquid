@@ -509,6 +509,10 @@ final class DropletPanel extends View {
     void setSamplingEnabled(boolean enabled) {
         if (mSamplingEnabled == enabled) return;
         mSamplingEnabled = enabled;
+        if (!enabled) {
+            mBackdropNode.discardDisplayList();
+            mNode.discardDisplayList();
+        }
         invalidate();
     }
 

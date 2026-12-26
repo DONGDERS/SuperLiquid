@@ -706,29 +706,48 @@ internal object TwitterHomeBar {
         private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { schedule() }
         private var drawerOpen = false
         private var postDetailVisible = false
-        private var videoSeenAt: Long? = null
-        private val videoBounds = Rect()
+        private var videoSeenAt = 0L
+        private var lastVideoBlocker: String? = null
 
-        private fun canSampleVideoBackground(): Boolean {
+        private fun videoSamplingBlocker(page: ViewGroup): String? {
             val now = SystemClock.uptimeMillis()
-            if (hasVisibleVideoSurface(root)) videoSeenAt = now
-            return videoSeenAt?.let { now - it >= VIDEO_SAMPLING_QUIET_MS } ?: true
+            findVideoSamplingBlocker(page, page.isShown)?.let { blocker ->
+                videoSeenAt = now
+                lastVideoBlocker = blocker
+            }
+            return lastVideoBlocker?.takeIf { now - videoSeenAt < VIDEO_SAMPLING_QUIET_MS }
         }
 
-        private fun hasVisibleVideoSurface(view: View): Boolean {
-            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return false
+        private fun findVideoSamplingBlocker(view: View, parentShown: Boolean): String? {
+            val shown = parentShown && view.visibility == View.VISIBLE
             return when (view) {
-                is SurfaceView, is TextureView -> view.getGlobalVisibleRect(videoBounds)
-                is ViewGroup -> (0 until view.childCount).any { hasVisibleVideoSurface(view.getChildAt(it)) }
-                else -> false
+                is SurfaceView -> when {
+                    !view.isAttachedToWindow -> null
+                    view.holder.surface.isValid -> "live SurfaceView"
+                    shown -> "SurfaceView awaiting surface"
+                    else -> null
+                }
+                is TextureView -> when {
+                    !view.isAttachedToWindow -> null
+                    view.isAvailable -> "live TextureView"
+                    shown -> "TextureView awaiting surface"
+                    else -> null
+                }
+                is ViewGroup -> {
+                    for (index in 0 until view.childCount) {
+                        findVideoSamplingBlocker(view.getChildAt(index), shown)?.let { return it }
+                    }
+                    null
+                }
+                else -> null
             }
         }
         private val screenGuard = ViewTreeObserver.OnPreDrawListener {
             if (resumed) {
                 updateDrawer()
                 updatePostDetail()
-                dock?.updateVideoSampling()
             }
+            dock?.updateVideoSampling()
             true
         }
         private val pulse = object : Runnable {
@@ -1070,7 +1089,7 @@ internal object TwitterHomeBar {
             private var standard: LiquidGlassInstaller.StandardTabBinding? = null
             private var glasmio: GlasmioNavigationInstaller? = null
             private val actions = mutableMapOf<TwitterPublishGlass.Action, TwitterPublishGlass.Binding>()
-            private val samplingGuard = java.util.function.BooleanSupplier { owner.canSampleVideoBackground() }
+            private val samplingGuard = java.util.function.BooleanSupplier { owner.videoSamplingBlocker(page) == null }
             private var sampling = true
             private var installed = false
 
@@ -1134,13 +1153,17 @@ internal object TwitterHomeBar {
             }
 
             fun updateVideoSampling() {
-                val enabled = samplingGuard.getAsBoolean()
+                val blocker = owner.videoSamplingBlocker(page)
+                val enabled = blocker == null
                 glasmio?.setSamplingEnabled(enabled)
                 if (enabled != sampling) {
                     sampling = enabled
                     standard?.setSamplingEnabled(enabled)
                     actions.values.forEach { it.setSamplingEnabled(enabled) }
-                    LiquidGlassModule.log(Log.INFO, "X dock background sampling ${if (enabled) "resumed: video surfaces absent for ${VIDEO_SAMPLING_QUIET_MS}ms" else "paused: video surface or replacement guard"}")
+                    val mode = if (extreme) "Glasmio" else "standard"
+                    LiquidGlassModule.log(Log.INFO, if (enabled)
+                        "X dock background sampling resumed: no surface in capture source for ${VIDEO_SAMPLING_QUIET_MS}ms; mode=$mode"
+                    else "X dock background sampling paused: $blocker in capture source; mode=$mode")
                 }
             }
 

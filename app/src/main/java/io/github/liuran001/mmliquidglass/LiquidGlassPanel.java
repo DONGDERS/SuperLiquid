@@ -257,6 +257,10 @@ final class LiquidGlassPanel extends View {
         if (mSamplingEnabled == enabled) return;
         mSamplingEnabled = enabled;
         mCaptured = false;
+        if (!enabled) {
+            mNode.discardDisplayList();
+            mEmbeddedNode.discardDisplayList();
+        }
         invalidate();
     }
 
