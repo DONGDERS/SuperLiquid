@@ -3,6 +3,10 @@ package io.github.liuran001.mmliquidglass
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Point
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
@@ -64,10 +68,16 @@ internal object YoutubeHomeBar {
         private val origin = IntArray(2)
         private val position = IntArray(2)
         private val shortsBounds = Rect()
+        private val rootBounds = Rect()
+        private val rootOffset = Point()
         private val tracePosition = IntArray(2)
         private val traceVisible = Rect()
         private val lastGeometry = mutableMapOf<String, String>()
         private var shortsVisible = false
+        private var shortsMaterial = false
+        private var shortsBandTop = 0
+        private var shortsBandBottom = 0
+        private var openingShorts = false
         private var observer = root.viewTreeObserver
         private var disposed = false
         private var dock: Dock? = null
@@ -78,6 +88,7 @@ internal object YoutubeHomeBar {
         private var standard: LiquidGlassInstaller.StandardTabBinding? = null
         private var extremeNav: GlasmioPanel? = null
         private var standardAction: PublishGlassButton? = null
+        private var standardActionFilter: Pair<Int, PorterDuffColorFilter>? = null
         private var extremeAction: GlasmioPanel? = null
         private var copies = emptyList<IconTab>()
         private var tabItems = emptyList<GlasmioTabItem<View>>()
@@ -154,7 +165,8 @@ internal object YoutubeHomeBar {
 
         private fun sync() {
             val page = if (pageId == 0) null else root.findViewById<View>(pageId) as? ViewGroup
-            val shorts = findVisibleShorts(page)
+            val shortsRoot = findShortsRoot(page)
+            val shorts = shortsRoot?.takeIf { it.alpha > 0f && it.getGlobalVisibleRect(shortsBounds) }
             if (shortsVisible != (shorts != null)) {
                 shortsVisible = shorts != null
                 trace("shorts_visible=$shortsVisible")
@@ -227,7 +239,8 @@ internal object YoutubeHomeBar {
                     extremeNav?.refreshTabContent()
                 }
             }
-            layout(geometry, active)
+            updateShortsBackdrop(target, shortsRoot != null, shorts != null)
+            layout(geometry, active, dark || shortsMaterial)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
             if (ready()) {
                 hideNative(target.container)
@@ -273,7 +286,17 @@ internal object YoutubeHomeBar {
             val container = object : FrameLayout(root.context) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean =
                     takenOver && root.hasWindowFocus() && super.dispatchTouchEvent(event)
+
+                override fun onDraw(canvas: Canvas) {
+                    super.onDraw(canvas)
+                    if (shortsBandTop >= shortsBandBottom) return
+                    val save = canvas.save()
+                    canvas.clipRect(0, shortsBandTop, width, shortsBandBottom)
+                    canvas.drawColor(Color.BLACK)
+                    canvas.restoreToCount(save)
+                }
             }.apply {
+                setWillNotDraw(false)
                 clipChildren = false
                 clipToPadding = false
                 alpha = .01f
@@ -281,6 +304,7 @@ internal object YoutubeHomeBar {
             }
             mount = container
             Backdrop.setCaptureTrace(target.page, true)
+            Backdrop.setSamplingGuard(target.page) { !openingShorts && findShortsRoot(target.page) == null }
             trace("renderer_install page=${viewRef(target.page)}")
             root.addView(container, FrameLayout.LayoutParams(-1, -1))
             val label = RuntimeTabCatalog.label(target.action.view)
@@ -294,7 +318,7 @@ internal object YoutubeHomeBar {
                 extremeNav = GlasmioPanel(root.context, target.page, night, { (it as IconTab).performClick() }, failed,
                     captureSource = BackdropCaptureSource.GLASMIO_TAB)
                 extremeAction = GlasmioPanel(root.context, target.page, night, {}, failed, onAdd = nativeClick,
-                    actionIconColor = iconColor, actionDrawOutsetPx = actionOutset, actionLabel = label,
+                    actionDrawOutsetPx = actionOutset, actionLabel = label,
                     captureSource = BackdropCaptureSource.GLASMIO_PLUS).apply {
                     setActionDrawable(artwork)
                     if (longClick != null) updateActionLongClick(Runnable { longClick.onLongClick(this) })
@@ -310,23 +334,51 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun layout(geometry: Geometry, active: Cell) {
+        private fun updateShortsBackdrop(target: Dock, hasShorts: Boolean, visible: Boolean) {
+            standard?.setSamplingEnabled(!hasShorts)
+            standardAction?.panel()?.setSamplingEnabled(!hasShorts)
+            extremeNav?.setSamplingEnabled(!hasShorts)
+            extremeAction?.setSamplingEnabled(!hasShorts)
+            var top = 0
+            var bottom = 0
+            if (visible && root.getGlobalVisibleRect(rootBounds, rootOffset)) {
+                target.container.getLocationInWindow(position)
+                val nativeTop = position[1] - origin[1]
+                bottom = (nativeTop + target.container.height).coerceIn(0, root.height)
+                top = maxOf(nativeTop, shortsBounds.bottom - rootOffset.y).coerceIn(0, bottom)
+            }
+            if (shortsMaterial != hasShorts || shortsBandTop != top || shortsBandBottom != bottom) {
+                shortsMaterial = hasShorts
+                shortsBandTop = top
+                shortsBandBottom = bottom
+                mount?.invalidate()
+                trace("backdrop=${if (hasShorts) "shorts_material" else "page"} native_band=$top..$bottom")
+            }
+        }
+
+        private fun layout(geometry: Geometry, active: Cell, dark: Boolean) {
             val nav = geometry.nav
             val action = geometry.action
-            standard?.layout(nav.left, nav.top, nav.width(), nav.height(), night)
+            standard?.layout(nav.left, nav.top, nav.width(), nav.height(), dark)
             standardAction?.let { button ->
-                button.host().syncExternalTheme(night)
+                button.host().syncExternalTheme(dark)
+                val icon = button.icon()
+                val tint = GlassConfig.selectedIconColor(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
+                val filter = standardActionFilter?.takeIf { it.first == tint } ?: run {
+                    (tint to PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_ATOP)).also { standardActionFilter = it }
+                }
+                if (icon.colorFilter !== filter.second) icon.colorFilter = filter.second
                 place(button.host(), action, button.host().shadowPad())
             }
             extremeNav?.let { panel ->
                 val outset = PublishGlassButton.dragOutset(root.context, minOf(nav.width(), nav.height()))
                 copies.forEach(IconTab::measureIcon)
                 panel.updateNavigationGeometry(nav.height(), outset)
-                panel.update(tabItems, copies.firstOrNull { it.cell == active }, night, null, null)
+                panel.update(tabItems, copies.firstOrNull { it.cell == active }, dark, null, null)
                 place(panel, nav, outset)
             }
             extremeAction?.let { panel ->
-                panel.updateButton(night)
+                panel.updateButton(dark)
                 place(panel, action, actionOutset)
             }
         }
@@ -357,7 +409,8 @@ internal object YoutubeHomeBar {
                 findVisibleShorts(page)?.let { tracePlayer(page, it, "before_native_click") }
                 trace("native_click_begin target=${viewRef(cell.view)} opensShorts=$opensShorts")
             }
-            val handled = cell.view.performClick()
+            openingShorts = opensShorts
+            val handled = try { cell.view.performClick() } finally { openingShorts = false }
             if (traceClick) {
                 trace("native_click_end handled=$handled")
                 traceGeometry("page", page, "after_native_click")
@@ -375,11 +428,13 @@ internal object YoutubeHomeBar {
         private fun viewRef(view: View?): String =
             view?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "-"
 
-        private fun findVisibleShorts(page: ViewGroup?): View? {
+        private fun findShortsRoot(page: ViewGroup?): View? {
             if (shortsRootId == 0) return null
-            return page?.findViewById<View>(shortsRootId)?.takeIf {
-                it.isShown && it.alpha > 0f && it.getGlobalVisibleRect(shortsBounds)
-            }
+            return page?.findViewById<View>(shortsRootId)?.takeIf { it.isAttachedToWindow && it.isShown }
+        }
+
+        private fun findVisibleShorts(page: ViewGroup?): View? = findShortsRoot(page)?.takeIf {
+            it.alpha > 0f && it.getGlobalVisibleRect(shortsBounds)
         }
 
         private fun tracePlayer(page: ViewGroup?, shorts: View?, phase: String) {
@@ -456,8 +511,14 @@ internal object YoutubeHomeBar {
         private fun clearRenderer(reason: String) {
             if (mount != null) {
                 trace("renderer_remove reason=$reason page=${viewRef(dock?.page)}")
-                dock?.page?.let { Backdrop.setCaptureTrace(it, false) }
+                dock?.page?.let {
+                    Backdrop.setCaptureTrace(it, false)
+                    Backdrop.setSamplingGuard(it, null)
+                }
             }
+            shortsMaterial = false
+            shortsBandTop = 0
+            shortsBandBottom = 0
             if (takenOver) dock?.container?.takeIf { it.visibility == View.INVISIBLE }?.let {
                 trace("native_visibility_write view=${viewRef(it)} invisible->visible reason=$reason")
                 it.visibility = View.VISIBLE
