@@ -41,8 +41,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 internal fun UpdateCheckSection(modifier: Modifier = Modifier) {
@@ -77,9 +77,6 @@ internal fun UpdateDialogs(checker: UpdateViewModel) {
             Toast.makeText(context, openFailed, Toast.LENGTH_LONG).show()
         }
     }
-    LaunchedEffect(release.version, checker.visible) {
-        if (checker.visible) checker.markDisplayed(release.version)
-    }
     val title = stringResource(if (choosing) R.string.update_open else R.string.update_available)
     val firstLabel = stringResource(if (choosing) R.string.update_github else R.string.update_acknowledge)
     val secondLabel = stringResource(if (choosing) R.string.update_feishu else R.string.update_open)
@@ -90,6 +87,9 @@ internal fun UpdateDialogs(checker: UpdateViewModel) {
         if (choosing) open("https://my.feishu.cn/docx/BNFrdoSo3oEjCOxuMpCcE711nch") else checker.chooseLink()
     }
     UpdateDialog(checker.visible, title, firstLabel, secondLabel, firstAction, secondAction, checker::dismiss) {
+        LaunchedEffect(release.version, checker.visible) {
+            if (checker.visible) checker.markDisplayed(release.version)
+        }
         if (choosing) {
             UpdateText(stringResource(R.string.update_choose_source))
         } else {
@@ -143,7 +143,7 @@ private fun UpdateDialog(
             dismissButton = { TextButton(onClick = firstAction) { Text(firstLabel) } },
             confirmButton = { TextButton(onClick = secondAction) { Text(secondLabel) } },
         )
-        UiMode.Miuix -> OverlayDialog(show = visible, onDismissRequest = onDismiss, renderInRootScaffold = false) {
+        UiMode.Miuix -> WindowDialog(show = visible, onDismissRequest = onDismiss) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 UpdateText(title, bold = true)
                 content()
