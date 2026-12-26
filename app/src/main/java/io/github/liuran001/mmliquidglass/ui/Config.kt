@@ -162,6 +162,7 @@ object Config {
     val xhs: AppCfg get() = _xhs.value
     private val _idlefish = mutableStateOf(AppCfg(widthScale = 0.7f))
     private val _twitter = mutableStateOf(AppCfg())
+    private val _youtube = mutableStateOf(AppCfg())
     private val _steam = mutableStateOf(AppCfg())
     val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
@@ -183,6 +184,8 @@ object Config {
     val idlefishPlus: PlusCfg get() = _idlefishPlus.value
     private val _heyboxPlus = mutableStateOf(PlusCfg())
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
+    private val _youtubePlus = mutableStateOf(PlusCfg())
+    val youtubePlus: PlusCfg get() = _youtubePlus.value
 
     private val _tabs = mutableStateOf(mapOf(
         "mm" to TabLayout(), "qq" to TabLayout(),
@@ -195,6 +198,7 @@ object Config {
         "railway" to TabLayout(),
         "steam" to TabLayout(),
         "twitter" to TabLayout(),
+        "youtube" to TabLayout(),
         "alipay" to TabLayout(), "taobao" to TabLayout(),
     ))
     fun tabLayout(key: String): TabLayout = _tabs.value[key] ?: TabLayout()
@@ -313,7 +317,7 @@ object Config {
         mapOf("mm" to _mm, "qq" to _qq, "heybox" to _heybox, "kugou" to _kugou,
             "qqmusic" to _qqmusic, "netease" to _netease, "pinduoduo" to _pinduoduo,
             "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs,
-            "idlefish" to _idlefish, "steam" to _steam, "twitter" to _twitter)
+            "idlefish" to _idlefish, "steam" to _steam, "twitter" to _twitter, "youtube" to _youtube)
     }
 
     fun appConfig(key: String): AppCfg = if (key == "bili") bili.base else appStates.getValue(key).value
@@ -465,6 +469,11 @@ object Config {
         editor.apply()
     }
 
+    fun setYoutubePlus(cfg: PlusCfg) {
+        _youtubePlus.value = cfg
+        writePlus("youtube", cfg)
+    }
+
     private fun writePlus(key: String, cfg: PlusCfg) {
         val editor = hookPrefs?.edit() ?: return
         fun SharedPreferences.Editor.putPlus() = apply {
@@ -510,6 +519,7 @@ object Config {
         _idlefish.value = app("idlefish", AppCfg(widthScale = 0.7f))
         _steam.value = app("steam", AppCfg())
         _twitter.value = app("twitter", AppCfg())
+        _youtube.value = app("youtube", AppCfg())
         _twitterGrokLiftDp.value = p.getInt("twitter_grok_lift_dp", 0).coerceAtLeast(0)
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceAtLeast(0)
@@ -519,6 +529,7 @@ object Config {
         _xhsPlus.value = readPlus(p, "xhs")
         _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")
+        _youtubePlus.value = readPlus(p, "youtube")
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
@@ -530,6 +541,7 @@ object Config {
             "railway" to readTabLayout(p, "railway"),
             "steam" to readTabLayout(p, "steam"),
             "twitter" to readTabLayout(p, "twitter"),
+            "youtube" to readTabLayout(p, "youtube"),
             "alipay" to readTabLayout(p, "alipay"), "taobao" to readTabLayout(p, "taobao"),
         )
         _bili.value = BiliCfg(

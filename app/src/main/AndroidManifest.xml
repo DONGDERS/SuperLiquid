@@ -15,6 +15,7 @@
         <package android:name="com.taobao.idlefish" />
         <package android:name="com.valvesoftware.android.steam.community" />
         <package android:name="com.twitter.android" />
+        <package android:name="com.google.android.youtube" />
         <package android:name="com.max.xiaoheihe" />
         <package android:name="com.kugou.android" />
         <package android:name="com.tencent.qqmusic" />

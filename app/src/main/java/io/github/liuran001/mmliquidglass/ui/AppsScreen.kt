@@ -91,6 +91,7 @@ private val TARGETS = listOf(
     Target("railway", "铁路 12306", "com.MobileTicket"),
     Target("steam", "Steam", "com.valvesoftware.android.steam.community"),
     Target("twitter", "X", "com.twitter.android"),
+    Target("youtube", "YouTube", "com.google.android.youtube"),
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
@@ -243,6 +244,7 @@ fun AppsScreen(bottomOverlay: Dp, floatingQuery: String? = null, resultsPadding:
                     }
                     "heybox" -> PlusParams(t.key, Config.heyboxPlus, grouped, set = Config::setHeyboxPlus)
                     "idlefish" -> PlusParams(t.key, Config.idlefishPlus, grouped, set = Config::setIdlefishPlus)
+                    "youtube" -> PlusParams(t.key, Config.youtubePlus, grouped, set = Config::setYoutubePlus)
                     else -> Unit
                 }
             }
@@ -331,15 +333,28 @@ private fun AppSearchField(query: String, onQueryChange: (String) -> Unit) {
     val modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         .focusRequester(focusRequester)
     val hint = stringResourceCompat(R.string.apps_search_hint)
+    val clearDescription = stringResourceCompat(R.string.apps_search_clear)
     when (LocalUiMode.current) {
         UiMode.Material -> OutlinedTextField(
             value = query, onValueChange = onQueryChange, modifier = modifier,
             placeholder = { LText(hint, subtitle = true) }, singleLine = true,
+            trailingIcon = if (query.isNotEmpty()) @Composable {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Filled.Close, clearDescription)
+                }
+            } else null,
         )
         UiMode.LiquidGlass -> Unit
         UiMode.Miuix -> MiuixTextField(
             value = query, onValueChange = onQueryChange, modifier = modifier,
             label = hint, useLabelAsPlaceholder = true, singleLine = true,
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    MiuixIconButton(onClick = { onQueryChange("") }, minWidth = 48.dp, minHeight = 48.dp) {
+                        MiuixIcon(MiuixIcons.Close, clearDescription, Modifier.size(24.dp))
+                    }
+                }
+            },
         )
     }
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }

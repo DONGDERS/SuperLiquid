@@ -220,6 +220,7 @@ public final class GlassConfig {
         if (HostApp.IDLEFISH.pkg.equals(pkg)) return "idlefish";
         if (HostApp.STEAM.pkg.equals(pkg)) return "steam";
         if (HostApp.TWITTER.pkg.equals(pkg)) return "twitter";
+        if (HostApp.YOUTUBE.pkg.equals(pkg)) return "youtube";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";
@@ -356,7 +357,7 @@ public final class GlassConfig {
             twitterGrokLiftDp = Math.max(0, p.optInt(k("grok_lift_dp"), 0));
         }
         if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)
-                || "idlefish".equals(keyPrefix)) {
+                || "idlefish".equals(keyPrefix) || "youtube".equals(keyPrefix)) {
             pubScale = (float) p.optDouble(k("pub_scale"), pubScale);
             pubBottomDp = p.optInt(k("pub_bottom_dp"), pubBottomDp);
             pubSideDp = p.optInt(k("pub_side_dp"), pubSideDp);

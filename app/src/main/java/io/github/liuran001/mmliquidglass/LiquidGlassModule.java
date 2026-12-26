@@ -153,6 +153,8 @@ public class LiquidGlassModule extends XposedModule {
                                 }
                                 // Both Pinduoduo activities can host the same native tab bar.
                                 if (app == HostApp.NETEASE || app.launcherActivity.equals(name)
+                                        || (app == HostApp.YOUTUBE
+                                        && "com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(name))
                                         || (app == HostApp.PINDUODUO
                                         && "com.xunmeng.pinduoduo.ui.activity.MainFrameActivity"
                                                 .equals(name))) {
@@ -168,6 +170,10 @@ public class LiquidGlassModule extends XposedModule {
                                     if (sResumeHits <= 3 || sResumeHits % 20 == 0) {
                                         log(android.util.Log.ERROR,
                                                 "home activity onResume #" + sResumeHits);
+                                    }
+                                    if (app == HostApp.YOUTUBE) {
+                                        YoutubeHomeBar.onHomeResume(activity);
+                                        return result;
                                     }
                                     if (app == HostApp.STEAM) {
                                         SteamHomeBar.onHomeResume(activity);
@@ -276,7 +282,7 @@ public class LiquidGlassModule extends XposedModule {
             }
         } else if (app != HostApp.KUGOU && app != HostApp.QQMUSIC && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
                 && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.IDLEFISH
-                && app != HostApp.STEAM && app != HostApp.NETEASE) {
+                && app != HostApp.STEAM && app != HostApp.NETEASE && app != HostApp.YOUTUBE) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }
     }

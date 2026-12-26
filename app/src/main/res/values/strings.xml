@@ -55,6 +55,7 @@
     <string name="apps_search">搜索应用</string>
     <string name="apps_search_hint">应用名称或包名</string>
     <string name="apps_search_close">关闭搜索</string>
+    <string name="apps_search_clear">清除搜索文本</string>
     <string name="apps_search_empty">没有匹配的应用</string>
     <string name="apps_pill_scale">整个Tab栏大小</string>
     <string name="apps_saturation">折射饱和度</string>
