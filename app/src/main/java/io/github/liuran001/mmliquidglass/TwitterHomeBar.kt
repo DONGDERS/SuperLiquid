@@ -1065,7 +1065,7 @@ internal object TwitterHomeBar {
             }
         }
 
-        private class Dock(owner: Binding, val page: ViewGroup, model: Model, val createdAt: Long) {
+        private class Dock(private val owner: Binding, val page: ViewGroup, model: Model, val createdAt: Long) {
             private val root = owner.root
             private val ownerActivity = owner.activity
             private val context = root.context
