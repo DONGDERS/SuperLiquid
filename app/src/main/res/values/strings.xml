@@ -38,7 +38,7 @@
     <!-- apps -->
     <string name="apps_title">应用配置</string>
     <string name="apps_not_installed">未安装</string>
-    <string name="apps_glass_switch">启用玻璃</string>
+    <string name="apps_glass_switch">玻璃开关</string>
     <string name="apps_glass_restart_required">重启App后生效</string>
     <string name="apps_glass_section">液态玻璃</string>
     <string name="apps_width_scale">宽度</string>

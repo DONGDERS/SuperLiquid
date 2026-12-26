@@ -2,12 +2,14 @@ package io.github.liuran001.mmliquidglass;
 
 import android.app.Activity;
 import android.graphics.Canvas;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 final class PinduoduoHomeBar {
@@ -121,6 +123,59 @@ final class PinduoduoHomeBar {
         return best;
     }
 
+    private static View findLoginBanner(ViewGroup page) {
+        if (page == null) return null;
+        for (int layerIndex = 0; layerIndex < page.getChildCount(); layerIndex++) {
+            if (!(page.getChildAt(layerIndex) instanceof FrameLayout layer) || !layer.isShown()) continue;
+            for (int bannerIndex = 0; bannerIndex < layer.getChildCount(); bannerIndex++) {
+                if (!(layer.getChildAt(bannerIndex) instanceof FrameLayout banner)
+                        || banner.getVisibility() != View.VISIBLE || banner.getChildCount() != 1
+                        || banner.getWidth() != layer.getWidth() || banner.getTop() < layer.getHeight() / 2
+                        || banner.getHeight() <= 0
+                        || !(banner.getChildAt(0) instanceof FrameLayout login)
+                        || login.getVisibility() != View.VISIBLE || !login.isClickable()) continue;
+                for (int panelIndex = 0; panelIndex < login.getChildCount(); panelIndex++) {
+                    if (!(login.getChildAt(panelIndex) instanceof RelativeLayout panel)
+                            || panel.getVisibility() != View.VISIBLE) continue;
+                    for (int actionIndex = 0; actionIndex < panel.getChildCount(); actionIndex++) {
+                        if (panel.getChildAt(actionIndex) instanceof TextView action
+                                && action.getVisibility() == View.VISIBLE && action.isClickable()
+                                && TextUtils.equals(action.getText(), "登录此账号")) return banner;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static final class LoginBannerLift {
+        private View banner;
+        private float nativeTranslation;
+        private float appliedLift;
+
+        void sync(View next, Float glassTop) {
+            if (banner != next) {
+                if (banner != null && banner.getTranslationY() == nativeTranslation - appliedLift) {
+                    banner.setTranslationY(nativeTranslation);
+                }
+                banner = next;
+                appliedLift = 0f;
+                if (banner != null) nativeTranslation = banner.getTranslationY();
+            }
+            if (banner == null || !(banner.getParent() instanceof View parent)) return;
+            float current = banner.getTranslationY();
+            if (current != nativeTranslation - appliedLift) {
+                nativeTranslation = current;
+                appliedLift = 0f;
+            }
+            float scale = BottomClearance.scaleY(parent);
+            float naturalBottom = BottomClearance.edge(banner, banner.getHeight()) + appliedLift * scale;
+            appliedLift = (float) Math.ceil(BottomClearance.lift(naturalBottom, glassTop, scale, 0f));
+            float translation = nativeTranslation - appliedLift;
+            if (current != translation) banner.setTranslationY(translation);
+        }
+    }
+
     // The dock can include a promotional header above its actual tab row.
     // Anchor the divider to the cells, not the outer bar or a build's resource ID.
     private static View findDivider(ViewGroup frame, ViewGroup bar, java.util.List<View> tabs) {
@@ -220,6 +275,7 @@ final class PinduoduoHomeBar {
         if (backdrop == null) return false;
         DockDivider dockDivider = new DockDivider();
         ContentReserve contentReserve = new ContentReserve();
+        LoginBannerLift loginBannerLift = new LoginBannerLift();
         int[] location = new int[2];
         int[] origin = new int[2];
         bar.getLocationInWindow(location);
@@ -257,6 +313,7 @@ final class PinduoduoHomeBar {
             ViewTreeObserver.OnPreDrawListener sync = () -> {
                 if (!live.isAttachedToWindow()) return true;
                 if (!GlassConfig.enabled || !bar.isAttachedToWindow() || !tabs.equals(tabs(bar))) {
+                    loginBannerLift.sync(null, null);
                     live.post(() -> {
                         if (live.getParent() == parent) parent.removeView(live);
                         onHomeResume(activity);
@@ -273,6 +330,9 @@ final class PinduoduoHomeBar {
                 } else {
                     contentReserve.restore(backdrop);
                 }
+                Float glassTop = visible ? live.tabTopInWindow() : null;
+                View loginBanner = glassTop != null ? findLoginBanner(findPage(frame, bar)) : null;
+                loginBannerLift.sync(loginBanner, glassTop);
                 LiquidGlassInstaller.setMaterialOnly(live, backdrop, needsMaterialOnly(backdrop));
                 for (int i = 0; i < row.getChildCount(); i++) ((TabCopy) row.getChildAt(i)).sync();
                 return true;
@@ -296,6 +356,7 @@ final class PinduoduoHomeBar {
                     bar.setAlpha(alpha);
                     dockDivider.sync(null);
                     contentReserve.restore(backdrop);
+                    loginBannerLift.sync(null, null);
                     LiquidGlassInstaller.setMaterialOnly(live, backdrop, false);
                     if (observer.isAlive()) observer.removeOnPreDrawListener(sync);
                     live.removeCallbacks(refreshArt);

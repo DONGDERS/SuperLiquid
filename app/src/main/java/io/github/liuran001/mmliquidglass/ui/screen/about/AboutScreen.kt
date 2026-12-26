@@ -32,6 +32,10 @@ fun AboutScreen(onBack: () -> Unit) {
                 "Glasmio · NEORUAA/Glasmio",
                 "https://github.com/NEORUAA/Glasmio"
             ),
+            LinkInfo(
+                "Miuix · compose-miuix-ui/miuix",
+                "https://github.com/compose-miuix-ui/miuix"
+            ),
         ),
     )
     val actions = AboutScreenActions(

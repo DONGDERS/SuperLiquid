@@ -32,6 +32,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
 
     private final ViewGroup mSampleRoot;
     private final float mDensity;
+    final QqTabWidth qqTabWidth;
     private boolean mDarkMode;
 
     /**
@@ -318,6 +319,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         super(context);
         mSampleRoot = sampleRoot;
         mBar = bar;
+        qqTabWidth = LiquidGlassModule.app() == HostApp.QQ ? new QqTabWidth() : null;
         mTouchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         mDensity = context.getResources().getDisplayMetrics().density;
         Boolean detected = readThemeSignal(bar);

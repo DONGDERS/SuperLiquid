@@ -77,9 +77,7 @@ internal class GlasmioNavigationInstaller(
             else (24 * density).roundToInt()
         val maxWidth = (container.width - reserve).coerceAtLeast(1)
         val width = if (qqHost != null) {
-            // Use the width requested by hugContentWidth, not a transient
-            // full-width host measurement during a native tab rebuild.
-            val contentWidth = (qqHost.layoutParams?.width ?: 0) - qqHost.shadowPad() * 2
+            val contentWidth = qqHost.qqTabWidth?.contentWidthPx() ?: 0
             if (contentWidth <= 0) {
                 panel?.visibility = View.INVISIBLE
                 return false

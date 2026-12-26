@@ -433,10 +433,16 @@ private fun GlobalGlassParams(
     val apply = stringResourceCompat(R.string.apps_apply_global_params)
     ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
         when (LocalUiMode.current) {
-            UiMode.LiquidGlass -> GlasmioGroupedList {
-                TabIconColorPreference(null, selectedIconColor, onColorChange)
-                GlassOpticsSliders("global", optics, grouped = true, set = onChange)
-                LiquidPreference(apply, onClick = onApply)
+            UiMode.LiquidGlass -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlasmioGroupedList {
+                    TabIconColorPreference(null, selectedIconColor, onColorChange)
+                }
+                CollapsibleGlassParams { grouped ->
+                    GlassOpticsSliders("global", optics, grouped, set = onChange)
+                }
+                GlasmioGroupedList {
+                    LiquidPreference(apply, showTopSeparator = false, onClick = onApply)
+                }
             }
             UiMode.Miuix -> {
                 TabIconColorPreference(null, selectedIconColor, onColorChange)

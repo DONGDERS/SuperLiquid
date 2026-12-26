@@ -634,7 +634,7 @@ final class LiquidGlassInstaller {
 
         try {
             dropNavReserve(tabView);
-            int barWidth = hugContentWidth(tabRow, density);
+            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host.qqTabWidth);
             if (barWidth > 0) {
                 hostLp.width = barWidth + shadowPad * 2;
                 host.setLayoutParams(hostLp);
@@ -1513,16 +1513,17 @@ final class LiquidGlassInstaller {
      * width.
      */
     private static final java.util.WeakHashMap<View, Integer> NATIVE_WIDTHS = new java.util.WeakHashMap<>();
-    private static int hugContentWidth(ViewGroup tabRow, float density) {
-        return hugContentWidth(tabRow, density, Integer.MAX_VALUE);
+    static int hugContentWidth(ViewGroup tabRow, float density, int availableWidth) {
+        return hugContentWidth(tabRow, density, availableWidth, null);
     }
 
-    static int hugContentWidth(ViewGroup tabRow, float density, int availableWidth) {
+    private static int hugContentWidth(ViewGroup tabRow, float density, int availableWidth, QqTabWidth qqWidth) {
         if (tabRow == null || tabRow.getChildCount() == 0) {
             return 0;
         }
-        boolean qq = LiquidGlassModule.app() == HostApp.QQ;
+        boolean qq = qqWidth != null;
         boolean iconOnly = isQqIconOnlyRow(tabRow);
+        boolean measureQqTitle = qq && !iconOnly && qqWidth.needsTitleMeasurement();
         applyQqIconOnlyAlignment(tabRow, iconOnly, density);
         int childCount = tabRow.getChildCount();
         boolean alipay = LiquidGlassModule.app() == HostApp.ALIPAY;
@@ -1541,7 +1542,7 @@ final class LiquidGlassInstaller {
             if (qq) {
                 // QQ's tab/icon containers can report the whole native column
                 // before layout. Size from glyph baseline and actual title text.
-                android.widget.TextView title = iconOnly ? null : findTabTitle(tab);
+                android.widget.TextView title = measureQqTitle ? findTabTitle(tab) : null;
                 if (title != null && hasUsableTabTitle(tab) && title.getText() != null) {
                     leaf = Math.max(leaf, (int) Math.ceil(android.text.Layout.getDesiredWidth(
                             title.getText(), title.getPaint())));
@@ -1594,7 +1595,7 @@ final class LiquidGlassInstaller {
         // basis, which together with the normal 32dp breathing room gives each
         // icon a 56dp touch column.
         int widest = alipay ? AlipayHomeBar.stableColumnContentWidth(tabRow)
-                : qq ? Math.max(Math.round(density * 24f), leaf) : Math.max(measured, leaf);
+                : qq ? qqWidth.basisPx(density, iconOnly, leaf) : Math.max(measured, leaf);
         if (widest <= 0) {
             return 0;
         }
@@ -1653,6 +1654,7 @@ final class LiquidGlassInstaller {
         // vertical padding pushes the tabs out through the bottom of the pill.
         tabRow.setPadding(pad, 0, pad, 0);
         int total = tabWidth * count + pad * 2;
+        if (qq) qqWidth.setContentWidthPx(total);
         LiquidGlassModule.log(android.util.Log.INFO,
                 "tab row hugged: content=" + widest
                         + " (measured=" + measured + " leaf=" + leaf + ")"
@@ -1900,6 +1902,7 @@ final class LiquidGlassInstaller {
         signature = signature * 31 + (isQqIconOnlyRow(tabRow) ? 1 : 0);
         boolean stableNativeCells = LiquidGlassModule.app() == HostApp.TAOBAO
                 || LiquidGlassModule.app() == HostApp.ALIPAY;
+        boolean qq = LiquidGlassModule.app() == HostApp.QQ;
         for (int i = 0; i < tabRow.getChildCount(); i++) {
             View tab = tabRow.getChildAt(i);
             signature = signature * 31 + System.identityHashCode(tab);
@@ -1907,6 +1910,7 @@ final class LiquidGlassInstaller {
             ViewGroup.LayoutParams lp = tab.getLayoutParams();
             int layoutSignature = stableNativeCells && lp != null ? lp.width : System.identityHashCode(lp);
             signature = signature * 31 + layoutSignature;
+            if (qq && lp != null && tab.getVisibility() != View.GONE) signature = signature * 31 + lp.width;
             boolean equalWeight = lp != null && lp.width == 0;
             if (lp instanceof android.widget.LinearLayout.LayoutParams) {
                 equalWeight |= ((android.widget.LinearLayout.LayoutParams) lp).weight != 0f;
@@ -1967,7 +1971,11 @@ final class LiquidGlassInstaller {
             return true;
         }
         int signature = tabStructureSignature(current);
-        if (current == sTabRowRef.get() && signature == sTabStructureSignature) {
+        ViewGroup.LayoutParams hostLp = host.getLayoutParams();
+        int expectedWidth = host.qqTabWidth == null ? 0 : host.qqTabWidth.contentWidthPx();
+        boolean hostWidthChanged = expectedWidth > 0 && hostLp != null
+                && hostLp.width != expectedWidth + host.shadowPad() * 2;
+        if (!hostWidthChanged && current == sTabRowRef.get() && signature == sTabStructureSignature) {
             return false;
         }
         sTabStructureRefreshPosted = true;
@@ -2016,7 +2024,7 @@ final class LiquidGlassInstaller {
                 tabView.setLayoutParams(tabLp);
             }
             float density = host.getResources().getDisplayMetrics().density;
-            int barWidth = hugContentWidth(tabRow, density);
+            int barWidth = hugContentWidth(tabRow, density, Integer.MAX_VALUE, host.qqTabWidth);
             if (barWidth <= 0) {
                 return; // not laid out yet; leave the old signature so we retry
             }
