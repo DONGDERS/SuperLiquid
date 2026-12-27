@@ -50,6 +50,7 @@ internal class YoutubeVideoBackdrop(
     private val captureTask = Runnable { capture() }
 
     fun update(enabled: Boolean, surface: SurfaceView?, item: View?) {
+        if (disposed) return
         val next = surface.takeIf { enabled }
         val nextContent = item.takeIf { enabled }
         if (active == enabled && source === next && content === nextContent) return
@@ -62,9 +63,9 @@ internal class YoutubeVideoBackdrop(
         trace("source active=$active surface=${next?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "-"}")
     }
 
-    private fun reset() {
+    private fun reset(keepFrame: Boolean = false) {
         generation++
-        frame = null
+        if (!keepFrame) frame = null
         requested.setEmpty()
         drawnSources.clear()
         nextCaptureAt = 0L
@@ -81,7 +82,7 @@ internal class YoutubeVideoBackdrop(
         val surface = this.source ?: return true
         val latest = geometry(surface) ?: return true
         if (SystemClock.uptimeMillis() - current.capturedAt > 750L || latest.buffer != current.geometry.buffer) return true
-        val bounds = VideoCaptureRegion.reposition(current.region.screen(), current.geometry.screen, latest.screen)
+        val bounds = VideoCaptureRegion.project(current.region.buffer(), latest.screen, latest.buffer)
             ?: return true
         destination.set(bounds.left().toFloat() - left, bounds.top().toFloat() - top,
             bounds.right().toFloat() - left, bounds.bottom().toFloat() - top)
@@ -148,15 +149,14 @@ internal class YoutubeVideoBackdrop(
                     copying = false
                     val latest = geometry(surface)
                     if (disposed || token != generation || source !== surface || latest == null ||
-                        latest.buffer != sampleGeometry.buffer ||
-                        VideoCaptureRegion.reposition(region.screen(), sampleGeometry.screen, latest.screen) == null) {
+                        latest.buffer != sampleGeometry.buffer) {
                         bitmap.recycle()
                         enqueue()
                     } else if (status != PixelCopy.SUCCESS) {
                         bitmap.recycle()
                         failed("status=$status")
                     } else {
-                        frame = Frame(bitmap, region, sampleGeometry, startedAt)
+                        frame = Frame(bitmap, region, sampleGeometry, SystemClock.uptimeMillis())
                         frames++
                         lastError = null
                         val now = SystemClock.uptimeMillis()
@@ -210,9 +210,25 @@ internal class YoutubeVideoBackdrop(
         reset()
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) { reset(); onFrame() }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { reset(); onFrame() }
-    override fun surfaceDestroyed(holder: SurfaceHolder) { reset(); onFrame() }
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        if (disposed || holder !== source?.holder) return
+        reset()
+        onFrame()
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (disposed || holder !== source?.holder) return
+        val latest = source?.let(::geometry)
+        val compatible = latest != null && frame?.geometry?.buffer == latest.buffer
+        reset(keepFrame = compatible)
+        trace("surface_changed generation=" + generation + " buffer=" + width + "x" + height +
+            " keepFrame=" + compatible)
+        onFrame()
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        if (disposed || holder !== source?.holder) return
+        reset()
+        onFrame()
+    }
 
     private fun Rect.bounds() = VideoCaptureRegion.Bounds(left, top, right, bottom)
     private fun trace(event: String) = LiquidGlassModule.log(Log.INFO,

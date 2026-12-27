@@ -469,7 +469,7 @@ internal object YoutubeHomeBar {
             val params = view.layoutParams
             val margins = (params as? ViewGroup.MarginLayoutParams)?.let {
                 " margins=${it.leftMargin},${it.topMargin},${it.rightMargin},${it.bottomMargin}"
-            }.orEmpty()
+            }.orEmpty() + " padding=" + listOf(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
             val surfaceFrame = (view as? SurfaceView)?.holder?.surfaceFrame?.let {
                 " holderFrame=${it.toShortString()}"
             }.orEmpty()

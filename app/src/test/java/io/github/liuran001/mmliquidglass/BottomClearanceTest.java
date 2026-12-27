@@ -5,6 +5,16 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class BottomClearanceTest {
+    @Test public void shortsProgressAndFooterUseSeparateLanesAboveGlass() {
+        float safeTop = 2541f - 14f;
+        float progressLift = BottomClearance.lift(2714f, safeTop, 1f, 0f);
+        float progressTop = 2546f - progressLift;
+        float footerTop = progressTop - 14f;
+        assertEquals(187f, progressLift, 0f);
+        assertEquals(2359f, progressTop, 0f);
+        assertEquals(455f, BottomClearance.lift(2800f, footerTop, 1f, 0f), 0f);
+    }
+
     @Test public void shortsFooterClearsCurrentGlassAfterReclaimingNativeSpace() {
         assertEquals(266f, BottomClearance.lift(2800f, 2534f, 1f, 0f), 0f);
         assertEquals(306f, BottomClearance.lift(2800f, 2494f, 1f, 0f), 0f);

@@ -7,20 +7,47 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class VideoCaptureRegionTest {
-    @Test public void cachedVideoRegionFollowsSurfaceMotionWithoutStretching() {
-        assertEquals(bounds(0, 2426, 1260, 2636), VideoCaptureRegion.reposition(
-                bounds(0, 2422, 1260, 2632), bounds(-72, 133, 1333, 2632),
-                bounds(-72, 137, 1333, 2636)));
-        assertEquals(bounds(10, 2322, 1270, 2532), VideoCaptureRegion.reposition(
-                bounds(0, 2422, 1260, 2632), bounds(-72, 133, 1333, 2632),
-                bounds(-62, 33, 1343, 2532)));
+    @Test public void decoderCropFollowsCurrentSurfaceLayout() {
+        assertEquals(bounds(200, 1600, 800, 2000), VideoCaptureRegion.project(
+                bounds(100, 800, 400, 1000), bounds(0, 0, 1000, 2000), bounds(0, 0, 500, 1000)));
+        assertEquals(bounds(300, 2120, 900, 2600), VideoCaptureRegion.project(
+                bounds(100, 800, 400, 1000), bounds(100, 200, 1100, 2600), bounds(0, 0, 500, 1000)));
     }
 
-    @Test public void changedSurfaceSizeRejectsCachedVideoRegion() {
-        assertNull(VideoCaptureRegion.reposition(bounds(0, 2422, 1260, 2632),
-                bounds(-72, 133, 1333, 2632), bounds(-72, 133, 1333, 2800)));
-        assertNull(VideoCaptureRegion.reposition(bounds(0, 0, 1260, 2800),
-                bounds(0, 0, 0, 0), bounds(0, 0, 0, 0)));
+    @Test public void projectedDecoderCropDoesNotFillOutsideVideo() {
+        assertEquals(bounds(0, 2400, 1260, 2632), VideoCaptureRegion.project(
+                bounds(0, 2267, 1260, 2499), bounds(0, 133, 1260, 2632), bounds(0, 0, 1260, 2499)));
+        assertNull(VideoCaptureRegion.project(bounds(0, 0, 501, 1000),
+                bounds(0, 0, 1000, 2000), bounds(0, 0, 500, 1000)));
+    }
+
+    @Test public void decoderProjectionPreservesNonZeroOrigins() {
+        assertEquals(bounds(300, 1800, 900, 2200), VideoCaptureRegion.project(
+                bounds(110, 820, 410, 1020), bounds(100, 200, 1100, 2200), bounds(10, 20, 510, 1020)));
+    }
+
+    @Test public void outwardProjectionRoundingStaysInsideSurface() {
+        VideoCaptureRegion.Bounds surface = bounds(-72, 133, 1333, 2800);
+        for (int top = 0; top < 1920; top += 79) {
+            VideoCaptureRegion.Bounds projected = VideoCaptureRegion.project(
+                    bounds(55, top, 1024, 1920), surface, bounds(0, 0, 1080, 1920));
+            assertTrue(projected.left() >= surface.left());
+            assertTrue(projected.top() >= surface.top());
+            assertTrue(projected.right() <= surface.right());
+            assertTrue(projected.bottom() <= surface.bottom());
+        }
+    }
+
+    @Test public void cachedDecoderCropFollowsSurfaceMotion() {
+        assertEquals(bounds(10, 1700, 1010, 2200), VideoCaptureRegion.project(
+                bounds(0, 800, 500, 1000), bounds(10, -300, 1010, 2200), bounds(0, 0, 500, 1000)));
+    }
+
+    @Test public void emptySurfaceOrDecoderRejectsProjection() {
+        assertNull(VideoCaptureRegion.project(bounds(0, 0, 500, 1000),
+                bounds(0, 0, 0, 2000), bounds(0, 0, 500, 1000)));
+        assertNull(VideoCaptureRegion.project(bounds(0, 0, 500, 1000),
+                bounds(0, 0, 1000, 2000), bounds(0, 0, 0, 0)));
     }
 
     private static VideoCaptureRegion.Bounds bounds(int left, int top, int right, int bottom) {

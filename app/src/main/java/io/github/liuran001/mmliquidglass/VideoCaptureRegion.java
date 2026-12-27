@@ -6,14 +6,20 @@ record VideoCaptureRegion(Bounds screen, Bounds buffer) {
         int height() { return bottom - top; }
     }
 
-    static Bounds reposition(Bounds captured, Bounds previousSurface, Bounds currentSurface) {
-        if (previousSurface.width() <= 0 || previousSurface.height() <= 0
-                || previousSurface.width() != currentSurface.width()
-                || previousSurface.height() != currentSurface.height()) return null;
-        int offsetX = currentSurface.left() - previousSurface.left();
-        int offsetY = currentSurface.top() - previousSurface.top();
-        return new Bounds(captured.left() + offsetX, captured.top() + offsetY,
-                captured.right() + offsetX, captured.bottom() + offsetY);
+    static Bounds project(Bounds capturedBuffer, Bounds surface, Bounds buffer) {
+        if (surface.width() <= 0 || surface.height() <= 0 || buffer.width() <= 0 || buffer.height() <= 0
+                || capturedBuffer.width() <= 0 || capturedBuffer.height() <= 0
+                || capturedBuffer.left() < buffer.left() || capturedBuffer.top() < buffer.top()
+                || capturedBuffer.right() > buffer.right() || capturedBuffer.bottom() > buffer.bottom()) return null;
+        int left = surface.left() + (int) ((long) (capturedBuffer.left() - buffer.left())
+                * surface.width() / buffer.width());
+        int top = surface.top() + (int) ((long) (capturedBuffer.top() - buffer.top())
+                * surface.height() / buffer.height());
+        int right = surface.left() + (int) (((long) (capturedBuffer.right() - buffer.left())
+                * surface.width() + buffer.width() - 1) / buffer.width());
+        int bottom = surface.top() + (int) (((long) (capturedBuffer.bottom() - buffer.top())
+                * surface.height() + buffer.height() - 1) / buffer.height());
+        return new Bounds(left, top, right, bottom);
     }
 
     static VideoCaptureRegion map(Bounds surface, Bounds visible, Bounds buffer, Bounds requested) {

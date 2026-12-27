@@ -4,19 +4,28 @@ import android.view.View
 import android.view.ViewGroup
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal class YoutubeShortsLayout(private val root: ViewGroup, private val trace: (String) -> Unit) {
     private fun id(name: String) = root.resources.getIdentifier(name, "id", HostApp.YOUTUBE.pkg)
     private val browseId = id("browse_fragment_layout_coordinator_layout")
     private val footerId = id("reel_player_footer_container")
     private val timeBarId = id("reel_time_bar")
+    private val dividerId = id("navigation_bar_divider_frame")
     private var reclaimed: View? = null
+    private var spaceParent: ViewGroup? = null
     private var nativeMargin = 0
+    private var nativeHeight = 0
+    private var nativePadding = 0
+    private var appliedSize: YoutubeBottomSpace? = null
     private var reclaimedPixels = 0
-    private val footers = mutableMapOf<View, FooterLift>()
-    private val hidden = mutableSetOf<View>()
+    private val footers = mutableMapOf<View, ControlLift>()
+    private var progress: ViewGroup? = null
+    private var progressLift: ControlLift? = null
     private var lastLayout: String? = null
-    private var lastUnmatched: String? = null
+    private var lastSpaceState: String? = null
+    private var divider: View? = null
+    private var dividerDrawingDisabled = false
 
     fun sync(page: ViewGroup, shorts: View?, nativeBar: View, glassTop: Float?) {
         if (shorts == null || glassTop == null) { restore(); return }
@@ -24,27 +33,43 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         while (browse != null && browse !== page && browse.id != browseId) browse = browse.parent as? View
         val viewport = browse?.takeIf { it !== page && it.id == browseId && it.parent === page }
         reclaim(viewport, nativeBar)
-        val safeTop = glassTop - LiquidGlassInstaller.standardTabSideInset(root.resources.displayMetrics.density)
+        hideDivider()
+        val gap = LiquidGlassInstaller.standardTabSideInset(root.resources.displayMetrics.density)
+        val safeTop = glassTop - gap
+        val timeBar = if (timeBarId == 0) null else root.findViewById<ViewGroup>(timeBarId)
+        if (progress !== timeBar) {
+            progressLift?.restore()
+            progress = timeBar
+            progressLift = timeBar?.let(::ControlLift)
+        }
+        val track = timeBar?.takeIf { it.isShown }?.let { wrapper ->
+            (0 until wrapper.childCount).map(wrapper::getChildAt).singleOrNull {
+                it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 && it.isClickable
+            }
+        }
+        var footerTop = safeTop
+        if (track != null) {
+            val naturalBottom = BottomClearance.edge(track, track.height) + (progressLift?.liftInWindow() ?: 0f)
+            progressLift?.sync(naturalBottom, safeTop)
+            footerTop = minOf(safeTop, BottomClearance.edge(track, 0) - gap)
+        } else {
+            progressLift?.restore()
+        }
         val bottom = BottomClearance.edge(shorts, shorts.height)
         val current = mutableSetOf<View>()
         fun visit(view: View) {
             if (footerId != 0 && view.id == footerId) {
                 current.add(view)
-                footers.getOrPut(view) { FooterLift(view) }.sync(bottom, safeTop)
+                footers.getOrPut(view) { ControlLift(view) }.sync(bottom, footerTop)
             } else if (view is ViewGroup) {
                 for (index in 0 until view.childCount) visit(view.getChildAt(index))
             }
         }
         visit(shorts)
         footers.keys.filter { it !in current }.forEach { footers.remove(it)?.restore() }
-        val timeBar = if (timeBarId == 0) null else root.findViewById<View>(timeBarId)
-        hidden.filter { it !== timeBar }.forEach(::restoreHidden)
-        if (timeBar?.visibility == View.VISIBLE) {
-            val restored = !hidden.add(timeBar)
-            timeBar.visibility = View.INVISIBLE
-            trace("time_bar_hidden restored=" + restored)
-        }
         val state = "viewportBottom=" + bottom + " glassTop=" + glassTop + " safeTop=" + safeTop +
+            " footerTop=" + footerTop + " progressLift=" + progressLift?.lift +
+            " progressBottom=" + track?.let { BottomClearance.edge(it, it.height) } +
             " reclaimed=" + reclaimedPixels + " footers=" + footers.values.map { it.lift }
         if (lastLayout != state) {
             lastLayout = state
@@ -53,72 +78,138 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     }
 
     private fun reclaim(view: View?, nativeBar: View) {
-        if (reclaimed !== view) { restoreMargin(); reclaimed = view }
+        if (reclaimed !== view || spaceParent !== view?.parent) {
+            restoreSize()
+            reclaimed = view
+            spaceParent = view?.parent as? ViewGroup
+        }
         if (view == null) return
         val parent = view.parent as? ViewGroup ?: return
         val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        if (params.height != ViewGroup.LayoutParams.MATCH_PARENT) return
-        val expected = nativeMargin - reclaimedPixels
-        if (reclaimedPixels > 0 && params.bottomMargin != expected) {
-            nativeMargin = params.bottomMargin
-            trace("native_space_restored margin=" + nativeMargin + " reclaimed=" + reclaimedPixels)
-        }
-        val gap = parent.height - parent.paddingBottom - view.bottom
+        val previous = appliedSize
+        if (previous == null || params.bottomMargin != previous.bottomMargin()) nativeMargin = params.bottomMargin
+        if (previous == null || params.height != previous.height()) nativeHeight = params.height
+        if (previous == null || parent.paddingBottom != previous.parentPadding()) nativePadding = parent.paddingBottom
+        val gap = parent.height - view.bottom
         val barHeight = BottomClearance.edge(nativeBar, nativeBar.height) - BottomClearance.edge(nativeBar, 0)
         val parentScale = BottomClearance.scaleY(parent)
-        if (reclaimedPixels == 0 && gap > 0 && parentScale > 0f &&
-            abs(gap * parentScale - barHeight) <= 1f && params.bottomMargin >= gap) {
-            nativeMargin = params.bottomMargin
-            reclaimedPixels = gap
-        }
-        if (reclaimedPixels > 0 && nativeMargin >= reclaimedPixels) {
-            val next = nativeMargin - reclaimedPixels
-            if (params.bottomMargin != next) {
-                trace("native_space_reclaim gap=" + gap + " margin=" + params.bottomMargin + "->" + next +
-                    " height=" + view.height + " parentHeight=" + parent.height)
-                params.bottomMargin = next
-                view.layoutParams = params
+        if (parentScale <= 0f) return
+        val reserve = (barHeight / parentScale).roundToInt()
+        val available = parent.height - view.top
+        val next = YoutubeBottomSpace.reclaim(nativeHeight, nativeMargin, nativePadding, available, reserve)
+        if (next != null && (previous != null || abs(gap * parentScale - barHeight) <= 1f)) {
+            if (params.height != next.height() || params.bottomMargin != next.bottomMargin() ||
+                parent.paddingBottom != next.parentPadding()) {
+                trace("native_space_reclaim restored=" + (previous != null) + " gap=" + gap +
+                    " height=" + params.height + "->" + next.height() +
+                    " margin=" + params.bottomMargin + "->" + next.bottomMargin() +
+                    " parentPadding=" + parent.paddingBottom + "->" + next.parentPadding() +
+                    " parentHeight=" + parent.height)
+                if (params.height != next.height() || params.bottomMargin != next.bottomMargin()) {
+                    params.height = next.height()
+                    params.bottomMargin = next.bottomMargin()
+                    view.layoutParams = params
+                }
+                if (parent.paddingBottom != next.parentPadding()) {
+                    parent.setPadding(parent.paddingLeft, parent.paddingTop, parent.paddingRight, next.parentPadding())
+                }
             }
+            appliedSize = next
+            reclaimedPixels = reserve
+        } else if (previous != null) {
+            restoreSize()
+            reclaimed = view
+            spaceParent = parent
         }
         val state = "margin=" + params.bottomMargin + " height=" + params.height + " gap=" + gap +
-            " nativeHeight=" + barHeight
-        if (reclaimedPixels == 0 && lastUnmatched != state) {
-            lastUnmatched = state
-            trace("native_space_unmatched " + state)
+            " parentPadding=" + parent.paddingBottom + " measuredHeight=" + view.measuredHeight +
+            " viewportBottom=" + BottomClearance.edge(view, view.height) +
+            " parentBottom=" + BottomClearance.edge(parent, parent.height) +
+            " dockHeight=" + barHeight
+        if (lastSpaceState != state) {
+            lastSpaceState = state
+            trace((if (reclaimedPixels == 0) "native_space_unmatched " else "native_space_applied ") + state)
         }
     }
 
-    private fun restoreMargin() {
+    private fun restoreSize() {
         val view = reclaimed
         val params = view?.layoutParams as? ViewGroup.MarginLayoutParams
-        if (reclaimedPixels > 0 && view != null && params?.bottomMargin == nativeMargin - reclaimedPixels) {
-            params.bottomMargin = nativeMargin
-            view.layoutParams = params
-            trace("native_space_restore margin=" + nativeMargin)
+        val parent = spaceParent
+        val previous = appliedSize
+        if (view != null && params != null && previous != null) {
+            var changed = false
+            if (params.height == previous.height() && params.height != nativeHeight) {
+                params.height = nativeHeight
+                changed = true
+            }
+            if (params.bottomMargin == previous.bottomMargin() && params.bottomMargin != nativeMargin) {
+                params.bottomMargin = nativeMargin
+                changed = true
+            }
+            if (changed) {
+                view.layoutParams = params
+                trace("native_space_restore height=" + params.height + " margin=" + params.bottomMargin)
+            }
+        }
+        if (parent != null && previous != null && parent.paddingBottom == previous.parentPadding() &&
+            parent.paddingBottom != nativePadding) {
+            parent.setPadding(parent.paddingLeft, parent.paddingTop, parent.paddingRight, nativePadding)
+            trace("native_space_restore parentPadding=" + nativePadding)
         }
         reclaimed = null
+        spaceParent = null
         nativeMargin = 0
+        nativeHeight = 0
+        nativePadding = 0
+        appliedSize = null
         reclaimedPixels = 0
-        lastUnmatched = null
+        lastSpaceState = null
     }
 
-    private fun restoreHidden(view: View) {
-        if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
-        hidden.remove(view)
+    private fun hideDivider() {
+        val current = if (dividerId == 0) null else root.findViewById<View>(dividerId)?.takeIf {
+            it.javaClass.name == "com.google.android.apps.youtube.app.common.ui.navigationbar.NavigationBarDividerLayout"
+        }
+        if (divider !== current) {
+            restoreDivider()
+            divider = current
+        }
+        if (current != null && !current.willNotDraw()) {
+            trace("divider_drawing_hidden restored=" + dividerDrawingDisabled)
+            current.setWillNotDraw(true)
+            current.invalidate()
+            dividerDrawingDisabled = true
+        }
+    }
+
+    private fun restoreDivider() {
+        divider?.takeIf { dividerDrawingDisabled && it.willNotDraw() }?.let {
+            it.setWillNotDraw(false)
+            it.invalidate()
+        }
+        divider = null
+        dividerDrawingDisabled = false
     }
 
     fun restore() {
-        restoreMargin()
-        footers.values.forEach(FooterLift::restore)
+        restoreSize()
+        restoreDivider()
+        footers.values.forEach(ControlLift::restore)
         footers.clear()
-        hidden.toList().forEach(::restoreHidden)
+        progressLift?.restore()
+        progressLift = null
+        progress = null
         lastLayout = null
     }
 
-    private class FooterLift(private val view: View) {
+    private class ControlLift(private val view: View) {
         private var nativeY = view.translationY
         var lift = 0f
             private set
+
+        fun liftInWindow(): Float = if (view.translationY == nativeY - lift)
+            lift * ((view.parent as? View)?.let(BottomClearance::scaleY) ?: 1f) else 0f
 
         fun sync(viewportBottom: Float, glassTop: Float) {
             if (view.translationY != nativeY - lift) { nativeY = view.translationY; lift = 0f }
