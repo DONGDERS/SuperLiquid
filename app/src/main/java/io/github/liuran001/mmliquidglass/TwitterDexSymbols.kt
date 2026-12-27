@@ -141,6 +141,9 @@ internal class TwitterDexSymbols private constructor(
     fun function(member: Member): Function = unique("method " + member,
         type(member.owner).functions.filter { it.member == member })
 
+    fun fabCaptures(invoke: Member, constructor: Member): TwitterFabCaptures.Plan? =
+        index?.fabCaptures(invoke, constructor)
+
     fun functions(): Sequence<Function> = loaded.values.toList().asSequence().flatMap { it.functions.asSequence() }
 
     fun referenced(prefixes: List<String>, predicate: (Member) -> Boolean): List<Function> {
@@ -183,6 +186,12 @@ internal class TwitterDexSymbols private constructor(
         }
 
         fun method(location: Location, ordinal: Int): DexMethod = definition(location).methods.elementAt(ordinal)
+
+        fun fabCaptures(invoke: Member, constructor: Member): TwitterFabCaptures.Plan? {
+            val location = locations[invoke.owner] ?: return null
+            val method = definition(location).methods.singleOrNull { member(it) == invoke } ?: return null
+            return TwitterFabCaptures.read(method, constructor)
+        }
 
         fun referenced(prefixes: List<String>, predicate: (Member) -> Boolean): Set<Member> {
             val matches = linkedSetOf<Member>()

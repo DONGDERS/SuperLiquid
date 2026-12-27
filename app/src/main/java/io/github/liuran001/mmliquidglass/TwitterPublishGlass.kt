@@ -11,6 +11,8 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import java.lang.ref.WeakReference
+import java.lang.reflect.Constructor
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -190,6 +192,36 @@ internal object TwitterPublishGlass {
         var gestures: Any? = null
     }
 
+    private fun longPressFactory(loader: ClassLoader, target: Constructor<*>,
+        plan: TwitterFabCaptures.Plan): (Any) -> Any? {
+        fun capturedField(property: TwitterDexSymbols.Property) = property.reflect(loader).also { field ->
+            check(Modifier.isFinal(field.modifiers) && !Modifier.isStatic(field.modifiers)) {
+                "X native FAB field is not an instance capture: " + property.name
+            }
+        }
+        val guards = plan.guards.map { capturedField(it.selector) to it }
+        val arguments: List<(Any) -> Any?> = plan.arguments.mapIndexed { index, capture ->
+            when (capture) {
+                is TwitterFabCaptures.Value.Field -> {
+                    val field = capturedField(capture.property)
+                    field::get
+                }
+                is TwitterFabCaptures.Value.Literal -> {
+                    val constant: Any = if (target.parameterTypes[index] == Byte::class.javaPrimitiveType)
+                        capture.value.toByte() else capture.value
+                    val read: (Any) -> Any? = { constant }
+                    read
+                }
+                TwitterFabCaptures.Value.Receiver -> error("X unexpected FAB capture receiver")
+            }
+        }
+        return { owner ->
+            if (guards.all { (field, guard) -> guard.accepts((field.get(owner) as Number).toInt()) }) {
+                target.newInstance(*arguments.map { it(owner) }.toTypedArray())
+            } else null
+        }
+    }
+
     private fun installCurrent(api: Api, loader: ClassLoader, symbols: TwitterDexSymbols) {
         val resolved = TwitterActionSymbols.fab(symbols)
         val scope = resolved.scope.member.reflect(loader)
@@ -202,6 +234,10 @@ internal object TwitterPublishGlass {
         val longCallbacks = WeakHashMap<Any, Any>()
         val pointerInput = resolved.pointerInput.reflect(loader)
         val handlerIndex = resolved.pointerInput.parameters.indexOf(TwitterActionSymbols.POINTER_HANDLER)
+        val invokeSymbol = TwitterDexSymbols.unique("publish pointer invoke", resolved.handler.functions.filter {
+            it.member.name == "invoke" && it.parameters.lastOrNull() == "Lkotlin/coroutines/Continuation;"
+        }).member
+        var recreateLongPress: ((Any) -> Any?)? = null
         val longPress = runCatching { TwitterActionSymbols.nativeLongPress(symbols, resolved) }
             .onFailure { LiquidGlassModule.logErr("X native FAB long press resolution failed", it) }.getOrNull()
         if (longPress == null) LiquidGlassModule.log(Log.WARN, "X native FAB long press callback unresolved")
@@ -210,6 +246,11 @@ internal object TwitterPublishGlass {
                 val target = TwitterDexSymbols.resolveType(constructor.owner, loader).getDeclaredConstructor(
                     *constructor.parameters.map { TwitterDexSymbols.resolveType(it, loader) }.toTypedArray()
                 ).apply { isAccessible = true }
+                runCatching {
+                    val plan = symbols.fabCaptures(invokeSymbol, constructor)
+                    if (plan != null) recreateLongPress = longPressFactory(loader, target, plan)
+                    LiquidGlassModule.log(Log.INFO, "X native FAB long press factory resolved=" + (plan != null))
+                }.onFailure { LiquidGlassModule.logErr("X native FAB long press factory unavailable", it) }
                 LiquidGlassModule.hookAfter(target) { chain ->
                     val owner = gestureOwner.get() ?: return@hookAfter
                     if (chain.args.count { hapticType.isInstance(it) } != 1) return@hookAfter
@@ -218,9 +259,7 @@ internal object TwitterPublishGlass {
                 }
             }.onFailure { LiquidGlassModule.logErr("X native FAB long press hook unavailable", it) }
         }
-        val invoke = TwitterDexSymbols.unique("publish pointer invoke", resolved.handler.functions.filter {
-            it.member.name == "invoke" && it.parameters.lastOrNull() == "Lkotlin/coroutines/Continuation;"
-        }).member.reflect(loader)
+        val invoke = invokeSymbol.reflect(loader)
         LiquidGlassModule.hookIntercept(invoke) { chain ->
             val owner = chain.thisObject ?: return@hookIntercept chain.proceed()
             val previous = gestureOwner.get()
@@ -266,10 +305,12 @@ internal object TwitterPublishGlass {
                     val reference = WeakReference(native)
                     val forward: () -> Unit = {
                         val current = checkNotNull(reference.get()) { "X native FAB no longer attached" }
-                        val callback = synchronized(longCallbacks) {
-                            checkNotNull(longCallbacks[current]) { "X native FAB long press not ready" }
+                        val captured = synchronized(longCallbacks) { longCallbacks[current] }
+                        val callback = captured ?: checkNotNull(recreateLongPress?.invoke(current)) {
+                            "X native FAB long press not ready; no callback for this handler branch"
                         }
                         api.invokeClick.invoke(callback)
+                        if (captured == null) LiquidGlassModule.log(Log.INFO, "X native FAB long press used handler captures")
                     }
                     forward
                 }
