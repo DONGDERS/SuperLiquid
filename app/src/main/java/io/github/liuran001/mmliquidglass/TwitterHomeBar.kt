@@ -280,7 +280,7 @@ internal object TwitterHomeBar {
         private val tabs = unique("navigation tab map", modelType.properties.filter {
             it.type == "Ljava/util/LinkedHashMap;" && !java.lang.reflect.Modifier.isStatic(it.flags)
         }).reflect(loader)
-        private val tabRenderer = unique("navigation item renderer",
+        private val tabRenderer: TwitterDexSymbols.Function = unique("navigation item renderer",
             symbols.type(navigation.regular.member.owner).functions.filter { function ->
                 navigation.tabs.name in function.parameters &&
                     function.calls.distinct().count {
@@ -298,11 +298,12 @@ internal object TwitterHomeBar {
         private val drawable = unique("navigation drawable", resolveType(icons.first().returns, loader)
             .declaredFields.filter { it.type == Int::class.javaPrimitiveType &&
                 !java.lang.reflect.Modifier.isStatic(it.modifiers) }).apply { isAccessible = true }
-        private val badge = unique("navigation badge", tabRenderer.parameters.distinct().mapNotNull(symbols.types::get)
+        private val badge: TwitterDexSymbols.Type = unique("navigation badge",
+            tabRenderer.parameters.distinct().mapNotNull { symbols.typeOrNull(it) }
             .filter { type -> type.functions.any {
                 it.member.name == "<init>" && it.parameters == listOf("I", "Z")
             } })
-        private val count = unique("navigation badge count", badge.properties.filter { it.type == "I" })
+        private val badgeCount: java.lang.reflect.Field = unique("navigation badge count", badge.properties.filter { it.type == "I" })
             .reflect(loader)
         private val idleUpload = resolveType(unique("idle upload", symbols.types.values.filter { type ->
             val uploadType = navigation.regular.parameters[4]
@@ -357,9 +358,9 @@ internal object TwitterHomeBar {
             val selected = selection as? Enum<*> ?: return null
             if (entries.isEmpty() || selected !in entries.keys) return null
             val items = entries.map { (key, value) ->
-                if (key !is Enum<*> || !tab.isInstance(key) || value == null || !count.declaringClass.isInstance(value)) return null
+                if (key !is Enum<*> || !tab.isInstance(key) || value == null || !badgeCount.declaringClass.isInstance(value)) return null
                 Tab(key, title.invoke(null, key) as Int, drawable.getInt(filled.invoke(null, key)),
-                    drawable.getInt(outline.invoke(null, key)), count.getInt(value))
+                    drawable.getInt(outline.invoke(null, key)), badgeCount.getInt(value))
             }
             if (items.any { it.title == 0 || it.icon == 0 || it.selectedIcon == 0 }) return null
             val tabClick = callback?.takeIf(function1::isInstance) ?: return null
