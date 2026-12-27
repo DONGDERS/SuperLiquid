@@ -60,6 +60,26 @@ internal object TwitterActionSymbols {
 
     data class Draw(val modifier: TwitterDexSymbols.Member, val content: TwitterDexSymbols.Member)
 
+    fun nativeLongPress(symbols: TwitterDexSymbols, fab: Fab): TwitterDexSymbols.Member? {
+        val matches = fab.longPressConstructors.filter { constructor ->
+            symbols.type(constructor.owner).functions.any { function ->
+                !function.isStatic && function.member.name == "invoke" && function.parameters.isEmpty() &&
+                    function.calls.windowed(4).any { (expand, feedback, read, notify) ->
+                        expand.owner.startsWith("Landroidx/compose/runtime/") && expand.name == "setValue" &&
+                            expand.parameters == listOf("Ljava/lang/Object;") && expand.returns == "V" &&
+                            feedback.owner == fab.haptics && feedback.parameters == listOf("I") &&
+                            feedback.returns == "V" && read.owner.startsWith("Landroidx/compose/runtime/") &&
+                            read.name == "getValue" && read.parameters.isEmpty() &&
+                            read.returns == "Ljava/lang/Object;" && notify.owner == FUNCTION0 &&
+                            notify.name == "invoke" && notify.parameters.isEmpty() &&
+                            notify.returns == "Ljava/lang/Object;"
+                    }
+            }
+        }
+        if (matches.isEmpty()) return null
+        return unique("publish long press callback", matches)
+    }
+
     fun messageBox(symbols: TwitterDexSymbols): TwitterDexSymbols.Function? {
         fun matches(member: TwitterDexSymbols.Member): Boolean {
             val parameters = member.parameters
@@ -71,6 +91,38 @@ internal object TwitterActionSymbols {
             symbols.referenced(listOf("Lcom/x/dm/convlist/"), ::matches).filter { it.isStatic }
         if (entries.isEmpty()) return null
         return unique("new-message box", entries.distinctBy { it.member })
+    }
+
+    data class MessageRenderer(val wrapper: TwitterDexSymbols.Member, val surface: TwitterDexSymbols.Member) {
+        val iconIndex = wrapper.parameters.indexOfFirst { it.startsWith("Lcom/x/icons/") }
+        val clickIndex = wrapper.parameters.indexOf(FUNCTION0)
+    }
+
+    fun messageRenderers(symbols: TwitterDexSymbols): List<MessageRenderer> {
+        fun matches(member: TwitterDexSymbols.Member): Boolean {
+            val parameters = member.parameters
+            return member.returns == "V" && parameters.count { it == FUNCTION0 } == 1 &&
+                parameters.count { it == MODIFIER } == 1 && parameters.count { it == COMPOSER } == 1 &&
+                parameters.count { it.startsWith("Lcom/x/icons/") } == 1
+        }
+        val wrappers = symbols.functions().filter { it.isStatic && matches(it.member) }.toList() +
+            symbols.referenced(listOf("Lcom/x/dm/", "Lcom/x/dms/", "Lcom/x/android/xchat/",
+                "Lcom/x/ui/common/"), ::matches).filter { it.isStatic }
+        return wrappers.distinctBy { it.member }.mapNotNull { wrapper ->
+            val surfaces = wrapper.calls.distinct().filter { surface ->
+                surface.owner.startsWith("Landroidx/compose/material3/") && surface.returns == "V" &&
+                    surface.parameters.take(2) == listOf(FUNCTION0, MODIFIER) &&
+                    surface.parameters.takeLast(3) == listOf(COMPOSER, "I", "I") &&
+                    surface.parameters.any { it == TwitterDexSymbols.FUNCTION2 ||
+                        it.startsWith("Landroidx/compose/runtime/internal/") }
+            }
+            val surface = surfaces.singleOrNull() ?: return@mapNotNull null
+            if (wrapper.calls.count { it == surface } != 1 ||
+                symbols.typeOrNull(surface.owner)?.functions?.any { it.member == surface && it.isStatic } != true) {
+                return@mapNotNull null
+            }
+            MessageRenderer(wrapper.member, surface)
+        }
     }
 
     fun draw(symbols: TwitterDexSymbols): Draw {

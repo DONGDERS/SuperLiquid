@@ -118,6 +118,59 @@ class TwitterActionSymbolsTest {
         assertThrows(IllegalStateException::class.java) { TwitterActionSymbols.fab(TwitterDexSymbols.fromTypes(types)) }
     }
 
+    @Test fun nativeLongPressIsNotConfusedWithDragSelection() {
+        val types = fabTypes(false)
+        val fab = TwitterActionSymbols.fab(TwitterDexSymbols.fromTypes(types))
+        val callback = fab.longPressConstructors.single()
+        val drag = callback.copy(owner = "Lother/MergedDragCallback;")
+        val state = "Landroidx/compose/runtime/RenamedState;"
+        val value = "Ljava/lang/Object;"
+        val write = TwitterDexSymbols.Member(state, "setValue", listOf(value), "V")
+        val feedback = TwitterDexSymbols.Member(fab.haptics, "renamedFeedback", listOf("I"), "V")
+        val read = TwitterDexSymbols.Member(state, "getValue", emptyList(), value)
+        val notify = TwitterDexSymbols.Member(FUNCTION0, "invoke", emptyList(), value)
+        val select = TwitterDexSymbols.Member("Lother/Actions;", "choose", listOf(value), "V")
+        fun implementation(member: TwitterDexSymbols.Member, calls: List<TwitterDexSymbols.Member>) =
+            type(member.owner, listOf(function(member.owner, "invoke", emptyList(), value, calls).copy(flags = 1)),
+                listOf(FUNCTION0))
+        val expanded = listOf(callback, drag)
+        val withDrag = fab.copy(longPressConstructors = expanded)
+        val base = types.filterNot { it.name == callback.owner }
+        val correct = implementation(callback, listOf(write, feedback, read, notify))
+        val dragSelection = implementation(drag, listOf(read, write, feedback, select))
+        assertEquals(callback, TwitterActionSymbols.nativeLongPress(
+            TwitterDexSymbols.fromTypes(base + correct + dragSelection), withDrag))
+        assertEquals(null, TwitterActionSymbols.nativeLongPress(
+            TwitterDexSymbols.fromTypes(base + dragSelection), withDrag.copy(longPressConstructors = listOf(drag))))
+        assertThrows(IllegalStateException::class.java) {
+            TwitterActionSymbols.nativeLongPress(TwitterDexSymbols.fromTypes(base + correct +
+                implementation(drag, listOf(write, feedback, read, notify))), withDrag)
+        }
+    }
+
+    @Test fun messageRendererFollowsItsOwnMaterialSurfaceAndRejectsAmbiguity() {
+        val surfaceOwner = "Landroidx/compose/material3/Renamed;"
+        val surface = function(surfaceOwner, "renderRenamed", listOf(FUNCTION0, MODIFIER, "J",
+            "Landroidx/compose/runtime/internal/RenamedContent;", COMPOSER, "I", "I"))
+        val other = surface.copy(member = surface.member.copy(name = "otherSurface"))
+        val icon = "Lcom/x/icons/Renamed;"
+        val wrapper = function("Lother/Merged;", "messageRenamed", listOf("I", "I", COMPOSER,
+            MODIFIER, icon, "Ljava/lang/String;", FUNCTION0), calls = listOf(surface.member))
+        val row = wrapper.copy(member = wrapper.member.copy(name = "rowAction"), calls = emptyList())
+        val materialize = function("Landroidx/compose/ui/Renamed;", "materialize", listOf(COMPOSER, MODIFIER), MODIFIER)
+        val shared = listOf(type(surfaceOwner, listOf(surface, other)),
+            type(materialize.member.owner, listOf(materialize, materialize.copy(member =
+                materialize.member.copy(name = "materializeVariant")))))
+        fun resolve(entry: TwitterDexSymbols.Function) = TwitterActionSymbols.messageRenderers(
+            TwitterDexSymbols.fromTypes(shared + type(wrapper.member.owner, listOf(entry, row))))
+        val resolved = resolve(wrapper).single()
+        assertEquals(surface.member, resolved.surface)
+        assertEquals(4, resolved.iconIndex)
+        assertEquals(6, resolved.clickIndex)
+        assertEquals(emptyList<TwitterActionSymbols.MessageRenderer>(),
+            resolve(wrapper.copy(calls = listOf(surface.member, other.member))))
+    }
+
     @Test fun paddingIsNotConfusedWithConsumeWindowInsets() {
         val values = "Llayout/Insets;"
         fun implementation(name: String, marker: Boolean): List<TwitterDexSymbols.Type> {

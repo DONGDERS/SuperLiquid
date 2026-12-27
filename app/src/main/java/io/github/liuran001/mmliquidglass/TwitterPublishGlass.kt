@@ -130,56 +130,51 @@ internal object TwitterPublishGlass {
         }
     }
 
-    private class MessagePass(val click: Any, val iconId: Int, val composer: Any) {
+    private class MessagePass(val click: Any, val iconId: Int, val surface: TwitterDexSymbols.Member) {
         var decorated = false
     }
 
     private fun installMessageIcons(api: Api, loader: ClassLoader, symbols: TwitterDexSymbols) {
-        val buttons = symbols.referenced(listOf("Lcom/x/dm/", "Lcom/x/dms/",
-            "Lcom/x/android/xchat/", "Lcom/x/ui/common/")) { member ->
-            val parameters = member.parameters
-            member.returns == "V" && parameters.count { it == TwitterDexSymbols.FUNCTION0 } == 1 &&
-                parameters.count { it == TwitterDexSymbols.MODIFIER } == 1 &&
-                parameters.count { it == TwitterDexSymbols.COMPOSER } == 1 &&
-                parameters.count { it.startsWith("Lcom/x/icons/") } == 1
-        }.filter { it.isStatic }
+        val buttons = TwitterActionSymbols.messageRenderers(symbols)
         check(buttons.isNotEmpty()) { "X message icon renderers not found" }
-        val materialize = TwitterDexSymbols.unique("message materialize", symbols.functions().filter {
-            it.member.owner.startsWith("Landroidx/compose/ui/") && it.isStatic &&
-                it.parameters == listOf(TwitterDexSymbols.COMPOSER, TwitterDexSymbols.MODIFIER) &&
-                it.returns == TwitterDexSymbols.MODIFIER
-        }).member.reflect(loader)
         val inScope = ThreadLocal<MessagePass>()
-        LiquidGlassModule.hookIntercept(materialize) { chain ->
-            val pass = inScope.get() ?: return@hookIntercept chain.proceed()
-            if (pass.decorated || chain.args[0] !== pass.composer) return@hookIntercept chain.proceed()
-            if (slots[pass.click]?.checkMessageIcon == false) return@hookIntercept chain.proceed()
-            val native = chain.args[1] ?: return@hookIntercept chain.proceed()
-            val decorated = runCatching {
-                slots.getOrPut(pass.click) { Slot(api, pass.click, Action.MESSAGE, pass.iconId, true) }.augment(native)
-            }.onFailure { LiquidGlassModule.logErr("X message-icon materialize failed", it) }.getOrNull()
-                ?: return@hookIntercept chain.proceed()
-            pass.decorated = true
-            chain.proceed(arrayOf(pass.composer, decorated))
+        buttons.map { it.surface }.distinct().forEach { surface ->
+            val modifierIndex = surface.parameters.indexOf(TwitterDexSymbols.MODIFIER)
+            val clickIndex = surface.parameters.indexOf(TwitterDexSymbols.FUNCTION0)
+            val changedIndex = surface.parameters.lastIndex - 1
+            val defaultIndex = surface.parameters.lastIndex
+            LiquidGlassModule.hookIntercept(surface.reflect(loader)) { chain ->
+                val pass = inScope.get() ?: return@hookIntercept chain.proceed()
+                if (pass.surface != surface || pass.decorated || chain.args[clickIndex] !== pass.click ||
+                    slots[pass.click]?.checkMessageIcon == false) return@hookIntercept chain.proceed()
+                if ((chain.args[defaultIndex] as Int) and (1 shl modifierIndex) != 0) {
+                    return@hookIntercept chain.proceed()
+                }
+                val native = chain.args[modifierIndex] ?: return@hookIntercept chain.proceed()
+                val decorated = runCatching {
+                    slots.getOrPut(pass.click) { Slot(api, pass.click, Action.MESSAGE, pass.iconId, true) }.augment(native)
+                }.onFailure { LiquidGlassModule.logErr("X message-icon surface modifier failed", it) }.getOrNull()
+                    ?: return@hookIntercept chain.proceed()
+                pass.decorated = true
+                val args = chain.args.toTypedArray()
+                args[modifierIndex] = decorated
+                args[changedIndex] = (args[changedIndex] as Int) and (0xe shl (modifierIndex * 3)).inv()
+                chain.proceed(args)
+            }
         }
-        buttons.forEach { function ->
-            val iconIndex = function.parameters.indexOfFirst { it.startsWith("Lcom/x/icons/") }
-            val clickIndex = function.parameters.indexOf(TwitterDexSymbols.FUNCTION0)
-            val composerIndex = function.parameters.indexOf(TwitterDexSymbols.COMPOSER)
-            LiquidGlassModule.hookIntercept(function.member.reflect(loader)) { chain ->
+        buttons.forEach { renderer ->
+            LiquidGlassModule.hookIntercept(renderer.wrapper.reflect(loader)) { chain ->
                 if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
-                val click = chain.args[clickIndex] ?: return@hookIntercept chain.proceed()
-                val icon = chain.args[iconIndex] ?: return@hookIntercept chain.proceed()
-                val composer = chain.args[composerIndex] ?: return@hookIntercept chain.proceed()
+                val click = chain.args[renderer.clickIndex] ?: return@hookIntercept chain.proceed()
+                val icon = chain.args[renderer.iconIndex] ?: return@hookIntercept chain.proceed()
                 val iconId = runCatching { drawableId(icon) }.getOrNull() ?: return@hookIntercept chain.proceed()
                 if (resources?.get() != null && !isMessageDrawable(iconId)) return@hookIntercept chain.proceed()
-                val previous = inScope.get()
-                if (previous != null) return@hookIntercept chain.proceed()
-                inScope.set(MessagePass(click, iconId, composer))
+                if (inScope.get() != null) return@hookIntercept chain.proceed()
+                inScope.set(MessagePass(click, iconId, renderer.surface))
                 try { chain.proceed() } finally { inScope.remove() }
             }
         }
-        LiquidGlassModule.log(Log.INFO, "X dynamic message-icon renderers resolved=" + buttons.map { it.member })
+        LiquidGlassModule.log(Log.INFO, "X dynamic message-icon renderers resolved=" + buttons)
     }
 
     private fun isMessageDrawable(iconId: Int): Boolean = runCatching {
@@ -204,26 +199,24 @@ internal object TwitterPublishGlass {
         val hapticType = TwitterDexSymbols.resolveType(resolved.haptics, loader)
         val inScope = ThreadLocal<CurrentFabPass>()
         val gestureOwner = ThreadLocal<Any>()
-        val longCallbacks = WeakHashMap<Any, WeakReference<Any>>()
-        val ambiguousLongPress = WeakHashMap<Any, Boolean>()
+        val longCallbacks = WeakHashMap<Any, Any>()
         val pointerInput = resolved.pointerInput.reflect(loader)
         val handlerIndex = resolved.pointerInput.parameters.indexOf(TwitterActionSymbols.POINTER_HANDLER)
-        resolved.longPressConstructors.forEach { constructor ->
-            val target = TwitterDexSymbols.resolveType(constructor.owner, loader).getDeclaredConstructor(
-                *constructor.parameters.map { TwitterDexSymbols.resolveType(it, loader) }.toTypedArray()
-            ).apply { isAccessible = true }
-            LiquidGlassModule.hookAfter(target) { chain ->
-                val owner = gestureOwner.get() ?: return@hookAfter
-                if (chain.args.count { hapticType.isInstance(it) } != 1) return@hookAfter
-                val native = chain.thisObject ?: return@hookAfter
-                synchronized(longCallbacks) {
-                    val previous = longCallbacks[owner]?.get()
-                    if (previous != null && previous !== native) {
-                        ambiguousLongPress[owner] = true
-                        LiquidGlassModule.log(Log.WARN, "X native FAB long press ambiguous; retaining native on use")
-                    } else longCallbacks[owner] = WeakReference(native)
+        val longPress = runCatching { TwitterActionSymbols.nativeLongPress(symbols, resolved) }
+            .onFailure { LiquidGlassModule.logErr("X native FAB long press resolution failed", it) }.getOrNull()
+        if (longPress == null) LiquidGlassModule.log(Log.WARN, "X native FAB long press callback unresolved")
+        longPress?.let { constructor ->
+            runCatching {
+                val target = TwitterDexSymbols.resolveType(constructor.owner, loader).getDeclaredConstructor(
+                    *constructor.parameters.map { TwitterDexSymbols.resolveType(it, loader) }.toTypedArray()
+                ).apply { isAccessible = true }
+                LiquidGlassModule.hookAfter(target) { chain ->
+                    val owner = gestureOwner.get() ?: return@hookAfter
+                    if (chain.args.count { hapticType.isInstance(it) } != 1) return@hookAfter
+                    val native = chain.thisObject ?: return@hookAfter
+                    synchronized(longCallbacks) { longCallbacks[owner] = native }
                 }
-            }
+            }.onFailure { LiquidGlassModule.logErr("X native FAB long press hook unavailable", it) }
         }
         val invoke = TwitterDexSymbols.unique("publish pointer invoke", resolved.handler.functions.filter {
             it.member.name == "invoke" && it.parameters.lastOrNull() == "Lkotlin/coroutines/Continuation;"
@@ -233,7 +226,6 @@ internal object TwitterPublishGlass {
             val previous = gestureOwner.get()
             synchronized(longCallbacks) {
                 longCallbacks.remove(owner)
-                ambiguousLongPress.remove(owner)
             }
             gestureOwner.set(owner)
             try { chain.proceed() } finally {
@@ -275,8 +267,7 @@ internal object TwitterPublishGlass {
                     val forward: () -> Unit = {
                         val current = checkNotNull(reference.get()) { "X native FAB no longer attached" }
                         val callback = synchronized(longCallbacks) {
-                            check(ambiguousLongPress[current] != true) { "X native FAB long press ambiguous" }
-                            checkNotNull(longCallbacks[current]?.get()) { "X native FAB long press not ready" }
+                            checkNotNull(longCallbacks[current]) { "X native FAB long press not ready" }
                         }
                         api.invokeClick.invoke(callback)
                     }
@@ -410,7 +401,7 @@ internal object TwitterPublishGlass {
                 }
                 slot = candidate
                 targets = matches
-                panel?.updateActionLongClick(longPressAction.takeIf { candidate.longPress != null })
+                panel?.updateActionLongClick(longPressAction.takeIf { action == Action.POST })
                 matches.forEach {
                     it.onChange = root::postInvalidateOnAnimation
                     it.request(true)
@@ -471,11 +462,17 @@ internal object TwitterPublishGlass {
         private fun iconColor() = GlassConfig.selectedIconColor(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
 
         private fun forwardLongPress(): Boolean {
-            val native = slot?.takeIf { active && root.hasWindowFocus() && page.isShown && it.suppressed }
-                ?.longPress ?: return false
-            return runCatching(native)
-                .onSuccess { LiquidGlassModule.log(Log.INFO, "X POST glass long press forwarded to native FAB") }
-                .onFailure { fail("native long press failed", it) }.isSuccess
+            if (action != Action.POST || !active) return false
+            val target = slot?.takeIf { root.hasWindowFocus() && page.isShown && it.suppressed }
+            val native = target?.longPress
+            if (native == null) {
+                LiquidGlassModule.log(Log.INFO, "X POST glass long press skipped: no active native callback")
+            } else {
+                runCatching(native)
+                    .onSuccess { LiquidGlassModule.log(Log.INFO, "X POST glass long press forwarded to native FAB") }
+                    .onFailure { LiquidGlassModule.logErr("X POST glass long press not forwarded; keeping glass", it) }
+            }
+            return true
         }
 
         private fun release() {
