@@ -5,6 +5,12 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class BottomClearanceTest {
+    @Test public void shortsFooterClearsCurrentGlassAfterReclaimingNativeSpace() {
+        assertEquals(266f, BottomClearance.lift(2800f, 2534f, 1f, 0f), 0f);
+        assertEquals(306f, BottomClearance.lift(2800f, 2494f, 1f, 0f), 0f);
+        assertEquals(98f, BottomClearance.lift(2632f, 2534f, 1f, 0f), 0f);
+    }
+
     @Test public void addsExtraAfterClearingGlass() {
         assertEquals(52f, BottomClearance.lift(800f, 760f, 1f, 12f), 0f);
         assertEquals(32f, BottomClearance.lift(800f, 760f, 2f, 12f), 0f);

@@ -7,6 +7,22 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class VideoCaptureRegionTest {
+    @Test public void cachedVideoRegionFollowsSurfaceMotionWithoutStretching() {
+        assertEquals(bounds(0, 2426, 1260, 2636), VideoCaptureRegion.reposition(
+                bounds(0, 2422, 1260, 2632), bounds(-72, 133, 1333, 2632),
+                bounds(-72, 137, 1333, 2636)));
+        assertEquals(bounds(10, 2322, 1270, 2532), VideoCaptureRegion.reposition(
+                bounds(0, 2422, 1260, 2632), bounds(-72, 133, 1333, 2632),
+                bounds(-62, 33, 1343, 2532)));
+    }
+
+    @Test public void changedSurfaceSizeRejectsCachedVideoRegion() {
+        assertNull(VideoCaptureRegion.reposition(bounds(0, 2422, 1260, 2632),
+                bounds(-72, 133, 1333, 2632), bounds(-72, 133, 1333, 2800)));
+        assertNull(VideoCaptureRegion.reposition(bounds(0, 0, 1260, 2800),
+                bounds(0, 0, 0, 0), bounds(0, 0, 0, 0)));
+    }
+
     private static VideoCaptureRegion.Bounds bounds(int left, int top, int right, int bottom) {
         return new VideoCaptureRegion.Bounds(left, top, right, bottom);
     }

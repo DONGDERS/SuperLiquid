@@ -6,6 +6,16 @@ record VideoCaptureRegion(Bounds screen, Bounds buffer) {
         int height() { return bottom - top; }
     }
 
+    static Bounds reposition(Bounds captured, Bounds previousSurface, Bounds currentSurface) {
+        if (previousSurface.width() <= 0 || previousSurface.height() <= 0
+                || previousSurface.width() != currentSurface.width()
+                || previousSurface.height() != currentSurface.height()) return null;
+        int offsetX = currentSurface.left() - previousSurface.left();
+        int offsetY = currentSurface.top() - previousSurface.top();
+        return new Bounds(captured.left() + offsetX, captured.top() + offsetY,
+                captured.right() + offsetX, captured.bottom() + offsetY);
+    }
+
     static VideoCaptureRegion map(Bounds surface, Bounds visible, Bounds buffer, Bounds requested) {
         if (surface.width() <= 0 || surface.height() <= 0
                 || buffer.width() <= 0 || buffer.height() <= 0) return null;

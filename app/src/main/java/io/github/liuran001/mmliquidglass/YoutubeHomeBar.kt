@@ -3,8 +3,6 @@ package io.github.liuran001.mmliquidglass
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Point
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
@@ -63,20 +61,18 @@ internal object YoutubeHomeBar {
         private val pageId = id("pane_fragment_container")
         private val shortsRootId = id("reel_watch_fragment_root")
         private val shortsPlayerId = id("reel_watch_player")
+        private val shortsRecyclerId = id("reel_recycler")
         private val iconId = id("image")
         private val avatarId = id("pivot_bar_thumbnail")
         private val origin = IntArray(2)
         private val position = IntArray(2)
         private val shortsBounds = Rect()
-        private val rootBounds = Rect()
-        private val rootOffset = Point()
         private val tracePosition = IntArray(2)
         private val traceVisible = Rect()
         private val lastGeometry = mutableMapOf<String, String>()
         private var shortsVisible = false
         private var shortsBackdrop = false
-        private var shortsBandTop = 0
-        private var shortsBandBottom = 0
+        private val shortsLayout = YoutubeShortsLayout(root, ::trace)
         private var openingShorts = false
         private var videoBackdrop: YoutubeVideoBackdrop? = null
         private var observer = root.viewTreeObserver
@@ -240,11 +236,14 @@ internal object YoutubeHomeBar {
                     extremeNav?.refreshTabContent()
                 }
             }
-            updateShortsBackdrop(target, shortsRoot, shorts != null)
+            updateShortsBackdrop(shortsRoot)
             layout(geometry, active, dark || shortsBackdrop)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
             if (ready()) {
                 hideNative(target.container)
+                val navTop = if (extreme) extremeNav?.navigationTopInWindow() else standard?.topInWindow()
+                val actionTop = BottomClearance.edge(root, geometry.action.top)
+                shortsLayout.sync(target.page, shorts, target.container, navTop?.let { minOf(it, actionTop) })
             } else if (now >= deadline && !takenOver) {
                 error("navigation and create button did not both draw")
             }
@@ -287,17 +286,7 @@ internal object YoutubeHomeBar {
             val container = object : FrameLayout(root.context) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean =
                     takenOver && root.hasWindowFocus() && super.dispatchTouchEvent(event)
-
-                override fun onDraw(canvas: Canvas) {
-                    super.onDraw(canvas)
-                    if (shortsBandTop >= shortsBandBottom) return
-                    val save = canvas.save()
-                    canvas.clipRect(0, shortsBandTop, width, shortsBandBottom)
-                    canvas.drawColor(Color.BLACK)
-                    canvas.restoreToCount(save)
-                }
             }.apply {
-                setWillNotDraw(false)
                 clipChildren = false
                 clipToPadding = false
                 alpha = .01f
@@ -312,7 +301,8 @@ internal object YoutubeHomeBar {
                 extremeAction?.refreshBackdrop()
             }.also {
                 val shorts = findShortsRoot(target.page)
-                it.update(shorts != null, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView)
+                it.update(shorts != null, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView,
+                    findShortsItem(shorts))
                 Backdrop.setPixelSource(target.page, it)
             }
             Backdrop.setSamplingGuard(target.page) { !openingShorts && findShortsRoot(target.page) == null }
@@ -345,23 +335,13 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun updateShortsBackdrop(target: Dock, shorts: View?, visible: Boolean) {
+        private fun updateShortsBackdrop(shorts: View?) {
             val hasShorts = shorts != null
-            videoBackdrop?.update(hasShorts, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView)
-            var top = 0
-            var bottom = 0
-            if (visible && root.getGlobalVisibleRect(rootBounds, rootOffset)) {
-                target.container.getLocationInWindow(position)
-                val nativeTop = position[1] - origin[1]
-                bottom = (nativeTop + target.container.height).coerceIn(0, root.height)
-                top = maxOf(nativeTop, shortsBounds.bottom - rootOffset.y).coerceIn(0, bottom)
-            }
-            if (shortsBackdrop != hasShorts || shortsBandTop != top || shortsBandBottom != bottom) {
+            videoBackdrop?.update(hasShorts, findShortsPlayer(shorts)?.let(::findVideoSurface) as? SurfaceView,
+                findShortsItem(shorts))
+            if (shortsBackdrop != hasShorts) {
                 shortsBackdrop = hasShorts
-                shortsBandTop = top
-                shortsBandBottom = bottom
-                mount?.invalidate()
-                trace("backdrop=${if (hasShorts) "shorts_pixels" else "page"} native_band=$top..$bottom")
+                trace("backdrop=${if (hasShorts) "shorts_pixels" else "page"}")
             }
         }
 
@@ -458,6 +438,16 @@ internal object YoutubeHomeBar {
         private fun findShortsPlayer(shorts: View?): View? =
             if (shortsPlayerId == 0) null else shorts?.findViewById<View>(shortsPlayerId)
 
+        private fun findShortsItem(shorts: View?): View? {
+            if (shortsRecyclerId == 0) return null
+            val recycler = shorts?.findViewById<ViewGroup>(shortsRecyclerId) ?: return null
+            val bounds = Rect()
+            return recycler.children().mapNotNull { child ->
+                if (!child.isShown || !child.getGlobalVisibleRect(bounds)) null
+                else child to bounds.width().toLong() * bounds.height()
+            }.maxByOrNull { it.second }?.first
+        }
+
         private fun findVideoSurface(view: View): View? {
             if (view.visibility != View.VISIBLE) return null
             if (view is SurfaceView || view is TextureView) return view
@@ -521,6 +511,7 @@ internal object YoutubeHomeBar {
         }
 
         private fun clearRenderer(reason: String) {
+            shortsLayout.restore()
             if (mount != null) {
                 trace("renderer_remove reason=$reason page=${viewRef(dock?.page)}")
                 dock?.page?.let {
@@ -532,8 +523,6 @@ internal object YoutubeHomeBar {
             videoBackdrop?.close()
             videoBackdrop = null
             shortsBackdrop = false
-            shortsBandTop = 0
-            shortsBandBottom = 0
             if (takenOver) dock?.container?.takeIf { it.visibility == View.INVISIBLE }?.let {
                 trace("native_visibility_write view=${viewRef(it)} invisible->visible reason=$reason")
                 it.visibility = View.VISIBLE
