@@ -15,7 +15,7 @@ android {
         applicationId = "dongder.super.liquid"
         minSdk = 33
         targetSdk = 37
-        versionCode = 230
+        versionCode = 231
         versionName = "0.7.1-R1"
     }
 
@@ -70,6 +70,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("org.smali:dexlib2:2.5.2")
     implementation("io.github.neoruaa.glasmio:glasmio-glass:0.1.6")
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")

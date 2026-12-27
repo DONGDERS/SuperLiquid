@@ -2,7 +2,7 @@ package io.github.liuran001.mmliquidglass
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -28,6 +28,8 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
+import io.github.liuran001.mmliquidglass.TwitterDexSymbols.Companion.resolveType
+import io.github.liuran001.mmliquidglass.TwitterDexSymbols.Companion.unique
 
 internal object TwitterHomeBar {
     private const val KEY = "twitter"
@@ -40,7 +42,6 @@ internal object TwitterHomeBar {
     private const val GROK_GLASS_GAP_DP = 8f
     private const val WARMUP_ALPHA = 1f / 255f
     private const val ACCENT = 0xff1d9bf0.toInt()
-    private val tabNames = listOf("HOME", "EXPLORE", "GROK", "NOTIFICATIONS", "DM")
     private val main = Handler(Looper.getMainLooper())
     private val slots = mutableSetOf<Slot>()
     private var binding: Binding? = null
@@ -56,33 +57,22 @@ internal object TwitterHomeBar {
         var seen = false
         var hidden = false
     }
-
     private class CompactPass(val composer: Any, val model: Model?) {
         var slot: Slot? = null
         var hide = false
     }
 
-    private class PostDetail(loader: ClassLoader) {
-        private val modifier = loader.loadClass("androidx.compose.ui.Modifier")
-        private val callbackType = loader.loadClass("kotlin.jvm.functions.Function1")
-        private val unit = loader.loadClass("kotlin.Unit").getField("a").get(null)
-        private val layout = loader.loadClass("androidx.compose.ui.layout.n")
-        private val coordinatesType = loader.loadClass("androidx.compose.ui.layout.h0")
-        private val attached = coordinatesType.getMethod("A")
-        private val bounds = layout.getMethod("f", coordinatesType, Boolean::class.javaPrimitiveType!!)
-        private val edges = loader.loadClass("androidx.compose.ui.geometry.b").let { rect ->
-            listOf("a", "b", "c", "d").map(rect::getField)
-        }
-        private val positioned = layout.getMethod("t", modifier, callbackType)
-        private val screen = loader.loadClass("com.x.postdetail.c").getDeclaredMethod("d",
-            loader.loadClass("com.x.compose.core.w2"), loader.loadClass("com.x.postdetail.q"), modifier,
-            loader.loadClass("androidx.compose.runtime.Composer"), Int::class.javaPrimitiveType!!)
+    private class PostDetail(loader: ClassLoader, symbols: TwitterDexSymbols, private val layout: TwitterLayoutSymbols) {
+        private val function = symbols.postScreen()
+        private val screen = function.member.reflect(loader)
+        private val modifierIndex = function.parameters.indexOf(TwitterDexSymbols.MODIFIER)
+        private val flagsIndex = function.parameters.lastIndex
         private val placements = WeakHashMap<Any, Unit>()
-        private val callback = Proxy.newProxyInstance(loader, arrayOf(callbackType)) { proxy, method, args ->
+        private val callback = Proxy.newProxyInstance(loader, arrayOf(layout.callbackType)) { proxy, method, args ->
             when (method.name) {
                 "invoke" -> {
                     args?.get(0)?.let { placements[it] = Unit }
-                    unit
+                    layout.unit
                 }
                 "equals" -> proxy === args?.get(0)
                 "hashCode" -> System.identityHashCode(proxy)
@@ -94,54 +84,30 @@ internal object TwitterHomeBar {
         fun install() {
             LiquidGlassModule.hookIntercept(screen) { chain ->
                 if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
-                val native = chain.args[2] ?: return@hookIntercept chain.proceed()
-                val tracked = runCatching { positioned.invoke(null, native, callback) }
+                val native = chain.args[modifierIndex] ?: return@hookIntercept chain.proceed()
+                val tracked = runCatching { layout.positioned.invoke(null, native, callback) }
                     .onFailure { LiquidGlassModule.logErr("X PostDetail placement hook failed", it) }
                     .getOrNull() ?: return@hookIntercept chain.proceed()
                 val args = chain.args.toTypedArray()
-                args[2] = tracked
-                args[4] = (args[4] as Int) and 0x380.inv()
+                args[modifierIndex] = tracked
+                args[flagsIndex] = (args[flagsIndex] as Int) and (0xe shl (modifierIndex * 3)).inv()
                 chain.proceed(args)
             }
         }
 
         fun visible(): Boolean = placements.keys.any { coordinates ->
             runCatching {
-                if (attached.invoke(coordinates) != true) return@runCatching false
-                val rect = bounds.invoke(null, coordinates, true)
-                val (left, top, right, bottom) = edges.map { it.getFloat(rect) }
-                right > left && bottom > top
+                val rect = layout.boundsOf(coordinates) ?: return@runCatching false
+                rect.width() > 0f && rect.height() > 0f
             }.getOrDefault(false)
         }
     }
 
-    private class GrokInput(private val loader: ClassLoader, private val api: HostApi) {
-        private val modifier = loader.loadClass("androidx.compose.ui.Modifier")
-        private val callbackType = loader.loadClass("kotlin.jvm.functions.Function1")
-        private val unit = loader.loadClass("kotlin.Unit").getField("a").get(null)
-        private val layout = loader.loadClass("androidx.compose.ui.layout.n")
-        private val coordinateType = loader.loadClass("androidx.compose.ui.layout.h0")
-        private val attached = coordinateType.getMethod("A")
-        private val bounds = layout.getMethod("f", coordinateType, Boolean::class.javaPrimitiveType!!)
-        private val bottom = loader.loadClass("androidx.compose.ui.geometry.b").getField("d")
-        private val positioned = layout.getMethod("t", modifier, callbackType)
-        private val placed = layout.getMethod("q", modifier, callbackType)
-        private val emptyModifier = loader.loadClass("androidx.compose.ui.p").getField("a").get(null)
-        private val then = modifier.getMethod("S", modifier)
-        private val paddingValues = loader.loadClass("androidx.compose.foundation.layout.b3")
-        private val padding = loader.loadClass("androidx.compose.foundation.layout.c")
-            .getMethod("D", paddingValues, modifier)
-        private val composer = loader.loadClass("androidx.compose.runtime.Composer")
-        private val inputContainer = loader.loadClass("ai.x.grok.conversation.input.n").declaredMethods.single {
-            it.name == "l" && it.parameterCount == 48 && it.parameterTypes[4] == modifier &&
-                it.parameterTypes[41] == composer
-        }
-        private val materialize = loader.loadClass("androidx.compose.ui.a").getDeclaredMethod("d", composer, modifier)
-        private val combined = loader.loadClass("androidx.compose.ui.j")
-        private val outerModifier = combined.getField("a")
-        private val fillWidth = loader.loadClass("androidx.compose.foundation.layout.p2")
-        private val fillFraction = fillWidth.getField("a")
-        private val fills = fillWidth.getField("b")
+    private class GrokInput(private val loader: ClassLoader, private val api: HostApi, symbols: TwitterDexSymbols) {
+        private val grok = TwitterGrokSymbols(symbols, loader)
+        private val layout = TwitterLayoutSymbols(symbols, loader)
+        private val callbackType = layout.callbackType
+        private val unit = layout.unit
         private val scope = ThreadLocal<Any>()
         private val state = api.newState.newInstance(0)
         private var anchor: WeakReference<Any>? = null
@@ -150,9 +116,9 @@ internal object TwitterHomeBar {
         private val surfaceCallback = observe("surface") { surface = WeakReference(it) }
         private var measuredLift = 0
         private val clearanceModifier by lazy {
-            val insets = Proxy.newProxyInstance(loader, arrayOf(paddingValues)) { proxy, method, args ->
-                when (method.name) {
-                    "a" -> {
+            val insets = Proxy.newProxyInstance(loader, arrayOf(grok.paddingValues)) { proxy, method, args ->
+                when {
+                    method.name == grok.bottomMethod && method.parameterCount == 0 -> {
                         val value = api.readState.invoke(state) as Int
                         if (measuredLift != value) {
                             measuredLift = value
@@ -160,44 +126,39 @@ internal object TwitterHomeBar {
                         }
                         value / 100f
                     }
-                    "b", "c", "d" -> 0f
-                    "equals" -> proxy === args?.get(0)
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "toString" -> "SuperLiquid X Grok bottom padding"
+                    method.returnType == Float::class.javaPrimitiveType -> 0f
+                    method.name == "equals" -> proxy === args?.get(0)
+                    method.name == "hashCode" -> System.identityHashCode(proxy)
+                    method.name == "toString" -> "SuperLiquid X Grok bottom padding"
                     else -> error("Unexpected padding method: ${method.name}")
                 }
             }
-            val outer = positioned.invoke(null, emptyModifier, anchorCallback)
-            val padded = padding.invoke(null, insets, outer)
-            placed.invoke(null, padded, surfaceCallback)
+            val outer = layout.positioned.invoke(null, grok.empty, anchorCallback)
+            val padded = grok.pad(checkNotNull(outer), insets)
+            layout.placed.invoke(null, padded, surfaceCallback)
         }
         private var lift = 0
         private var lastGap: Int? = null
         private var lastMeasuredLift = 0
         private var loggedSurface = false
 
-        private fun isSurfaceModifier(native: Any): Boolean {
-            if (!combined.isInstance(native)) return false
-            var first = outerModifier.get(native)
-            while (combined.isInstance(first)) first = outerModifier.get(first)
-            return fillWidth.isInstance(first) && fillFraction.getFloat(first) == 1f && fills.getBoolean(first)
-        }
-
         fun install() {
-            LiquidGlassModule.hookIntercept(inputContainer) { chain ->
+            LiquidGlassModule.log(Log.INFO, "X dynamic Grok input resolved: " + grok.container.toGenericString() +
+                " composerIndex=" + grok.composerIndex)
+            LiquidGlassModule.hookIntercept(grok.container) { chain ->
                 if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
                 val previous = scope.get()
-                scope.set(chain.args[41])
+                scope.set(chain.args[grok.composerIndex])
                 try { chain.proceed() } finally {
                     if (previous == null) scope.remove() else scope.set(previous)
                 }
             }
-            LiquidGlassModule.hookIntercept(materialize) { chain ->
+            LiquidGlassModule.hookIntercept(grok.materialize) { chain ->
                 val activeComposer = scope.get() ?: return@hookIntercept chain.proceed()
                 if (chain.args[0] !== activeComposer) return@hookIntercept chain.proceed()
                 val native = chain.args[1] ?: return@hookIntercept chain.proceed()
                 val decorated = runCatching {
-                    if (isSurfaceModifier(native)) then.invoke(clearanceModifier, native) else null
+                    if (grok.isSurface(native)) grok.then.invoke(clearanceModifier, native) else null
                 }
                     .onFailure { LiquidGlassModule.logErr("X Grok surface clearance unavailable", it) }
                     .getOrNull() ?: return@hookIntercept chain.proceed()
@@ -212,8 +173,7 @@ internal object TwitterHomeBar {
 
         private fun bottomOf(reference: WeakReference<Any>?): Float? = runCatching {
             val value = reference?.get() ?: return@runCatching null
-            if (attached.invoke(value) != true) return@runCatching null
-            bottom.getFloat(bounds.invoke(null, value, false)).takeIf { it.isFinite() }
+            layout.boundsOf(value, false)?.bottom
         }.getOrNull()
 
         fun update(glassTop: Float?, density: Float) {
@@ -263,7 +223,7 @@ internal object TwitterHomeBar {
         var hostVisible = true
         var hostPasses = 0
         var suppressionPasses = 0
-        val offset: Int? get() = compactHeight?.let { (api.stateValue.invoke(it) as Number).toInt() }
+        val offset: Int? get() = compactHeight?.let { (api.value(it) as Number).toInt() }
         val isHidden: Boolean get() = suppressed && (keepNativeReserve || (offset ?: 0) == 0)
         private val revision: Int get() = api.readState.invoke(state) as Int
         val requested: Boolean get() = (revision and 1) == 1
@@ -289,92 +249,88 @@ internal object TwitterHomeBar {
         val observer: Any = Proxy.newProxyInstance(api.observer.classLoader, arrayOf(api.observer), this)
 
         override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? =
-            when (method.name) {
-                "f" -> { slots.add(this); binding?.schedule(); null }
-                "c", "g" -> { slots.remove(this); binding?.schedule(); null }
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> proxy === args?.get(0)
-                "toString" -> "SuperLiquid X navigation slot"
+            when {
+                method.name == api.runtime.rememberedCallback -> { slots.add(this); binding?.schedule(); null }
+                method.name in api.runtime.forgottenCallbacks -> { slots.remove(this); binding?.schedule(); null }
+                method.name == "hashCode" -> System.identityHashCode(proxy)
+                method.name == "equals" -> proxy === args?.get(0)
+                method.name == "toString" -> "SuperLiquid X navigation slot"
                 else -> null
             }
     }
 
-    private class HostApi(private val loader: ClassLoader) {
-        private fun type(name: String) = Class.forName(name, false, loader)
-        private val slot = type("ai.x.grok.bots.cards.p5")
-        private val composer = type("androidx.compose.runtime.o0")
-        private val state = type("androidx.compose.runtime.t1")
-        private val landing = type("com.x.main.api.landing.x0")
-        private val badge = type("com.x.main.api.landing.n1")
-        private val tab = type("com.x.navigation.bf")
-        private val artwork = type("com.x.main.f")
-        private val icon = type("com.x.icons.b")
-        private val idleUpload = type("com.x.upload.d")
-        private val upload = type("com.x.upload.e")
-        private val composable = type("androidx.compose.runtime.internal.h")
-        private val function0 = type("kotlin.jvm.functions.Function0")
-        private val function1 = type("kotlin.jvm.functions.Function1")
-        private val int = Int::class.javaPrimitiveType!!
-        private val bool = Boolean::class.javaPrimitiveType!!
-        private val branch = slot.getField("a")
-        private val landingArg = slot.getField("c")
-        private val hiddenArg = slot.getField("d")
-        private val selectedArg = slot.getField("f")
-        private val uploadArg = slot.getField("g")
-        private val clickArg = slot.getField("h")
-        private val tabs = landing.getField("d")
-        private val count = badge.getField("a")
-        private val title = artwork.getDeclaredMethod("d", tab).apply { isAccessible = true }
-        private val filled = artwork.getDeclaredMethod("e", tab).apply { isAccessible = true }
-        private val outline = artwork.getDeclaredMethod("f", tab).apply { isAccessible = true }
-        private val drawable = icon.getField("a")
-        val invoke = slot.getDeclaredMethod("invoke", Any::class.java, Any::class.java)
-        val chrome = type("com.x.main.n0").getDeclaredMethod("q", landing, bool, Map::class.java, tab,
-            upload, bool, function1, function1, function1, function0, composable,
-            type("androidx.compose.runtime.Composer"), int).apply { isAccessible = true }
-        val observer = type("androidx.compose.runtime.r2")
-        val empty: Any = type("androidx.compose.runtime.m").getField("a").get(null)!!
-        val start = composer.getMethod("k0", int)
-        val end = composer.getMethod("u", bool)
-        val remembered = composer.getMethod("V")
-        val remember = composer.getMethod("v0", Any::class.java)
-        val newState = state.getConstructor(int)
-        val readState = state.getMethod("j")
-        val writeState = state.getMethod("k", int)
-        val stateValue = type("androidx.compose.runtime.i3").getMethod("getValue")
-        val click = function1.getMethod("invoke", Any::class.java)
-        private val contextLocal = runCatching {
-            type("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt")
-                .getDeclaredField("b").apply { isAccessible = true }.get(null)
-        }.getOrNull()
-        private val consume = runCatching { composer.getMethod("m", type("androidx.compose.runtime.g2")) }.getOrNull()
-        private val theme = runCatching {
-            type("com.x.compose.theme.e").getDeclaredMethod("d", type("androidx.compose.runtime.Composer"))
-                .apply { isAccessible = true }
-        }.getOrNull()
-
-        init {
-            slot.getDeclaredConstructor(landing, bool, Map::class.java, tab, upload,
-                function1, function1, function1, function0, composable)
+    private class HostApi(private val loader: ClassLoader, symbols: TwitterDexSymbols) {
+        val navigation = symbols.navigation()
+        val runtime = TwitterComposeSymbols(symbols, navigation, loader)
+        val chrome = navigation.regular.member.reflect(loader)
+        private val lambdaParameters = navigation.regular.parameters.filterIndexed { index, _ ->
+            index != 5 && index < navigation.regular.parameters.size - 2
         }
-
-        fun isRegular(target: Any) = branch.getByte(target).toInt() == 6
+        private val lambdaFactory = unique("regular navigation lambda", navigation.landing.calls.distinct().filter {
+            it.name == "<init>" && it.parameters == lambdaParameters
+        })
+        val newRegular = resolveType(lambdaFactory.owner, loader)
+            .getDeclaredConstructor(*lambdaFactory.parameters.map { resolveType(it, loader) }.toTypedArray())
+            .apply { isAccessible = true }
+        val invoke = resolveType(lambdaFactory.owner, loader)
+            .getDeclaredMethod("invoke", Any::class.java, Any::class.java)
+        private val regularModels = WeakHashMap<Any, Model?>()
+        private val tab = resolveType(navigation.tabs.name, loader)
+        private val modelType = symbols.type(navigation.regular.parameters.first())
+        private val tabs = unique("navigation tab map", modelType.properties.filter {
+            it.type == "Ljava/util/LinkedHashMap;" && !java.lang.reflect.Modifier.isStatic(it.flags)
+        }).reflect(loader)
+        private val tabRenderer = unique("navigation item renderer",
+            symbols.type(navigation.regular.member.owner).functions.filter { function ->
+                navigation.tabs.name in function.parameters &&
+                    function.calls.distinct().count {
+                        it.parameters == listOf(navigation.tabs.name) && it.returns.startsWith("Lcom/x/icons/")
+                    } == 2
+            })
+        private val icons = tabRenderer.calls.distinct().filter {
+            it.parameters == listOf(navigation.tabs.name) && it.returns.startsWith("Lcom/x/icons/")
+        }
+        private val title = unique("navigation title", tabRenderer.calls.distinct().filter {
+            it.parameters == listOf(navigation.tabs.name) && it.returns == "I"
+        }).reflect(loader)
+        private val filled = icons.first().reflect(loader)
+        private val outline = icons.last().reflect(loader)
+        private val drawable = unique("navigation drawable", resolveType(icons.first().returns, loader)
+            .declaredFields.filter { it.type == Int::class.javaPrimitiveType &&
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) }).apply { isAccessible = true }
+        private val badge = unique("navigation badge", tabRenderer.parameters.distinct().mapNotNull(symbols.types::get)
+            .filter { type -> type.functions.any {
+                it.member.name == "<init>" && it.parameters == listOf("I", "Z")
+            } })
+        private val count = unique("navigation badge count", badge.properties.filter { it.type == "I" })
+            .reflect(loader)
+        private val idleUpload = resolveType(unique("idle upload", symbols.types.values.filter { type ->
+            val uploadType = navigation.regular.parameters[4]
+            (type.parent == uploadType || uploadType in type.interfaces) &&
+                type.properties.any { it.type == type.name && java.lang.reflect.Modifier.isStatic(it.flags) } &&
+                type.properties.none { !java.lang.reflect.Modifier.isStatic(it.flags) }
+        }).name, loader)
+        private val function1 = resolveType(TwitterDexSymbols.FUNCTION1, loader)
+        val click = function1.getMethod("invoke", Any::class.java)
+        val observer get() = runtime.observer
+        val empty get() = runtime.empty
+        val start get() = runtime.start
+        val end get() = runtime.end
+        val remembered get() = runtime.remembered
+        val remember get() = runtime.remember
+        val newState get() = runtime.newState
+        val readState get() = runtime.readState
+        val writeState get() = runtime.writeState
+        private val valueReaders = mutableMapOf<Class<*>, Method>()
+        fun value(state: Any): Any? = valueReaders.getOrPut(state.javaClass) {
+            state.javaClass.getMethod("getValue")
+        }.invoke(state)
 
         fun updateAppearance(slot: Slot, currentComposer: Any) {
-            val consumeLocal = consume
-            if (slot.activity?.get() == null && contextLocal != null && consumeLocal != null) {
-                var context = runCatching { consumeLocal.invoke(currentComposer, contextLocal) as? Context }.getOrNull()
-                while (context is ContextWrapper && context !is Activity) {
-                    val base = context.baseContext
-                    if (base === context) break
-                    context = base
-                }
-                if (context is Activity) {
-                    slot.activity = WeakReference(context)
-                    binding?.schedule()
-                }
+            if (slot.activity?.get() == null) {
+                binding?.activity?.let { slot.activity = WeakReference(it) }
             }
-            val value = runCatching { (theme?.invoke(null, currentComposer) as? Enum<*>)?.name }.getOrNull()
+            val value = runCatching { (runtime.theme?.invoke(null, currentComposer) as? Enum<*>)?.name }.getOrNull()
             val night = when (value) {
                 "STANDARD" -> false
                 "DIM", "LIGHTS_OUT" -> true
@@ -386,17 +342,22 @@ internal object TwitterHomeBar {
             }
         }
 
-        fun model(target: Any): Model? {
-            if (hiddenArg.getBoolean(target) || !idleUpload.isInstance(uploadArg.get(target))) return null
-            return model(landingArg.get(target), selectedArg.get(target), clickArg.get(target))
+        fun idle(value: Any?) = idleUpload.isInstance(value)
+
+        fun captureRegular(target: Any, args: List<Any?>) {
+            regularModels[target] = if (args[1] == true || !idle(args[4])) null
+                else model(args[0], args[3], args[lambdaParameters.indexOf(TwitterDexSymbols.FUNCTION1)])
         }
+
+        fun isRegular(target: Any) = regularModels.containsKey(target)
+        fun model(target: Any): Model? = regularModels[target]
 
         fun model(landingValue: Any?, selection: Any?, callback: Any?): Model? {
             val entries = tabs.get(landingValue) as? Map<*, *> ?: return null
             val selected = selection as? Enum<*> ?: return null
-            if (entries.keys.map { (it as? Enum<*>)?.name } != tabNames || selected !in entries.keys) return null
+            if (entries.isEmpty() || selected !in entries.keys) return null
             val items = entries.map { (key, value) ->
-                if (key !is Enum<*> || !tab.isInstance(key) || !badge.isInstance(value)) return null
+                if (key !is Enum<*> || !tab.isInstance(key) || value == null || !count.declaringClass.isInstance(value)) return null
                 Tab(key, title.invoke(null, key) as Int, drawable.getInt(filled.invoke(null, key)),
                     drawable.getInt(outline.invoke(null, key)), count.getInt(value))
             }
@@ -417,60 +378,94 @@ internal object TwitterHomeBar {
         }
     }
 
-    private class CompactApi(private val loader: ClassLoader) {
-        private fun type(name: String) = Class.forName(name, false, loader)
-        private val composer = type("androidx.compose.runtime.Composer")
-        private val composable = type("androidx.compose.runtime.internal.h")
-        private val modifier = type("androidx.compose.ui.Modifier")
-        private val exit = type("androidx.compose.animation.v1")
-        private val tabContent = type("com.x.main.q")
-        private val uploadContent = type("com.x.main.p")
-        private val navContent = type("com.x.ui.common.n3")
-        private val idleUpload = type("com.x.upload.d")
-        private val branch = tabContent.getField("a")
-        private val landing = tabContent.getField("b")
-        private val selected = tabContent.getField("c")
-        private val callback = tabContent.getField("e")
-        private val upload = uploadContent.getField("b")
-        private val key = composable.getField("a")
-        private val block = composable.getField("c")
-        private val int = Int::class.javaPrimitiveType!!
-        private val bool = Boolean::class.javaPrimitiveType!!
-        val chrome = type("com.x.ui.common.q3").getDeclaredMethod("a", composable,
-            type("dev.chrisbanes.haze.e1"), type("kotlin.jvm.functions.Function1"), modifier,
-            composable, bool, bool, bool, composable, composer, int)
-        val height = type("androidx.compose.animation.core.g").getDeclaredMethod("c", int,
-            type("androidx.compose.animation.core.y"), composer, int, int)
-        val visibility = type("androidx.compose.animation.p").getDeclaredMethod("h",
-            type("androidx.compose.foundation.layout.g0"), bool, modifier, type("androidx.compose.animation.u1"),
-            exit, String::class.java, composable, composer, int, int)
-        val noExit: Any = checkNotNull(exit.getField("b").get(null))
-        val landingChrome: Method = type("com.x.main.n0").declaredMethods.single {
-            it.name == "h" && it.parameterCount == 34 &&
-                it.parameterTypes[0] == type("com.x.main.api.landing.x0") &&
-                it.parameterTypes[11] == type("com.x.navigation.bf") && it.parameterTypes[31] == composer
+    private class CompactApi(loader: ClassLoader, val api: HostApi, symbols: TwitterDexSymbols) {
+        val navigation = api.navigation
+        private val composableType = navigation.regular.parameters[10]
+        private val chromeFunction = unique("compact navigation", navigation.landing.calls.distinct().filter {
+            val parameters = it.parameters
+            parameters.size == 11 && parameters[0] == composableType &&
+                parameters[1].startsWith("Ldev/chrisbanes/haze/") &&
+                parameters[2] == TwitterDexSymbols.FUNCTION1 && parameters[3] == TwitterDexSymbols.MODIFIER &&
+                parameters[4] in listOf(composableType, TwitterDexSymbols.FUNCTION2) &&
+                parameters.subList(5, 8) == listOf("Z", "Z", "Z") &&
+                parameters.takeLast(3) == listOf(composableType, TwitterDexSymbols.COMPOSER, "I")
+        }).let(symbols::function)
+        val chrome = chromeFunction.member.reflect(loader)
+        val height = unique("compact height animation", chromeFunction.calls.distinct().filter {
+            it.owner.startsWith("Landroidx/compose/animation/core/") &&
+                it.parameters.size == 5 && it.parameters[0] == "I" &&
+                it.parameters.takeLast(3) == listOf(TwitterDexSymbols.COMPOSER, "I", "I") &&
+                it.returns.startsWith("Landroidx/compose/")
+        }).reflect(loader)
+        private val visibilityFunction = unique("compact visibility", chromeFunction.calls.distinct().filter {
+            val parameters = it.parameters
+            it.owner.startsWith("Landroidx/compose/animation/") && parameters.size == 10 &&
+                parameters[1] == "Z" && parameters[2] == TwitterDexSymbols.MODIFIER &&
+                parameters[5] == "Ljava/lang/String;" && parameters[6] == composableType &&
+                parameters.takeLast(3) == listOf(TwitterDexSymbols.COMPOSER, "I", "I")
+        })
+        val visibility = visibilityFunction.reflect(loader)
+        private val exitType = symbols.type(visibilityFunction.parameters[4])
+        val noExit: Any = unique("empty exit transition", exitType.properties.filter {
+            it.type == exitType.name && java.lang.reflect.Modifier.isStatic(it.flags)
+        }.mapNotNull { it.reflect(loader).get(null) }.filter { it.toString() == "ExitTransition.None" })
+        private val navContent = resolveType(unique("compact content", chromeFunction.calls.distinct().filter {
+            it.name == "<init>" && it.parameters.size == 5 && it.parameters[0] == "Z" &&
+                it.parameters[1] == chromeFunction.parameters[1] && it.parameters[3] == "F" &&
+                it.parameters[4] == composableType
+        }).owner, loader)
+        private val composable = resolveType(composableType, loader)
+        private val block = unique("composable block", symbols.type(composableType).properties.filter {
+            it.type == "Ljava/lang/Object;"
+        }).reflect(loader)
+        val landingChrome = navigation.landing.member.reflect(loader)
+        private val callbackIndex = navigation.landing.parameters.indexOf(TwitterDexSymbols.FUNCTION1)
+        private val uploadIndex = navigation.landing.parameters.indexOf(navigation.regular.parameters[4])
+        private val nativeChrome = navigation.landing.calls.distinct().filter { call ->
+            call.owner.startsWith("Lcom/x/ui/common/glass/") && call.returns == "V" &&
+                navigation.tabs.name in call.parameters && TwitterDexSymbols.COMPOSER in call.parameters &&
+                TwitterDexSymbols.MODIFIER in call.parameters
+        }.singleOrNull()
+        private val route = runCatching {
+            val native = checkNotNull(nativeChrome) { "X native glass navigation entry is not unique" }
+            val route = unique("native glass navigation route", navigation.landing.routes.filter {
+                (native in it.zeroOnly && chromeFunction.member in it.nonzeroOnly) ||
+                    (native in it.nonzeroOnly && chromeFunction.member in it.zeroOnly)
+            })
+            val index = route.parameterIndex
+            check(navigation.landing.parameters[index] == "Z")
+            val flagsIndex = navigation.composerIndex + 1 + index / 10
+            check(navigation.landing.parameters.getOrNull(flagsIndex) == "I")
+            Triple(index, chromeFunction.member in route.nonzeroOnly, flagsIndex)
+        }.onFailure { LiquidGlassModule.logErr("X native glass route unresolved; retaining native branch", it) }
+            .getOrNull()
+        private var routeLogged = false
+
+        fun route(args: Array<Any?>): Boolean {
+            val (index, value, flagsIndex) = route ?: return false
+            if (!GlassConfig.enabled || args[index] == value) return false
+            args[index] = value
+            args[flagsIndex] = ((args[flagsIndex] as Int) and (0xe shl (index % 10 * 3)).inv()) or 1
+            if (!routeLogged) {
+                routeLogged = true
+                LiquidGlassModule.log(Log.INFO, "X native glass navigation routed to tracked container; parameter=$index")
+            }
+            return true
         }
 
-        fun tabBlock(value: Any?): Any? = composableBlock(value, 0x031d8056, tabContent)
-            ?.takeIf { branch.getByte(it).toInt() == 0 }
-
-        fun model(api: HostApi, target: Any, uploadValue: Any?): Model? {
-            val uploadBlock = composableBlock(uploadValue, 0xacff7c7a.toInt(), uploadContent) ?: return null
-            if (!idleUpload.isInstance(upload.get(uploadBlock))) return null
-            return api.model(landing.get(target), selected.get(target), callback.get(target))
+        fun model(args: List<Any?>): Model? {
+            if (!api.idle(args[uploadIndex])) return null
+            return api.model(args[0], args[navigation.selectedIndex], args[callbackIndex])
         }
 
-        fun isNavigation(value: Any?): Boolean = composableBlock(value, 0x083c6017, navContent) != null
-
-        private fun composableBlock(value: Any?, expectedKey: Int, expectedType: Class<*>): Any? {
-            if (!composable.isInstance(value) || key.getInt(value) != expectedKey) return null
-            return block.get(value)?.takeIf(expectedType::isInstance)
-        }
+        fun isNavigation(value: Any?): Boolean = composable.isInstance(value) &&
+            navContent.isInstance(block.get(value))
     }
 
-    private fun installCompact(loader: ClassLoader, api: HostApi) {
-        val compact = CompactApi(loader)
+    private fun installCompact(loader: ClassLoader, api: HostApi, symbols: TwitterDexSymbols) {
+        val compact = CompactApi(loader, api, symbols)
         val activePass = ThreadLocal<CompactPass>()
+        val landingPass = ThreadLocal<Pair<Any, Model?>>()
         val slotsByComposer = WeakHashMap<Any, WeakReference<Slot>>()
         fun syncSkippedLayout(composer: Any, model: Model?) {
             val existing = slotsByComposer[composer]?.get() ?: return
@@ -535,9 +530,10 @@ internal object TwitterHomeBar {
         var logged = false
         LiquidGlassModule.hookIntercept(compact.chrome) { chain ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
-            val target = compact.tabBlock(chain.args[0]) ?: return@hookIntercept chain.proceed()
+            val landing = landingPass.get() ?: return@hookIntercept chain.proceed()
             val composer = chain.args[9] ?: return@hookIntercept chain.proceed()
-            val model = runCatching { compact.model(api, target, chain.args[4]) }.getOrNull()
+            if (composer !== landing.first) return@hookIntercept chain.proceed()
+            val model = landing.second
             if (!logged) {
                 logged = true
                 LiquidGlassModule.log(Log.INFO, "X 56dp navigation matched; model=${if (model != null) "ready" else "unavailable"}")
@@ -553,58 +549,74 @@ internal object TwitterHomeBar {
                 if (previous == null) activePass.remove() else activePass.set(previous)
             }
         }
-        LiquidGlassModule.hookAfter(compact.landingChrome) { chain ->
-            if (Looper.myLooper() != Looper.getMainLooper() || chain.args[4] == true) return@hookAfter
-            val composer = chain.args[31] ?: return@hookAfter
-            val existing = slotsByComposer[composer]?.get() ?: return@hookAfter
-            val model = existing.model ?: return@hookAfter
-            val selection = chain.args[11] as? Enum<*> ?: return@hookAfter
-            if (model.selected != selection && model.tabs.any { it.value == selection }) {
-                syncSkippedLayout(composer, model.copy(selected = selection))
+        LiquidGlassModule.hookIntercept(compact.landingChrome) { chain ->
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+            val composer = chain.args[compact.navigation.composerIndex] ?: return@hookIntercept chain.proceed()
+            val model = runCatching { compact.model(chain.args) }
+                .onFailure { LiquidGlassModule.logErr("X landing navigation model rejected", it) }.getOrNull()
+            val previous = landingPass.get()
+            landingPass.set(composer to model)
+            try {
+                val args: Array<Any?> = chain.args.toTypedArray()
+                val changed = compact.route(args)
+                (if (changed) chain.proceed(args) else chain.proceed()).also { syncSkippedLayout(composer, model) }
+            } finally {
+                if (previous == null) landingPass.remove() else landingPass.set(previous)
             }
         }
     }
 
-    @JvmStatic fun install(loader: ClassLoader) {
+    @JvmStatic fun install(loader: ClassLoader, applicationInfo: ApplicationInfo) {
         try {
-            val api = HostApi(loader)
-            runCatching { GrokInput(loader, api).also { it.install() } }
+            val started = SystemClock.uptimeMillis()
+            val symbols = TwitterDexSymbols.read(listOf(applicationInfo.sourceDir) +
+                applicationInfo.splitSourceDirs.orEmpty())
+            val api = HostApi(loader, symbols)
+            LiquidGlassModule.log(Log.INFO, "X dynamic navigation resolved: regular=" +
+                api.chrome.toGenericString() + " landing=" + api.navigation.landing.member +
+                " selectedIndex=" + api.navigation.selectedIndex +
+                " composerIndex=" + api.navigation.composerIndex +
+                " elapsedMs=" + (SystemClock.uptimeMillis() - started))
+            runCatching { GrokInput(loader, api, symbols).also { it.install() } }
                 .onSuccess { grokInput = it }
                 .onFailure { LiquidGlassModule.logErr("X Grok input hook unavailable", it) }
-            TwitterPublishGlass.install(loader)
-            runCatching { installDrawer(loader) }
+            TwitterPublishGlass.install(loader, symbols, api.runtime)
+            runCatching { installDrawer(loader, api, symbols) }
                 .onFailure { LiquidGlassModule.logErr("X drawer state unavailable", it) }
-            runCatching { PostDetail(loader).also { it.install() } }
+            runCatching { PostDetail(loader, symbols, TwitterLayoutSymbols(symbols, loader)).also { it.install() } }
                 .onSuccess { postDetail = it }
                 .onFailure { LiquidGlassModule.logErr("X PostDetail hook unavailable", it) }
             try {
-                installCompact(loader, api)
+                installCompact(loader, api, symbols)
             } catch (error: Throwable) {
                 LiquidGlassModule.logErr("X 56dp navigation hook unavailable; keeping native", error)
+            }
+            LiquidGlassModule.hookAfter(api.newRegular) { chain ->
+                chain.thisObject?.let { target ->
+                    runCatching { api.captureRegular(target, chain.args) }
+                        .onFailure { LiquidGlassModule.logErr("X navigation lambda model rejected", it) }
+                }
             }
             val activePass = ThreadLocal<ChromePass>()
             LiquidGlassModule.hookIntercept(api.chrome) { chain ->
                 val pass = activePass.get()
                 if (pass == null || pass.seen || pass.composer !== chain.args[11]) {
-                    chain.proceed()
-                } else {
-                    pass.seen = true
-                    if (!pass.hide || chain.args[5] != false) chain.proceed()
-                    else {
-                        val args = chain.args.toTypedArray()
-                        args[1] = true
-                        chain.proceed(args).also { pass.hidden = true }
-                    }
-                }
-            }
-            LiquidGlassModule.hookIntercept(api.invoke) { chain ->
-                val target = chain.thisObject
-                if (target == null || Looper.myLooper() != Looper.getMainLooper() || !api.isRegular(target)) {
                     return@hookIntercept chain.proceed()
                 }
+                pass.seen = true
+                if (!pass.hide || chain.args[5] != false) return@hookIntercept chain.proceed()
+                val args = chain.args.toTypedArray()
+                args[1] = true
+                args[12] = ((args[12] as Int) and 0x70.inv()) or 1
+                chain.proceed(args).also { pass.hidden = true }
+            }
+            LiquidGlassModule.hookIntercept(api.invoke) { chain ->
+                if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+                val target = chain.thisObject ?: return@hookIntercept chain.proceed()
+                if (!api.isRegular(target)) return@hookIntercept chain.proceed()
                 val composer = chain.args[0] ?: return@hookIntercept chain.proceed()
                 val flags = chain.args[1] as Int
-                val model = runCatching { api.model(target) }.getOrNull()
+                val model = api.model(target)
                 api.start.invoke(composer, SLOT_GROUP)
                 try {
                     val existing = api.remembered.invoke(composer)
@@ -638,12 +650,20 @@ internal object TwitterHomeBar {
         }
     }
 
-    private fun installDrawer(loader: ClassLoader) {
-        val state = loader.loadClass("com.x.main.drawer.e0")
-        val method = loader.loadClass("com.x.main.n0").getDeclaredMethod("d", state,
-            loader.loadClass("androidx.compose.runtime.Composer"), Int::class.javaPrimitiveType!!)
-        drawerIsOpen = state.getMethod("isOpen")
-        LiquidGlassModule.hookAfter(method) { chain ->
+    private fun installDrawer(loader: ClassLoader, api: HostApi, symbols: TwitterDexSymbols) {
+        val owner = symbols.type(api.navigation.regular.member.owner)
+        val method = unique("drawer state observer", owner.functions.filter { function ->
+            val parameters = function.parameters
+            function.isStatic && parameters.size == 3 &&
+                parameters.takeLast(2) == listOf(TwitterDexSymbols.COMPOSER, "I") &&
+                symbols.types[parameters[0]]?.functions?.any {
+                    it.member.name == "isOpen" && it.parameters.isEmpty() && it.returns == "Z"
+                } == true
+        })
+        drawerIsOpen = unique("drawer isOpen", symbols.type(method.parameters[0]).functions.filter {
+            it.member.name == "isOpen" && it.parameters.isEmpty() && it.returns == "Z"
+        }).member.reflect(loader)
+        LiquidGlassModule.hookAfter(method.member.reflect(loader)) { chain ->
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 val next = chain.args[0]
                 if (next != null && drawerState?.get() !== next) {

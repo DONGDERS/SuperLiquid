@@ -263,7 +263,7 @@ public class LiquidGlassModule extends XposedModule {
         // The tab bar bridge needs the app's own classes, so it can only be
         // wired once the app class loader exists.
         if (app == HostApp.TWITTER) {
-            TwitterHomeBar.install(param.getDefaultClassLoader());
+            TwitterHomeBar.install(param.getDefaultClassLoader(), param.getApplicationInfo());
         } else if (app == HostApp.BILIBILI) {
             // Compose bar: the service bridge does its own hooking and later
             // feeds a self-built row through the ordinary installer entry.
