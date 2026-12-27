@@ -323,8 +323,9 @@ internal object TwitterPublishGlass {
         }
     }
 
-    class Binding(private val root: FrameLayout, private val page: ViewGroup,
+    class Binding(private val root: FrameLayout, private val window: TwitterGlassOverlay, private val page: ViewGroup,
         private val action: Action, night: Boolean, private val extreme: Boolean) {
+        private val overlay = window.content
         private val origin = IntArray(2)
         private val density = root.resources.displayMetrics.density
         private var targets = emptySet<Slot>()
@@ -338,7 +339,6 @@ internal object TwitterPublishGlass {
         private var hideRequestedAt = 0L
         private var missingLogged = false
         private var dark = night
-        private var sampling = true
         private var active = false
         private val longPressAction = Runnable { forwardLongPress() }
         private val forwardTap = Runnable {
@@ -366,10 +366,9 @@ internal object TwitterPublishGlass {
             standard?.icon()?.setColorFilter(iconColor(), PorterDuff.Mode.SRC_ATOP)
         }
 
-        fun setSamplingEnabled(enabled: Boolean) {
-            sampling = enabled
-            panel?.setSamplingEnabled(enabled)
-            standard?.panel()?.setSamplingEnabled(enabled)
+        fun refreshBackdrop() {
+            panel?.refreshBackdrop()
+            standard?.panel()?.invalidate()
         }
 
         fun setActive(enabled: Boolean) {
@@ -379,7 +378,7 @@ internal object TwitterPublishGlass {
         }
 
         fun update() {
-            if (!active || failed) return
+            if (!active || failed || !root.hasWindowFocus() || !window.isAligned()) return
             try {
                 root.getLocationInWindow(origin)
                 val candidates = slots.values.mapNotNull { candidate ->
@@ -395,8 +394,8 @@ internal object TwitterPublishGlass {
                     candidate to bounds
                 }
                 val target = candidates.maxByOrNull { it.first.placement }
-                if (target == null || !root.hasWindowFocus() || !page.isShown) {
-                    if (!missingLogged && action == Action.MESSAGE && root.hasWindowFocus() && page.isShown) {
+                if (target == null || !page.isShown) {
+                    if (!missingLogged && action == Action.MESSAGE && page.isShown) {
                         missingLogged = true
                         LiquidGlassModule.log(Log.INFO, "X MESSAGE awaiting native button position")
                     }
@@ -481,7 +480,6 @@ internal object TwitterPublishGlass {
                 GlasmioPanel(root.context, page, dark, {}, { fail("renderer failed", it) },
                     onAdd = forwardTap, actionDrawOutsetPx = outset, actionLabel = label).also {
                     it.setActionDrawable(artwork)
-                    it.setSamplingEnabled(sampling)
                     panel = it
                 }
             } else {
@@ -490,13 +488,12 @@ internal object TwitterPublishGlass {
                     if (action == Action.POST) View.OnLongClickListener { forwardLongPress() } else null))
                 val glass = checkNotNull(shared.panel())
                 check(glass.isRenderingSupported())
-                glass.setSamplingEnabled(sampling)
                 shared.host().syncExternalTheme(dark)
                 standard = shared
                 shared.host()
             }
             layer.addView(button, FrameLayout.LayoutParams(-1, -1))
-            root.addView(layer, FrameLayout.LayoutParams(1, 1))
+            overlay.addView(layer, FrameLayout.LayoutParams(1, 1))
             return layer
         }
 
@@ -542,9 +539,10 @@ internal object TwitterPublishGlass {
         }
 
         fun close() {
+            active = false
             if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
             release()
-            mount?.let(root::removeView)
+            mount?.let(overlay::removeView)
             mount = null
             panel = null
             standard = null

@@ -490,6 +490,12 @@ final class LiquidGlassInstaller {
             if (this == sPositionedTabs && glass != null) glass.invalidate();
         }
 
+        void refreshBackdrop() {
+            if (this != sPositionedTabs) return;
+            refresh();
+            if (sDropletRef.get() instanceof DropletPanel droplet) droplet.invalidate();
+        }
+
         void close() {
             if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(selectionWatcher);
             host.detach();

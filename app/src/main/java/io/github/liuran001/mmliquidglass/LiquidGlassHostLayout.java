@@ -618,6 +618,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private void capture() {
         try {
             mCapturing = true;
+            if (Backdrop.hasReadOnlyPixelSource(mSampleRoot)) return;
             if (!mExternalTheme) mThemeProbe.request();
             if (usesExtremePanel() || mTuner != null) {
                 // The active panel records the pages itself; no bitmaps needed.

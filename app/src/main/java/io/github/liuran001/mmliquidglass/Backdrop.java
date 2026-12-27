@@ -63,6 +63,17 @@ final class Backdrop {
         else PIXEL_SOURCES.put(pager, source);
     }
 
+    private static final Map<ViewGroup, PixelSource> READ_ONLY_PIXEL_SOURCES = new WeakHashMap<>();
+
+    static void setReadOnlyPixelSource(ViewGroup pager, PixelSource source) {
+        if (source == null) READ_ONLY_PIXEL_SOURCES.remove(pager);
+        else READ_ONLY_PIXEL_SOURCES.put(pager, source);
+    }
+
+    static boolean hasReadOnlyPixelSource(ViewGroup pager) {
+        return READ_ONLY_PIXEL_SOURCES.containsKey(pager);
+    }
+
     private enum CapturePath { DISPLAY_LIST, ANIMATED_REDRAW, PAGE_REDRAW, PAGER_REDRAW }
     private static final int MAX_CAPTURE_TRACE_SAMPLES = 4;
     private static final long CAPTURE_TRACE_INTERVAL_MS = 64;
@@ -159,6 +170,11 @@ final class Backdrop {
         if (Math.abs(contentScale - 1f) > 0.001f) {
             c.scale(contentScale, contentScale,
                     width * 0.5f, height * 0.5f);
+        }
+        PixelSource readOnly = READ_ONLY_PIXEL_SOURCES.get(pager);
+        if (readOnly != null) {
+            readOnly.draw(c, left, top, width, height, source);
+            return;
         }
         PixelSource pixels = PIXEL_SOURCES.get(pager);
         if (pixels != null && pixels.draw(c, left, top, width, height, source)) return;

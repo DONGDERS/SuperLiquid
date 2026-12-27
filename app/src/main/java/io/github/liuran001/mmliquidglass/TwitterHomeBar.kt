@@ -14,8 +14,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.SurfaceView
-import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -38,7 +36,6 @@ internal object TwitterHomeBar {
     private const val APPEARANCE_GROUP = 0x32580003
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
-    private const val VIDEO_SAMPLING_QUIET_MS = 1500L
     private const val GROK_GLASS_GAP_DP = 8f
     private const val WARMUP_ALPHA = 1f / 255f
     private const val ACCENT = 0xff1d9bf0.toInt()
@@ -791,52 +788,12 @@ internal object TwitterHomeBar {
         private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { schedule() }
         private var drawerOpen = false
         private var postDetailVisible = false
-        private val videoBounds = Rect()
-        private var videoSeenAt = 0L
-        private var lastVideoBlocker: String? = null
-
-        private fun videoSamplingBlocker(page: ViewGroup): String? {
-            val now = SystemClock.uptimeMillis()
-            if (page.isShown && page.windowVisibility == View.VISIBLE) {
-                findVideoSamplingBlocker(page)?.let { blocker ->
-                    videoSeenAt = now
-                    lastVideoBlocker = blocker
-                }
-            }
-            return lastVideoBlocker?.takeIf { now - videoSeenAt < VIDEO_SAMPLING_QUIET_MS }
-        }
-
-        private fun findVideoSamplingBlocker(view: View): String? {
-            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return null
-            return when (view) {
-                is SurfaceView -> when {
-                    !isVideoInViewport(view) -> null
-                    view.holder.surface.isValid -> "visible SurfaceView"
-                    else -> "visible SurfaceView awaiting surface"
-                }
-                is TextureView -> when {
-                    !isVideoInViewport(view) -> null
-                    view.isAvailable -> "visible TextureView"
-                    else -> "visible TextureView awaiting surface"
-                }
-                is ViewGroup -> {
-                    for (index in 0 until view.childCount) {
-                        findVideoSamplingBlocker(view.getChildAt(index))?.let { return it }
-                    }
-                    null
-                }
-                else -> null
-            }
-        }
-
-        private fun isVideoInViewport(view: View) = view.isAttachedToWindow && view.getGlobalVisibleRect(videoBounds)
-
         private val screenGuard = ViewTreeObserver.OnPreDrawListener {
             if (resumed) {
                 updateDrawer()
                 updatePostDetail()
             }
-            dock?.updateVideoSampling()
+            dock?.onHostFrame()
             true
         }
         private val pulse = object : Runnable {
@@ -869,6 +826,7 @@ internal object TwitterHomeBar {
             resumed = false
             redrawStartedAt = null
             main.removeCallbacks(pulse)
+            dock?.pauseSampling()
             if (canRetainHandoff()) {
                 trace("activity paused; retaining confirmed handoff")
             } else {
@@ -930,6 +888,7 @@ internal object TwitterHomeBar {
 
         private fun update() {
             if (!isInteractive()) {
+                dock?.pauseSampling()
                 if (canRetainHandoff()) {
                     trace("waiting: X window not focused; retaining confirmed handoff")
                 } else {
@@ -999,12 +958,12 @@ internal object TwitterHomeBar {
                     report("renderer awaiting redraw; retaining existing handoff")
                 }
                 if (now - since >= DRAW_TIMEOUT_MS) {
-                    fallback("renderer redraw timed out; native restored")
+                    fallback(current.drawTimeout("renderer redraw timed out; native restored"))
                     return
                 }
                 current.requestRedraw()
             } else if (now - current.createdAt >= DRAW_TIMEOUT_MS) {
-                fallback("renderer never became ready; native kept")
+                fallback(current.drawTimeout("renderer never became ready; native kept"))
                 return
             }
             val hidden = (drawn || rendererDrawn) && next.requested && next.isHidden
@@ -1159,6 +1118,7 @@ internal object TwitterHomeBar {
             private val ownerActivity = owner.activity
             private val context = root.context
             private val density = context.resources.displayMetrics.density
+            private val overlay = TwitterGlassOverlay(ownerActivity, root, owner::isInteractive)
             val extreme = GlassConfig.extremePerformance
             private var interactive = false
             private val mount = object : FrameLayout(context) {
@@ -1178,20 +1138,30 @@ internal object TwitterHomeBar {
             private var standard: LiquidGlassInstaller.StandardTabBinding? = null
             private var glasmio: GlasmioNavigationInstaller? = null
             private val actions = mutableMapOf<TwitterPublishGlass.Action, TwitterPublishGlass.Binding>()
-            private val samplingGuard = java.util.function.BooleanSupplier { owner.videoSamplingBlocker(page) == null }
-            private var sampling = true
+            private val pixels = WindowPixelBackdrop(ownerActivity.window, ::refreshBackdrop)
             private var installed = false
+            private var selected: Enum<*>? = null
+            private var lastNight: Boolean? = null
 
-            init { Backdrop.setSamplingGuard(page, samplingGuard) }
+            init { Backdrop.setReadOnlyPixelSource(page, pixels) }
 
             private fun dp(value: Number) = (value.toFloat() * density).roundToInt()
 
             fun update(model: Model, refresh: Boolean, night: Boolean) {
+                val moved = overlay.sync()
+                if (moved || refresh || selected != model.selected || lastNight != night) {
+                    selected = model.selected
+                    lastNight = night
+                    pixels.reset()
+                }
                 model.tabs.forEach { tab -> cells.getValue(tab.value).update(tab.badge, tab.value == model.selected, night) }
                 if (!installed) {
                     setPresented(false)
-                    root.addView(mount, FrameLayout.LayoutParams(-1, -1))
-                    mount.addView(lane, FrameLayout.LayoutParams(1, -1))
+                    if (mount.parent == null) {
+                        overlay.content.addView(mount, FrameLayout.LayoutParams(-1, -1))
+                        mount.addView(lane, FrameLayout.LayoutParams(1, -1))
+                    }
+                    if (!lane.isAttachedToWindow) return
                     if (extreme) {
                         row.alpha = 0f
                         row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -1238,26 +1208,23 @@ internal object TwitterHomeBar {
                     val left = ((laneWidth - width) / 2 + offsetX).coerceIn(0, laneWidth - width)
                     standard?.layout(left, root.height - height - bottom, width, height, night)
                 }
-                updateVideoSampling()
             }
 
-            fun updateVideoSampling() {
-                val blocker = owner.videoSamplingBlocker(page)
-                val enabled = blocker == null
-                glasmio?.setSamplingEnabled(enabled)
-                if (enabled != sampling) {
-                    sampling = enabled
-                    standard?.setSamplingEnabled(enabled)
-                    actions.values.forEach { it.setSamplingEnabled(enabled) }
-                    val mode = if (extreme) "Glasmio" else "standard"
-                    LiquidGlassModule.log(Log.INFO, if (enabled)
-                        "X dock background sampling resumed: no visible video surface for ${VIDEO_SAMPLING_QUIET_MS}ms; mode=$mode"
-                    else "X dock background sampling paused: $blocker in capture source; mode=$mode")
-                }
+            fun onHostFrame() {
+                if (owner.isInteractive()) pixels.onHostFrame()
+                else pauseSampling()
             }
 
-            fun topInWindow(): Float? = standard?.topInWindow()
-                ?: (glasmio?.activePanel() as? GlasmioPanel)?.navigationTopInWindow()
+            fun pauseSampling() { pixels.setActive(false) }
+
+            private fun refreshBackdrop() {
+                standard?.refreshBackdrop()
+                (glasmio?.activePanel() as? GlasmioPanel)?.refreshBackdrop()
+                actions.values.forEach { it.refreshBackdrop() }
+            }
+
+            fun topInWindow(): Float? = (standard?.topInWindow()
+                ?: (glasmio?.activePanel() as? GlasmioPanel)?.navigationTopInWindow())?.let(overlay::toHostWindowY)
 
             fun setCompact(compact: Boolean) {
                 (glasmio?.activePanel() as? GlasmioPanel)?.setNativeCompact(compact)
@@ -1269,18 +1236,21 @@ internal object TwitterHomeBar {
                 if (mount.alpha != alpha) mount.alpha = alpha
                 mount.importantForAccessibility = if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                if (concealed) clearAction()
+                if (concealed) {
+                    pixels.setActive(false)
+                    clearAction()
+                }
             }
 
             fun updateAction(kind: TwitterPublishGlass.Action?, night: Boolean) {
+                pixels.setActive(interactive || (installed && kind != null))
                 actions.forEach { (action, binding) -> binding.setActive(action == kind) }
-                if (kind == null) return
+                if (!installed || kind == null) return
                 val action = actions.getOrPut(kind) {
-                    TwitterPublishGlass.Binding(root, page, kind, night, extreme)
+                    TwitterPublishGlass.Binding(root, overlay, page, kind, night, extreme)
                 }
                 action.setActive(true)
                 action.setNight(night)
-                action.setSamplingEnabled(sampling)
                 action.update()
             }
 
@@ -1289,9 +1259,12 @@ internal object TwitterHomeBar {
                 actions.clear()
             }
 
-            fun drawn(): Boolean = if (extreme) {
+            fun drawn(): Boolean = overlay.isAligned() && if (extreme) {
                 (glasmio?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
             } else standard?.hasDrawn() == true
+
+            fun drawTimeout(reason: String): String = if (overlay.isAligned()) reason
+                else "X glass window not aligned; " + reason
 
             fun requestRedraw() {
                 standard?.refresh()
@@ -1301,11 +1274,18 @@ internal object TwitterHomeBar {
             fun failed(): Boolean = if (extreme) glasmio?.hasFailed() == true else standard?.isFailed() == true
 
             fun close() {
-                clearAction()
-                standard?.close()
-                glasmio?.close()
-                root.removeView(mount)
-                Backdrop.setSamplingGuard(page, null)
+                pixels.close()
+                try {
+                    clearAction()
+                    standard?.close()
+                    glasmio?.close()
+                } finally {
+                    try {
+                        overlay.close()
+                    } finally {
+                        Backdrop.setReadOnlyPixelSource(page, null)
+                    }
+                }
             }
         }
     }
