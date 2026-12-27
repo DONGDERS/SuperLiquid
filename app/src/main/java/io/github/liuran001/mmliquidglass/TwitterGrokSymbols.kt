@@ -58,8 +58,8 @@ internal class TwitterGrokSymbols(symbols: TwitterDexSymbols, loader: ClassLoade
         it.type == "Z" && !Modifier.isStatic(it.flags)
     }).reflect(loader)
     private val values = unique("PaddingValues implementation", symbols.types.values.toList().filter { type ->
-        type.functions.any { "PaddingValues(start=" in it.strings } &&
-            type.functions.any { it.member.name == "<init>" && it.parameters == List(4) { "F" } }
+        type.functions.any { it.member.name == "<init>" && it.parameters == List(4) { "F" } } &&
+            type.functions.any { "PaddingValues(start=" in it.strings }
     })
     val paddingValues = resolveType(unique("PaddingValues interface", values.interfaces), loader)
     val bottomMethod = run {

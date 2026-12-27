@@ -10,8 +10,8 @@ import java.lang.reflect.Modifier
 internal class TwitterLayoutSymbols(symbols: TwitterDexSymbols, loader: ClassLoader) {
     private val rect = unique("layout Rect", symbols.types.values.filter { type ->
         type.name.startsWith("Landroidx/compose/ui/geometry/") &&
-            type.functions.any { "Rect.fromLTRB(" in it.strings } &&
-            type.functions.any { it.member.name == "<init>" && it.parameters == List(4) { "F" } }
+            type.functions.any { it.member.name == "<init>" && it.parameters == List(4) { "F" } } &&
+            type.functions.any { "Rect.fromLTRB(" in it.strings }
     })
     private val coordinate = unique("layout coordinates", symbols.types.values.filter { type ->
         Modifier.isInterface(type.flags) && type.functions.any {
@@ -30,8 +30,8 @@ internal class TwitterLayoutSymbols(symbols: TwitterDexSymbols, loader: ClassLoa
             } }
     }).member.reflect(loader)
     private val attached = unique("layout isAttached", symbols.functions().filter { function ->
-        coordinate.name in symbols.type(function.member.owner).interfaces &&
-            function.parameters == listOf(coordinate.name, "Z") && function.returns == rect.name &&
+        function.parameters == listOf(coordinate.name, "Z") && function.returns == rect.name &&
+            coordinate.name in symbols.type(function.member.owner).interfaces &&
             function.strings.any { it.contains("is not attached") }
     }.flatMap { it.calls }.distinct().filter {
         it.owner == coordinate.name && it.parameters.isEmpty() && it.returns == "Z"

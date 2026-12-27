@@ -67,7 +67,7 @@ internal object TwitterActionSymbols {
                 parameters.first().startsWith("Lcom/x/dm/convlist/") &&
                 parameters.drop(1) == listOf(FUNCTION0, MODIFIER, COMPOSER, "I")
         }
-        val entries = symbols.functions().filter { matches(it.member) && it.isStatic } +
+        val entries = symbols.functions().filter { matches(it.member) && it.isStatic }.toList() +
             symbols.referenced(listOf("Lcom/x/dm/convlist/"), ::matches).filter { it.isStatic }
         if (entries.isEmpty()) return null
         return unique("new-message box", entries.distinctBy { it.member })

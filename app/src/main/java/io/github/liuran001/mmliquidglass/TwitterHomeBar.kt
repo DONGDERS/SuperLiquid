@@ -59,6 +59,8 @@ internal object TwitterHomeBar {
     }
     private class CompactPass(val composer: Any, val model: Model?) {
         var slot: Slot? = null
+        var checkedSkipping = false
+        var heightSeen = false
         var hide = false
     }
 
@@ -103,9 +105,9 @@ internal object TwitterHomeBar {
         }
     }
 
-    private class GrokInput(private val loader: ClassLoader, private val api: HostApi, symbols: TwitterDexSymbols) {
+    private class GrokInput(private val loader: ClassLoader, private val api: HostApi, symbols: TwitterDexSymbols,
+                            private val layout: TwitterLayoutSymbols) {
         private val grok = TwitterGrokSymbols(symbols, loader)
-        private val layout = TwitterLayoutSymbols(symbols, loader)
         private val callbackType = layout.callbackType
         private val unit = layout.unit
         private val scope = ThreadLocal<Any>()
@@ -223,9 +225,10 @@ internal object TwitterHomeBar {
         var hostVisible = true
         var hostPasses = 0
         var suppressionPasses = 0
+        var appliedRevision: Int? = null
         val offset: Int? get() = compactHeight?.let { (api.value(it) as Number).toInt() }
         val isHidden: Boolean get() = suppressed && (keepNativeReserve || (offset ?: 0) == 0)
-        private val revision: Int get() = api.readState.invoke(state) as Int
+        val revision: Int get() = api.readState.invoke(state) as Int
         val requested: Boolean get() = (revision and 1) == 1
 
         fun request(hide: Boolean) {
@@ -392,7 +395,15 @@ internal object TwitterHomeBar {
                 parameters.takeLast(3) == listOf(composableType, TwitterDexSymbols.COMPOSER, "I")
         }).let(symbols::function)
         val chrome = chromeFunction.member.reflect(loader)
-        val height = unique("compact height animation", chromeFunction.calls.distinct().filter {
+        private val restart = symbols.compactRestart(chromeFunction, navigation.composer.name)
+        val startRestart = restart.start.reflect(loader)
+        val shouldExecute = restart.gate?.reflect(loader)
+        private val restartFactory = restart.constructor
+        private val restartType = resolveType(restartFactory.owner, loader)
+        val newRestart = restartType.getDeclaredConstructor(*restartFactory.parameters.map { resolveType(it, loader) }
+            .toTypedArray()).apply { isAccessible = true }
+        val restartInvoke = restart.invoke.reflect(loader)
+        val height = unique("compact height animation", chromeFunction.calls.filter {
             it.owner.startsWith("Landroidx/compose/animation/core/") &&
                 it.parameters.size == 5 && it.parameters[0] == "I" &&
                 it.parameters.takeLast(3) == listOf(TwitterDexSymbols.COMPOSER, "I", "I") &&
@@ -467,7 +478,10 @@ internal object TwitterHomeBar {
         val compact = CompactApi(loader, api, symbols)
         val activePass = ThreadLocal<CompactPass>()
         val landingPass = ThreadLocal<Pair<Any, Model?>>()
+        val restartPass = ThreadLocal<Pair<Any, Slot>>()
         val slotsByComposer = WeakHashMap<Any, WeakReference<Slot>>()
+        val restartOwners = WeakHashMap<Any, WeakReference<Slot>>()
+        var restartLogged = false
         fun syncSkippedLayout(composer: Any, model: Model?) {
             val existing = slotsByComposer[composer]?.get() ?: return
             if (existing !in slots || existing.model == model) return
@@ -479,10 +493,28 @@ internal object TwitterHomeBar {
             }
             binding?.schedule()
         }
-        LiquidGlassModule.hookIntercept(compact.height) { chain ->
-            val pass = activePass.get()
-            if (pass == null || pass.slot != null || pass.composer !== chain.args[2] ||
-                chain.args[3] != 384 || chain.args[4] != 8) return@hookIntercept chain.proceed()
+        LiquidGlassModule.hookAfter(compact.newRestart) { chain ->
+            val target = chain.thisObject ?: return@hookAfter
+            val slot = activePass.get()?.slot ?: return@hookAfter
+            restartOwners[target] = WeakReference(slot)
+        }
+        LiquidGlassModule.hookIntercept(compact.restartInvoke) { chain ->
+            if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
+            val target = chain.thisObject ?: return@hookIntercept chain.proceed()
+            val composer = chain.args[0] ?: return@hookIntercept chain.proceed()
+            val owner = restartOwners[target]?.get()?.takeIf { it in slots } ?: return@hookIntercept chain.proceed()
+            val previous = restartPass.get()
+            restartPass.set(composer to owner)
+            try { chain.proceed() } finally {
+                if (previous == null) restartPass.remove() else restartPass.set(previous)
+            }
+        }
+        LiquidGlassModule.hookIntercept(compact.startRestart) { chain ->
+            val composer = chain.proceed()
+            val pass = activePass.get() ?: return@hookIntercept composer
+            if (pass.slot != null || pass.composer !== chain.thisObject || composer !== pass.composer) {
+                return@hookIntercept composer
+            }
             val slot = api.rememberCompactSlot(pass.composer)
             api.start.invoke(pass.composer, APPEARANCE_GROUP)
             try { api.updateAppearance(slot, pass.composer) } finally { api.end.invoke(pass.composer, false) }
@@ -492,7 +524,30 @@ internal object TwitterHomeBar {
                 slot.model = pass.model
                 binding?.schedule()
             }
-            pass.hide = slot.recordPass(slot.requested && pass.model != null && binding?.canSuppress(slot) == true)
+            val requested = slot.requested
+            pass.hide = requested && pass.model != null && binding?.canSuppress(slot) == true
+            composer
+        }
+        compact.shouldExecute?.let { method ->
+            LiquidGlassModule.hookIntercept(method) { chain ->
+                val pass = activePass.get() ?: return@hookIntercept chain.proceed()
+                val slot = pass.slot ?: return@hookIntercept chain.proceed()
+                if (pass.checkedSkipping || pass.composer !== chain.thisObject) return@hookIntercept chain.proceed()
+                pass.checkedSkipping = true
+                if (slot.appliedRevision == slot.revision && slot.suppressed == pass.hide) {
+                    return@hookIntercept chain.proceed()
+                }
+                val args = chain.args.toTypedArray()
+                args[1] = true
+                chain.proceed(args)
+            }
+        }
+        LiquidGlassModule.hookIntercept(compact.height) { chain ->
+            val pass = activePass.get() ?: return@hookIntercept chain.proceed()
+            val slot = pass.slot ?: return@hookIntercept chain.proceed()
+            if (pass.heightSeen || pass.composer !== chain.args[2]) return@hookIntercept chain.proceed()
+            pass.heightSeen = true
+            slot.recordPass(pass.hide)
             val keepNativeReserve = pass.model?.selected?.name == "GROK"
             if (slot.keepNativeReserve != keepNativeReserve) {
                 slot.keepNativeReserve = keepNativeReserve
@@ -509,7 +564,7 @@ internal object TwitterHomeBar {
         LiquidGlassModule.hookIntercept(compact.visibility) { chain ->
             val pass = activePass.get() ?: return@hookIntercept chain.proceed()
             val slot = pass.slot ?: return@hookIntercept chain.proceed()
-            if (pass.composer !== chain.args[7] || !compact.isNavigation(chain.args[6])) {
+            if (!pass.heightSeen || pass.composer !== chain.args[7] || !compact.isNavigation(chain.args[6])) {
                 return@hookIntercept chain.proceed()
             }
             val hostVisible = chain.args[1] == true
@@ -521,6 +576,7 @@ internal object TwitterHomeBar {
                 args[8] = (args[8] as Int) and (0x30 or 0xe000).inv()
                 chain.proceed(args)
             } else chain.proceed()
+            slot.appliedRevision = slot.revision
             if (slot.suppressed != hide || slot.hostVisible != hostVisible) {
                 slot.suppressed = hide
                 slot.hostVisible = hostVisible
@@ -531,10 +587,15 @@ internal object TwitterHomeBar {
         var logged = false
         LiquidGlassModule.hookIntercept(compact.chrome) { chain ->
             if (Looper.myLooper() != Looper.getMainLooper()) return@hookIntercept chain.proceed()
-            val landing = landingPass.get() ?: return@hookIntercept chain.proceed()
             val composer = chain.args[9] ?: return@hookIntercept chain.proceed()
-            if (composer !== landing.first) return@hookIntercept chain.proceed()
-            val model = landing.second
+            val landing = landingPass.get()?.takeIf { it.first === composer }
+            val restart = restartPass.get()?.takeIf { it.first === composer }
+            if (landing == null && restart == null) return@hookIntercept chain.proceed()
+            val model = if (landing != null) landing.second else restart?.second?.model
+            if (landing == null && !restartLogged) {
+                restartLogged = true
+                LiquidGlassModule.log(Log.INFO, "X 56dp navigation resumed directly from Compose restart callback")
+            }
             if (!logged) {
                 logged = true
                 LiquidGlassModule.log(Log.INFO, "X 56dp navigation matched; model=${if (model != null) "ready" else "unavailable"}")
@@ -568,30 +629,33 @@ internal object TwitterHomeBar {
     }
 
     @JvmStatic fun install(loader: ClassLoader, applicationInfo: ApplicationInfo) {
+        var index: TwitterDexSymbols? = null
         try {
             val started = SystemClock.uptimeMillis()
             val symbols = TwitterDexSymbols.read(listOf(applicationInfo.sourceDir) +
-                applicationInfo.splitSourceDirs.orEmpty())
+                applicationInfo.splitSourceDirs.orEmpty()).also { index = it }
             val api = HostApi(loader, symbols)
             LiquidGlassModule.log(Log.INFO, "X dynamic navigation resolved: regular=" +
                 api.chrome.toGenericString() + " landing=" + api.navigation.landing.member +
                 " selectedIndex=" + api.navigation.selectedIndex +
                 " composerIndex=" + api.navigation.composerIndex +
                 " elapsedMs=" + (SystemClock.uptimeMillis() - started))
-            runCatching { GrokInput(loader, api, symbols).also { it.install() } }
-                .onSuccess { grokInput = it }
-                .onFailure { LiquidGlassModule.logErr("X Grok input hook unavailable", it) }
-            TwitterPublishGlass.install(loader, symbols, api.runtime)
-            runCatching { installDrawer(loader, api, symbols) }
-                .onFailure { LiquidGlassModule.logErr("X drawer state unavailable", it) }
-            runCatching { PostDetail(loader, symbols, TwitterLayoutSymbols(symbols, loader)).also { it.install() } }
-                .onSuccess { postDetail = it }
-                .onFailure { LiquidGlassModule.logErr("X PostDetail hook unavailable", it) }
             try {
                 installCompact(loader, api, symbols)
             } catch (error: Throwable) {
                 LiquidGlassModule.logErr("X 56dp navigation hook unavailable; keeping native", error)
             }
+            val layout = runCatching { TwitterLayoutSymbols(symbols, loader) }
+            runCatching { GrokInput(loader, api, symbols, layout.getOrThrow()).also { it.install() } }
+                .onSuccess { grokInput = it }
+                .onFailure { LiquidGlassModule.logErr("X Grok input hook unavailable", it) }
+            runCatching { TwitterPublishGlass.install(loader, symbols, api.runtime, layout.getOrThrow()) }
+                .onFailure { LiquidGlassModule.logErr("X publish layout unavailable; keeping native", it) }
+            runCatching { installDrawer(loader, api, symbols) }
+                .onFailure { LiquidGlassModule.logErr("X drawer state unavailable", it) }
+            runCatching { PostDetail(loader, symbols, layout.getOrThrow()).also { it.install() } }
+                .onSuccess { postDetail = it }
+                .onFailure { LiquidGlassModule.logErr("X PostDetail hook unavailable", it) }
             LiquidGlassModule.hookAfter(api.newRegular) { chain ->
                 chain.thisObject?.let { target ->
                     runCatching { api.captureRegular(target, chain.args) }
@@ -648,6 +712,8 @@ internal object TwitterHomeBar {
             }
         } catch (error: Throwable) {
             LiquidGlassModule.logErr("X regular navigation hook unavailable; keeping native", error)
+        } finally {
+            index?.releaseIndex()
         }
     }
 

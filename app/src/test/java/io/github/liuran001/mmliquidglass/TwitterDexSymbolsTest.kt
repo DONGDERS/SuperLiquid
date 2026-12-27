@@ -6,10 +6,86 @@ import io.github.liuran001.mmliquidglass.TwitterDexSymbols.Companion.FUNCTION1
 import io.github.liuran001.mmliquidglass.TwitterDexSymbols.Companion.FUNCTION2
 import io.github.liuran001.mmliquidglass.TwitterDexSymbols.Companion.MAP
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.Opcodes
+import org.jf.dexlib2.iface.instruction.Instruction
+import org.jf.dexlib2.immutable.ImmutableClassDef
+import org.jf.dexlib2.immutable.ImmutableDexFile
+import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.ImmutableMethodImplementation
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction21c
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction35c
+import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
+import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.writer.io.MemoryDataStore
+import org.jf.dexlib2.writer.pool.DexPool
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class TwitterDexSymbolsTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+
+    @Test fun apkIndexResolvesCallsAcrossDexEntriesOutsideRootPackages() {
+        val caller = "Lcom/x/main/Fixture;"
+        val callee = "Lmerged/Fixture;"
+        val target = ImmutableMethodReference(callee, "renamed", emptyList<String>(), "V")
+        fun dex(owner: String, name: String, instruction: Instruction): ByteArray {
+            val body = ImmutableMethodImplementation(1,
+                listOf(instruction, ImmutableInstruction10x(Opcode.RETURN_VOID)), emptyList(), emptyList())
+            val method = ImmutableMethod(owner, name, emptyList(), "V", 9, emptySet(), emptySet(), body)
+            val type = ImmutableClassDef(owner, 1, "Ljava/lang/Object;", emptyList(), null, emptyList(),
+                emptyList(), listOf(method))
+            val store = MemoryDataStore()
+            DexPool.writeTo(store, ImmutableDexFile(Opcodes.getDefault(), listOf(type)))
+            return store.data
+        }
+        val apk = temporaryFolder.newFile("test.apk")
+        ZipOutputStream(apk.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("classes.dex"))
+            zip.write(dex(caller, "entry", ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, target)))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("classes2.dex"))
+            zip.write(dex(callee, "renamed", ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("marker"))))
+            zip.closeEntry()
+        }
+        val symbols = TwitterDexSymbols.read(listOf(apk.path))
+        try {
+            assertFalse(symbols.types.containsKey(callee))
+            val discovered = symbols.referenced(listOf("Lcom/x/main/")) { it.owner == callee }.single()
+            assertEquals("renamed", discovered.member.name)
+            assertEquals(listOf("marker"), discovered.strings)
+            assertEquals(discovered.member, symbols.types.getValue(caller).functions.single().calls.single())
+        } finally {
+            symbols.releaseIndex()
+        }
+    }
+
+    @Test fun compactRestartAcceptsInterfaceAndConcreteComposerButRequiresDirectLayoutCall() {
+        val composer = "Lhost/RenamedComposer;"
+        val layout = TwitterDexSymbols.Member("Lhost/Layout;", "layout", listOf("Z", COMPOSER, "I"), "V")
+        val callback = TwitterDexSymbols.Member("Lmerged/Callback;", "<init>", listOf("Z", "I"), "V")
+        val gate = TwitterDexSymbols.Member(composer, "check", listOf("I", "Z"), "Z")
+        val invoke = TwitterDexSymbols.Member(callback.owner, "invoke", List(2) { "Ljava/lang/Object;" }, "Ljava/lang/Object;")
+        fun symbols(calls: List<TwitterDexSymbols.Member>) = TwitterDexSymbols.fromTypes(listOf(
+            TwitterDexSymbols.Type(callback.owner, "Ljava/lang/Object;", listOf(FUNCTION2), 1, emptyList(),
+                listOf(TwitterDexSymbols.Function(invoke, 1, calls = calls)))))
+        for (returnType in listOf(COMPOSER, composer)) {
+            val start = TwitterDexSymbols.Member(composer, "start", listOf("I"), returnType)
+            val chrome = TwitterDexSymbols.Function(layout, 9, calls = listOf(start, gate, callback))
+            assertEquals(TwitterDexSymbols.CompactRestart(start, gate, callback, invoke),
+                symbols(listOf(layout)).compactRestart(chrome, composer))
+            assertThrows(IllegalStateException::class.java) {
+                symbols(emptyList()).compactRestart(chrome, composer)
+            }
+        }
+    }
+
     private fun profile(prefix: String, selected: Int, composer: Int): List<TwitterDexSymbols.Type> {
         val tab = "L" + prefix + "/Navigation;"
         val owner = "L" + prefix + "/Container;"

@@ -22,8 +22,8 @@ internal object TwitterPublishGlass {
     private var resources: WeakReference<Resources>? = null
     enum class Action { POST, MESSAGE }
 
-    private class Api(private val loader: ClassLoader, symbols: TwitterDexSymbols, runtime: TwitterComposeSymbols) {
-        private val layout = TwitterLayoutSymbols(symbols, loader)
+    private class Api(private val loader: ClassLoader, symbols: TwitterDexSymbols, runtime: TwitterComposeSymbols,
+                      private val layout: TwitterLayoutSymbols) {
         private val draw = TwitterActionSymbols.draw(symbols)
         val function = layout.callbackType
         val invokeClick = TwitterDexSymbols.resolveType(TwitterDexSymbols.FUNCTION0, loader).getMethod("invoke")
@@ -89,9 +89,9 @@ internal object TwitterPublishGlass {
         }
     }
 
-    fun install(loader: ClassLoader, symbols: TwitterDexSymbols, runtime: TwitterComposeSymbols) {
+    fun install(loader: ClassLoader, symbols: TwitterDexSymbols, runtime: TwitterComposeSymbols, layout: TwitterLayoutSymbols) {
         runCatching {
-            val api = Api(loader, symbols, runtime)
+            val api = Api(loader, symbols, runtime, layout)
             runCatching { installCurrent(api, loader, symbols) }
                 .onFailure { LiquidGlassModule.logErr("X dynamic publish hook unavailable; keeping native", it) }
             runCatching { installMessages(api, loader, symbols) }
