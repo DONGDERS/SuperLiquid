@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
                 updateChecker.checkAutomatically()
             }
             val background = CustomBackground.image.takeIf { CustomBackground.enabled }
-            val opacity = 1f - CustomBackground.transparency / 100f
+            val opacity = if (background != null) 1f - CustomBackground.transparency / 100f else 1f
             // Pager state lives OUTSIDE the theme-switched subtree: the Mat/
             // Miuix swap re-parents everything below KernelSUTheme, and a
             // pager remembered inside it would reset to page 0 on each flip.

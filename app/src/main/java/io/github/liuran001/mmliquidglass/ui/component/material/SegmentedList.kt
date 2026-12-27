@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -88,6 +89,13 @@ private fun defaultSegmentedColors(): ListItemColors = ListItemDefaults.segmente
     containerColor = interfaceSurface(colorScheme.surfaceBright),
     disabledContainerColor = interfaceSurface(colorScheme.surfaceBright),
     supportingContentColor = colorScheme.onSurfaceVariant
+)
+
+@Composable
+internal fun embeddedSegmentedColors(): ListItemColors = ListItemDefaults.segmentedColors(
+    containerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+    supportingContentColor = colorScheme.onSurfaceVariant,
 )
 
 @Composable

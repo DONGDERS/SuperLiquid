@@ -1,5 +1,6 @@
 package io.github.liuran001.mmliquidglass.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,7 @@ import io.github.liuran001.mmliquidglass.ui.LocalUiMode
 import io.github.liuran001.mmliquidglass.ui.UiMode
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
-import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
+import io.github.liuran001.mmliquidglass.ui.component.material.materialTopBarContainerColor
 import io.github.liuran001.mmliquidglass.ui.util.MiuixTopBarSurface
 import io.github.liuran001.mmliquidglass.ui.util.isMiuixTopBarCollapsed
 import io.github.liuran001.mmliquidglass.ui.util.rememberBlurBackdrop
@@ -57,13 +58,13 @@ internal fun MainTabScaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = if (globalShader || wallpaper) Color.Transparent else colors.background,
                 topBar = {
-                    Column {
+                    Column(Modifier.background(materialTopBarContainerColor(scroll, colors.surfaceContainerHigh))) {
                         TopAppBar(
                             title = { Text(title) },
                             actions = actions,
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = interfaceSurface(colors.surfaceContainer),
-                                scrolledContainerColor = interfaceSurface(colors.surfaceContainerHigh),
+                                containerColor = Color.Transparent,
+                                scrolledContainerColor = Color.Transparent,
                             ),
                             scrollBehavior = scroll,
                         )

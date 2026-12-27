@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -32,6 +33,7 @@ internal class YoutubeVideoBackdrop(
     private data class Frame(val bitmap: Bitmap, val region: VideoCaptureRegion, val geometry: SourceGeometry,
         val capturedAt: Long)
     private val handler = Handler(Looper.getMainLooper())
+    private val choreographer = Choreographer.getInstance()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val requested = Rect()
     private val destination = RectF()
@@ -43,17 +45,24 @@ internal class YoutubeVideoBackdrop(
     private var copying = false
     private var generation = 0
     private var frame: Frame? = null
-    private var nextCaptureAt = 0L
+    private var captureScheduled = false
     private var lastTraceAt = 0L
+    private var lastTraceFrames = 0
     private var frames = 0
     private var lastError: String? = null
-    private val captureTask = Runnable { capture() }
+    private val captureTask = Choreographer.FrameCallback {
+        captureScheduled = false
+        capture()
+    }
 
     fun update(enabled: Boolean, surface: SurfaceView?, item: View?) {
         if (disposed) return
         val next = surface.takeIf { enabled }
         val nextContent = item.takeIf { enabled }
-        if (active == enabled && source === next && content === nextContent) return
+        if (active == enabled && source === next && content === nextContent) {
+            enqueue()
+            return
+        }
         source?.holder?.removeCallback(this)
         active = enabled
         source = next
@@ -68,8 +77,8 @@ internal class YoutubeVideoBackdrop(
         if (!keepFrame) frame = null
         requested.setEmpty()
         drawnSources.clear()
-        nextCaptureAt = 0L
-        handler.removeCallbacks(captureTask)
+        choreographer.removeFrameCallback(captureTask)
+        captureScheduled = false
     }
 
     override fun draw(canvas: RecordingCanvas, left: Int, top: Int, width: Int, height: Int,
@@ -96,9 +105,10 @@ internal class YoutubeVideoBackdrop(
     }
 
     private fun enqueue() {
-        if (disposed || !active || copying || requested.isEmpty || !root.hasWindowFocus() ||
-            handler.hasCallbacks(captureTask)) return
-        handler.postAtTime(captureTask, maxOf(SystemClock.uptimeMillis(), nextCaptureAt))
+        if (disposed || !active || copying || requested.isEmpty || !root.isShown ||
+            !root.hasWindowFocus() || captureScheduled) return
+        captureScheduled = true
+        choreographer.postFrameCallback(captureTask)
     }
 
     private fun geometry(surface: SurfaceView): SourceGeometry? {
@@ -128,7 +138,6 @@ internal class YoutubeVideoBackdrop(
         val region = VideoCaptureRegion.map(sampleGeometry.screen, sampleGeometry.visible,
             sampleGeometry.buffer, requested.bounds())
             ?: return
-        requested.setEmpty()
         val screen = region.screen()
         val scale = minOf(1f, 512f / screen.width(), 256f / screen.height())
         val bitmap = try {
@@ -141,7 +150,6 @@ internal class YoutubeVideoBackdrop(
         val token = generation
         val startedAt = SystemClock.uptimeMillis()
         copying = true
-        nextCaptureAt = startedAt + 100L
         try {
             val buffer = region.buffer()
             PixelCopy.request(surface, Rect(buffer.left(), buffer.top(), buffer.right(), buffer.bottom()),
@@ -161,12 +169,16 @@ internal class YoutubeVideoBackdrop(
                         lastError = null
                         val now = SystemClock.uptimeMillis()
                         if (frames == 1 || now - lastTraceAt >= 5000L) {
+                            val sampleFps = if (lastTraceAt == 0L || now == lastTraceAt) 0f else
+                                (frames - lastTraceFrames) * 1000f / (now - lastTraceAt)
                             lastTraceAt = now
+                            lastTraceFrames = frames
                             val colors = (0..7).map { column ->
                                 bitmap.getPixel(column * (bitmap.width - 1) / 7, bitmap.height / 2)
                             }.distinct().size
                             trace("frame_ready frames=$frames bitmap=${bitmap.width}x${bitmap.height} " +
-                                "colors=$colors screen=$screen buffer=$buffer elapsedMs=${now - startedAt}")
+                                "colors=$colors screen=$screen buffer=$buffer elapsedMs=${now - startedAt} " +
+                                "sampleFps=$sampleFps displayHz=${root.display?.refreshRate} pacing=vsync")
                         }
                         if (frames == 1 && Log.isLoggable("SuperLiquidYtPixels", Log.DEBUG)) {
                             val output = File(root.context.cacheDir, "superliquid-youtube-backdrop.png")
@@ -191,7 +203,6 @@ internal class YoutubeVideoBackdrop(
     }
 
     private fun failed(reason: String) {
-        nextCaptureAt = SystemClock.uptimeMillis() + 100L
         if (lastError != reason) {
             lastError = reason
             trace("copy_failed $reason")

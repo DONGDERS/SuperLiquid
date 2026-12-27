@@ -3,9 +3,23 @@ package io.github.liuran001.mmliquidglass;
 import org.junit.Test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class TabIconTintTest {
+    @Test public void ordinarySourcesRemainTintable() {
+        TabIconTint.Source source = () -> null;
+        assertFalse(source.preservesNativeColor());
+    }
+
+    @Test public void avatarSourcesCanPreserveTheirOriginalArtwork() {
+        TabIconTint.Source avatar = new TabIconTint.Source() {
+            @Override public android.view.View tintSource() { return null; }
+            @Override public boolean preservesNativeColor() { return true; }
+        };
+        assertTrue(avatar.preservesNativeColor());
+    }
+
     @Test public void computesAnchorFromVisibleArtwork() {
         int[] pixels = {0x00FFFFFF, 0x40FFFFFF, 0xFF000000, 0xFFFFFFFF};
         assertEquals(127.5f, TabIconTint.meanLuminance(pixels), 0.001f);

@@ -31,7 +31,6 @@ import kotlin.math.roundToInt
 
 internal object TwitterHomeBar {
     private const val KEY = "twitter"
-    private const val VERSION = 312490001L
     private const val SLOT_GROUP = 0x32580001
     private const val COMPACT_SLOT_GROUP = 0x32580002
     private const val APPEARANCE_GROUP = 0x32580003
@@ -664,8 +663,7 @@ internal object TwitterHomeBar {
         }
         binding = null
         current?.close()
-        val version = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode }.getOrNull()
-        if (version != VERSION || root == null) return
+        if (root == null) return
         binding = Binding(activity, root, ++bindingSequence).also { it.schedule() }
     }
 

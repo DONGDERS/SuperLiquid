@@ -37,6 +37,8 @@ public final class TabIconTint {
 
     public interface Source {
         View tintSource();
+
+        default boolean preservesNativeColor() { return false; }
     }
 
     static boolean update(View owner, View selected) {
@@ -51,6 +53,7 @@ public final class TabIconTint {
     }
 
     static boolean preservesNativeColor(View tab) {
+        if (tab instanceof Source adapter && adapter.preservesNativeColor()) return true;
         HostApp app = LiquidGlassModule.app();
         if (app != HostApp.TAOBAO && app != HostApp.ALIPAY) return false;
         View source = tab instanceof Source adapter ? adapter.tintSource() : tab;

@@ -54,7 +54,7 @@ fun AboutScreenMaterial(
                 navigationIcon = {
                     TopBarBackButton(onClick = actions.onBack)
                 },
-                colors = expressiveTopAppBarColors(),
+                colors = expressiveTopAppBarColors(scrollBehavior),
                 scrollBehavior = scrollBehavior
             )
         },

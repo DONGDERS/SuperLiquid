@@ -2,6 +2,9 @@ package io.github.liuran001.mmliquidglass
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.SurfaceView
+import android.view.TextureView
+import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -10,6 +13,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     private fun id(name: String) = root.resources.getIdentifier(name, "id", HostApp.YOUTUBE.pkg)
     private val browseId = id("browse_fragment_layout_coordinator_layout")
     private val footerId = id("reel_player_footer_container")
+    private val delegatedId = id("reel_player_delegated_overlay")
     private val timeBarId = id("reel_time_bar")
     private val dividerId = id("navigation_bar_divider_frame")
     private var reclaimed: View? = null
@@ -20,6 +24,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     private var appliedSize: YoutubeBottomSpace? = null
     private var reclaimedPixels = 0
     private val footers = mutableMapOf<View, ControlLift>()
+    private val adOverlays = mutableMapOf<FrameLayout, OverlayInset>()
     private var progress: ViewGroup? = null
     private var progressLift: ControlLift? = null
     private var lastLayout: String? = null
@@ -57,24 +62,37 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         }
         val bottom = BottomClearance.edge(shorts, shorts.height)
         val current = mutableSetOf<View>()
+        val currentAds = mutableSetOf<FrameLayout>()
         fun visit(view: View) {
             if (footerId != 0 && view.id == footerId) {
                 current.add(view)
                 footers.getOrPut(view) { ControlLift(view) }.sync(bottom, footerTop)
+            } else if (delegatedId != 0 && view.id == delegatedId && view is FrameLayout) {
+                if (view.isShown && view.width > 0 && view.height > 0 && !containsVideo(view)) {
+                    currentAds.add(view)
+                    adOverlays.getOrPut(view) { OverlayInset(view) }.sync(footerTop)
+                }
             } else if (view is ViewGroup) {
                 for (index in 0 until view.childCount) visit(view.getChildAt(index))
             }
         }
         visit(shorts)
         footers.keys.filter { it !in current }.forEach { footers.remove(it)?.restore() }
+        adOverlays.keys.filter { it !in currentAds }.forEach { adOverlays.remove(it)?.restore() }
         val state = "viewportBottom=" + bottom + " glassTop=" + glassTop + " safeTop=" + safeTop +
             " footerTop=" + footerTop + " progressLift=" + progressLift?.lift +
             " progressBottom=" + track?.let { BottomClearance.edge(it, it.height) } +
-            " reclaimed=" + reclaimedPixels + " footers=" + footers.values.map { it.lift }
+            " reclaimed=" + reclaimedPixels + " footers=" + footers.values.map { it.lift } +
+            " adInsets=" + adOverlays.values.map { it.inset }
         if (lastLayout != state) {
             lastLayout = state
             trace("controls_clearance " + state)
         }
+    }
+
+    private fun containsVideo(view: View): Boolean {
+        if (view is SurfaceView || view is TextureView) return true
+        return view is ViewGroup && (0 until view.childCount).any { containsVideo(view.getChildAt(it)) }
     }
 
     private fun reclaim(view: View?, nativeBar: View) {
@@ -197,10 +215,43 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         restoreDivider()
         footers.values.forEach(ControlLift::restore)
         footers.clear()
+        adOverlays.values.forEach(OverlayInset::restore)
+        adOverlays.clear()
         progressLift?.restore()
         progressLift = null
         progress = null
         lastLayout = null
+    }
+
+    private inner class OverlayInset(private val view: FrameLayout) {
+        private var nativePadding = view.paddingBottom
+        private var appliedPadding = nativePadding
+        var inset = 0
+            private set
+
+        fun sync(safeTop: Float) {
+            val restored = view.paddingBottom != appliedPadding
+            if (restored) nativePadding = view.paddingBottom
+            val scale = BottomClearance.scaleY(view)
+            if (!scale.isFinite() || scale <= 0f) return
+            val naturalBottom = BottomClearance.edge(view, view.height) - nativePadding * scale
+            inset = ceil(BottomClearance.lift(naturalBottom, safeTop, scale, 0f)).toInt()
+            val next = nativePadding + inset
+            if (view.paddingBottom != next) {
+                trace("ad_overlay_inset restored=" + restored + " nativePadding=" + nativePadding +
+                    " appliedPadding=" + next + " bottom=" + naturalBottom + " safeTop=" + safeTop)
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, next)
+            }
+            appliedPadding = next
+        }
+
+        fun restore() {
+            if (view.paddingBottom == appliedPadding && view.paddingBottom != nativePadding) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, nativePadding)
+                trace("ad_overlay_restore nativePadding=" + nativePadding)
+            }
+            inset = 0
+        }
     }
 
     private class ControlLift(private val view: View) {

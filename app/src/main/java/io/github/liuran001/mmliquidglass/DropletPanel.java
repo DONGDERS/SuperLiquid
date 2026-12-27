@@ -231,6 +231,7 @@ final class DropletPanel extends View {
         if (app == HostApp.KUGOU) return mNight ? 0xFFFFFFFF : 0xFF1C1C1E;
         if (mAccentCache != 0) return mAccentCache;
         if (app == HostApp.ALIPAY) return 0xFF1677FF;
+        if (app == HostApp.YOUTUBE) return mNight ? 0xFFFFFFFF : 0xFF0F0F0F;
         if (app == HostApp.TWITTER) return mNight ? 0xFFEFF3F4 : 0xFF0F1419;
         return app == HostApp.TAOBAO ? 0xFFFF5000 : 0xFF07C160;
     }
@@ -285,11 +286,13 @@ final class DropletPanel extends View {
                 || tab.getWidth() <= 0 || tab.getHeight() <= 0) {
             return;
         }
-        if (GlassConfig.selectedIconColor(0) != 0) {
+        if (GlassConfig.selectedIconColor(0) != 0
+                || (tab instanceof TabIconTint.Source source && source.preservesNativeColor())) {
             tab.draw(c);
             return;
         }
-        if (LiquidGlassModule.app() == HostApp.IDLEFISH) {
+        if (LiquidGlassModule.app() == HostApp.IDLEFISH
+                || LiquidGlassModule.app() == HostApp.YOUTUBE) {
             tab.draw(c);
             return;
         }

@@ -46,7 +46,7 @@ internal object YoutubeHomeBar {
 
     @JvmStatic fun refreshConfig() { current.get()?.refresh() }
 
-    private data class Cell(val view: View, val icon: ImageView)
+    private data class Cell(val view: View, val icon: ImageView, val avatar: Boolean)
     private data class Dock(val container: ViewGroup, val pivot: HorizontalScrollView, val page: ViewGroup,
         val tabs: List<Cell>, val action: Cell)
 
@@ -149,7 +149,7 @@ internal object YoutubeHomeBar {
                 val glyph = cell.findViewById<ImageView>(iconId)?.takeIf { it.visibility == View.VISIBLE }
                     ?: if (avatarId == 0) null else cell.findViewById<ImageView>(avatarId)
                 if (glyph == null || glyph.width <= 0 || glyph.height <= 0) return null
-                Cell(cell, glyph)
+                Cell(cell, glyph, avatarId != 0 && glyph.id == avatarId)
             }
             val action = cells.singleOrNull { slot ->
                 val label = slot.view.contentDescription?.toString()?.trim().orEmpty()
@@ -572,6 +572,8 @@ internal object YoutubeHomeBar {
         }
 
         override fun tintSource(): View = cell.icon
+
+        override fun preservesNativeColor(): Boolean = cell.avatar
 
         fun measureIcon() {
             val icon = cell.icon

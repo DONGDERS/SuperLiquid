@@ -23,6 +23,7 @@ import io.github.liuran001.mmliquidglass.ui.component.ManagerSwitch
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedListItem
 import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedSwitchItem
 import io.github.liuran001.mmliquidglass.ui.component.material.TonalCard
+import io.github.liuran001.mmliquidglass.ui.component.material.embeddedSegmentedColors
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import kotlin.math.roundToInt
 
@@ -50,13 +51,15 @@ internal fun ThemeBackgroundSettings(modifier: Modifier = Modifier) {
     val active = CustomBackground.enabled && CustomBackground.image != null
     val rows: @Composable () -> Unit = {
         if (material) {
-            SegmentedSwitchItem(title = title, summary = summary, checked = active, onCheckedChange = toggle)
+            SegmentedSwitchItem(title = title, summary = summary, checked = active, onCheckedChange = toggle,
+                colors = embeddedSegmentedColors())
         } else {
             ManagerSwitch(title = title, summary = summary, checked = active, onCheckedChange = toggle)
         }
         AnimatedVisibility(active) {
             Column {
-                if (material) SegmentedListItem(onClick = choose, headlineContent = { Text(change) })
+                if (material) SegmentedListItem(onClick = choose, headlineContent = { Text(change) },
+                    colors = embeddedSegmentedColors())
                 else ManagerArrow(title = change, onClick = choose)
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     val blur = CustomBackground.blurRadius

@@ -26,9 +26,6 @@ final class TaobaoVideoLayout {
         if (video == null) return;
         sChecked = true;
         try {
-            long version = video.getContext().getPackageManager()
-                    .getPackageInfo(HostApp.TAOBAO.pkg, 0).getLongVersionCode();
-            if (version != 849) return;
             // Fluid is loaded from a dynamic split. Resolve its helper using the
             // actual view's class loader, even when the split arrives on first entry.
             Class<?> helper = Class.forName("tb.e7f0", false, video.getClass().getClassLoader());
