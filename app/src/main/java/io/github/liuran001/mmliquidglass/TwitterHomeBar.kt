@@ -988,7 +988,7 @@ internal object TwitterHomeBar {
             }
             if (!rendererDrawn) {
                 rendererDrawn = true
-                report("renderer first draw after ${now - current.createdAt} ms")
+                report("renderer first draw after ${now - current.createdAt} ms; ${current.windowGeometry()}")
             }
             if (!hidden) {
                 if (confirmed) {
@@ -1259,19 +1259,29 @@ internal object TwitterHomeBar {
                 actions.clear()
             }
 
-            fun drawn(): Boolean = overlay.isAligned() && if (extreme) {
-                (glasmio?.activePanel() as? GlasmioPanel)?.hasDrawnNavigation == true
-            } else standard?.hasDrawn() == true
+            private fun drawnSurface(): View? = if (extreme) {
+                (glasmio?.activePanel() as? GlasmioPanel)?.takeIf { it.hasDrawnNavigation }
+            } else standard?.drawnSurface()
 
-            fun drawTimeout(reason: String): String = if (overlay.isAligned()) reason
-                else "X glass window not aligned; " + reason
+            fun drawn(): Boolean = drawnSurface()?.let(overlay::covers) == true
+
+            fun windowGeometry(): String = overlay.geometry()
+
+            fun drawTimeout(reason: String): String {
+                val detail = when {
+                    !overlay.isAligned() -> "scene not aligned"
+                    drawnSurface() == null -> "surface has not drawn"
+                    else -> "drawn surface not within window"
+                }
+                return "$reason; $detail; ${windowGeometry()}"
+            }
 
             fun requestRedraw() {
                 standard?.refresh()
                 mount.postInvalidateOnAnimation()
             }
 
-            fun failed(): Boolean = if (extreme) glasmio?.hasFailed() == true else standard?.isFailed() == true
+            fun failed(): Boolean = installed && if (extreme) glasmio?.hasFailed() == true else standard?.isFailed() == true
 
             fun close() {
                 pixels.close()

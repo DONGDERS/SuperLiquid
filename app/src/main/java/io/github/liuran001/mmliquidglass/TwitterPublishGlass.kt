@@ -378,7 +378,11 @@ internal object TwitterPublishGlass {
         }
 
         fun update() {
-            if (!active || failed || !root.hasWindowFocus() || !window.isAligned()) return
+            if (!active || failed || !root.hasWindowFocus()) return
+            if (!window.isAligned()) {
+                if (mount != null) release()
+                return
+            }
             try {
                 root.getLocationInWindow(origin)
                 val candidates = slots.values.mapNotNull { candidate ->
@@ -404,6 +408,10 @@ internal object TwitterPublishGlass {
                 }
                 missingLogged = false
                 val (candidate, bounds) = target
+                if (!window.coversHostBounds(bounds)) {
+                    release()
+                    return
+                }
                 val matches = candidates.map { it.first }.toSet()
                 val layer = mount ?: createLayer(candidate).also { mount = it }
                 val outset = if (extreme) PublishGlassButton.dragOutset(root.context, minOf(bounds.width(), bounds.height()))

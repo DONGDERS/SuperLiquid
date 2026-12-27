@@ -452,6 +452,10 @@ final class LiquidGlassInstaller {
             return hasDrawn() ? BottomClearance.standardTop(host) : null;
         }
 
+        View drawnSurface() {
+            return hasDrawn() ? sGlassRef.get() : null;
+        }
+
         void onTabsChanged() {
             if (this != sPositionedTabs) return;
             sLastIndex = -1;
