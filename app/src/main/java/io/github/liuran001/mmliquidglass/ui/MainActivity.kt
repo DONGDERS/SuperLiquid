@@ -7,15 +7,11 @@ import io.github.liuran001.mmliquidglass.ui.update.UpdateDialogs
 import io.github.liuran001.mmliquidglass.ui.update.UpdateViewModel
 import androidx.compose.foundation.background
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as recordGlassLayer
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.text.input.TextFieldValue
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.rememberCrossWindowBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
-import io.github.neoruaa.glasmio.scaffold.GlasmioFloatingSearch
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
 
 import io.github.liuran001.mmliquidglass.ui.component.LiquidBottomBar
 import io.github.liuran001.mmliquidglass.ui.component.StartupTransition
@@ -100,6 +96,7 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalColorMode
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackgroundImage
 import io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import io.github.liuran001.mmliquidglass.ui.theme.LocalInterfaceOpacity
 import io.github.liuran001.mmliquidglass.ui.theme.interfaceSurface
 import io.github.liuran001.mmliquidglass.ui.theme.LocalWallpaperBackdrop
@@ -157,7 +154,10 @@ class MainActivity : ComponentActivity() {
                 updateChecker.checkAutomatically()
             }
             val background = CustomBackground.image.takeIf { CustomBackground.enabled }
-            val opacity = if (background != null) 1f - CustomBackground.transparency / 100f else 1f
+            val lightEffects = background == null && uiMode.supportsLightEffects && settings.enableGlobalShaderBg &&
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+            val opacity = if (background != null || lightEffects) 1f - CustomBackground.transparency / 100f else 1f
             // Pager state lives OUTSIDE the theme-switched subtree: the Mat/
             // Miuix swap re-parents everything below KernelSUTheme, and a
             // pager remembered inside it would reset to page 0 on each flip.
@@ -170,9 +170,7 @@ class MainActivity : ComponentActivity() {
                 LocalCustomBackground provides background,
                 LocalInterfaceOpacity provides opacity,
                 LocalGroupedListBackgroundAlpha provides opacity,
-                io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg provides (background == null && uiMode.supportsLightEffects && settings.enableGlobalShaderBg &&
-                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-                    top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()),
+                LocalGlobalShaderBg provides lightEffects,
                 LocalEnableFloatingBottomBar provides settings.enableFloatingBottomBar,
                 LocalEnableFloatingBottomBarBlur provides settings.enableFloatingBottomBarBlur,
             ) {
@@ -256,7 +254,7 @@ fun MainRoot(pager: PagerState) {
             val settings = SettingsState.flow.collectAsStateWithLifecycle().value
             val liquid = LocalUiMode.current == UiMode.LiquidGlass
             val enableFloating = LocalUiMode.current == UiMode.Miuix && settings.enableFloatingBottomBar
-            val globalShader = io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current
+            val globalShader = LocalGlobalShaderBg.current
             val wallpaper = LocalCustomBackground.current != null
             val backdropSurface = when (LocalUiMode.current) {
                 UiMode.Miuix -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
@@ -288,6 +286,7 @@ fun MainRoot(pager: PagerState) {
             // Overlay bars need a full-height backdrop. Reserve their height at
             // the end of the scroll content instead of shrinking the viewport.
             var sliderTouches by remember { mutableIntStateOf(0) }
+            var liquidSearchOpen by rememberSaveable { mutableStateOf(false) }
             val onSliderTouch: (Boolean) -> Unit = remember {
                 { pressed -> sliderTouches = (sliderTouches + if (pressed) 1 else -1).coerceAtLeast(0) }
             }
@@ -335,7 +334,11 @@ fun MainRoot(pager: PagerState) {
                                     },
                                 )
                                 1 -> CompositionLocalProvider(LocalSliderTouch provides onSliderTouch) {
-                                    AppsScreen(bottomOverlay)
+                                    AppsScreen(
+                                        bottomOverlay,
+                                        liquidSearchOpen = liquid && liquidSearchOpen && pager.settledPage == 1,
+                                        onCloseLiquidSearch = { liquidSearchOpen = false },
+                                    )
                                 }
                                 else -> io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsPage(
                                     bottomOverlay = bottomOverlay,
@@ -360,10 +363,14 @@ fun MainRoot(pager: PagerState) {
             }
             androidx.compose.runtime.LaunchedEffect(pager) {
                 androidx.compose.runtime.snapshotFlow { pager.settledPage }
-                    .collect { selectedPage = it }
+                    .collect {
+                        selectedPage = it
+                        if (it != 1) liquidSearchOpen = false
+                    }
             }
 
             fun goto(i: Int) {
+                if (i != 1) liquidSearchOpen = false
                 selectedPage = i
                 scope.launch { pager.animateScrollToPage(i) }
             }
@@ -418,12 +425,6 @@ fun MainRoot(pager: PagerState) {
                 // The floating glass bar is a Miuix-skin feature (KSU parity):
                 // it reads MiuixTheme, which the Mat branch does not provide.
                 UiMode.LiquidGlass -> {
-                    var searchActive by rememberSaveable { mutableStateOf(false) }
-                    var searchQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-                        mutableStateOf(TextFieldValue())
-                    }
-                    var searchBounds by remember { mutableStateOf<Rect?>(null) }
-                    val searchTransition = rememberGlasmioSearchTransition(searchActive)
                     // Only LiquidGlass is hosted by LiquidScene and can read this local.
                     val glassBackground = LocalGlassBackdrop.current
                     val backdrop = rememberCombinedBackdrop(glassBackground, liquidContent)
@@ -431,46 +432,18 @@ fun MainRoot(pager: PagerState) {
                         rememberCrossWindowBackdrop(glassBackground),
                         rememberCrossWindowBackdrop(liquidContent),
                     )
-                    GlasmioFloatingSearch(
-                        active = searchActive,
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = {},
-                        onDismiss = {
-                            searchActive = false
-                            searchQuery = TextFieldValue()
+                    Scaffold(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                        bottomBar = {
+                            LiquidBottomBar(
+                                selectedPage, ::goto, backdrop,
+                                openSearch = { goto(1); liquidSearchOpen = true },
+                            )
                         },
-                        placeholder = stringResource(R.string.apps_search_hint),
-                        cancelLabel = stringResource(android.R.string.cancel),
-                        backdrop = backdrop,
-                        handleBack = true,
-                        transition = searchTransition,
-                        sourceBoundsInWindow = searchBounds,
-                        results = { padding ->
-                            val resultsLayer = io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop()
-                            val resultsMenu = rememberCombinedBackdrop(menuBackdrop, rememberCrossWindowBackdrop(resultsLayer))
-                            CompositionLocalProvider(LocalBlurBackdrop provides resultsMenu) {
-                                Box(Modifier.fillMaxSize().recordGlassLayer(resultsLayer).trackBackdropPosition(resultsLayer)) {
-                                    AppsScreen(0.dp, searchQuery.text, padding)
-                                }
-                            }
-                        },
-                    ) {
-                        Scaffold(
-                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                            bottomBar = {
-                                LiquidBottomBar(
-                                    selectedPage, ::goto, backdrop, searchTransition.progressState,
-                                    searchActive = searchActive,
-                                    openSearch = { goto(1); searchActive = true },
-                                    onSearchBounds = { searchBounds = it },
-                                )
-                            },
-                        ) { pad ->
-                            CompositionLocalProvider(LocalBlurBackdrop provides menuBackdrop) {
-                                pagerContent(pad)
-                            }
+                    ) { pad ->
+                        CompositionLocalProvider(LocalBlurBackdrop provides menuBackdrop) {
+                            pagerContent(pad)
                         }
                     }
                 }

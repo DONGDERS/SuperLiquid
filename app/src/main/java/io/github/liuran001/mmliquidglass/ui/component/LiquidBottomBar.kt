@@ -8,8 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.liuran001.mmliquidglass.R
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.glass.render.Backdrop
@@ -20,10 +18,7 @@ internal fun LiquidBottomBar(
     selected: Int,
     select: (Int) -> Unit,
     backdrop: Backdrop,
-    searchProgress: androidx.compose.runtime.State<Float>,
-    searchActive: Boolean,
     openSearch: () -> Unit,
-    onSearchBounds: (Rect) -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
@@ -36,11 +31,10 @@ internal fun LiquidBottomBar(
             ),
             trailingItem = GlasmioTabItem(3, stringResource(R.string.apps_search), SfSymbol.Search),
             selectedKey = selected,
-            onSelected = { if (!searchActive) { if (it == 3) openSearch() else select(it) } },
+            onSelected = { if (it == 3) openSearch() else select(it) },
             onExpand = {},
             compactProgress = rememberUpdatedState(0f),
-            onItemBoundsChanged = { key, bounds -> if (key == 3) onSearchBounds(bounds) },
-            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - searchProgress.value.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
             backdrop = backdrop,
         )
     }

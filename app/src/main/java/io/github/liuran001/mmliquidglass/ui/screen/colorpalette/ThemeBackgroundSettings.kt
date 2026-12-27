@@ -25,6 +25,7 @@ import io.github.liuran001.mmliquidglass.ui.component.material.SegmentedSwitchIt
 import io.github.liuran001.mmliquidglass.ui.component.material.TonalCard
 import io.github.liuran001.mmliquidglass.ui.component.material.embeddedSegmentedColors
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
+import io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg
 import kotlin.math.roundToInt
 
 @Composable
@@ -49,6 +50,7 @@ internal fun ThemeBackgroundSettings(modifier: Modifier = Modifier) {
     val summary = stringResource(R.string.settings_custom_background_summary)
     val change = stringResource(R.string.settings_choose_background)
     val active = CustomBackground.enabled && CustomBackground.image != null
+    val transparencyEnabled = active || LocalGlobalShaderBg.current
     val rows: @Composable () -> Unit = {
         if (material) {
             SegmentedSwitchItem(title = title, summary = summary, checked = active, onCheckedChange = toggle,
@@ -74,18 +76,24 @@ internal fun ThemeBackgroundSettings(modifier: Modifier = Modifier) {
         val update: (Float) -> Unit = { CustomBackground.updateTransparency(it.roundToInt()) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             LText(stringResource(R.string.settings_interface_transparency, transparency))
-            LText(stringResource(R.string.settings_interface_transparency_summary), subtitle = true)
-            BackgroundSettingsSlider(transparency.toFloat(), 0f..100f, update)
+            LText(stringResource(if (transparencyEnabled) R.string.settings_interface_transparency_summary
+                else R.string.settings_interface_transparency_unavailable), subtitle = true)
+            BackgroundSettingsSlider(transparency.toFloat(), 0f..100f, enabled = transparencyEnabled, update = update)
         }
     }
     if (material) TonalCard(modifier, content = rows) else ManagerCard(modifier) { rows() }
 }
 
 @Composable
-private fun BackgroundSettingsSlider(value: Float, range: ClosedFloatingPointRange<Float>, update: (Float) -> Unit) {
+private fun BackgroundSettingsSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean = true,
+    update: (Float) -> Unit,
+) {
     when (LocalUiMode.current) {
-        UiMode.Material -> Slider(value, update, valueRange = range)
-        UiMode.Miuix -> top.yukonga.miuix.kmp.basic.Slider(value, update, valueRange = range)
-        UiMode.LiquidGlass -> io.github.neoruaa.glasmio.ui.GlasmioSlider(value, update, valueRange = range)
+        UiMode.Material -> Slider(value, update, enabled = enabled, valueRange = range)
+        UiMode.Miuix -> top.yukonga.miuix.kmp.basic.Slider(value, update, enabled = enabled, valueRange = range)
+        UiMode.LiquidGlass -> io.github.neoruaa.glasmio.ui.GlasmioSlider(value, update, enabled = enabled, valueRange = range)
     }
 }

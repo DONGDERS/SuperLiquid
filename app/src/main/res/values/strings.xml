@@ -191,5 +191,6 @@
     <string name="settings_shader_paused_for_background">自定义背景开启时不可用，关闭后自动恢复此前设置</string>
     <string name="settings_interface_transparency">界面透明度：%1$d%%</string>
     <string name="settings_interface_transparency_summary">调节卡片和栏位底色的透明度，不影响文字或图标</string>
+    <string name="settings_interface_transparency_unavailable">开启自定义背景或背景光效后可调节</string>
     <string name="settings_background_failed">无法读取或保存这张图片，请换一张试试</string>
 </resources>

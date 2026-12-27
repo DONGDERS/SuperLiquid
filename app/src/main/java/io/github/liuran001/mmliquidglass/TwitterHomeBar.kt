@@ -791,42 +791,46 @@ internal object TwitterHomeBar {
         private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { schedule() }
         private var drawerOpen = false
         private var postDetailVisible = false
+        private val videoBounds = Rect()
         private var videoSeenAt = 0L
         private var lastVideoBlocker: String? = null
 
         private fun videoSamplingBlocker(page: ViewGroup): String? {
             val now = SystemClock.uptimeMillis()
-            findVideoSamplingBlocker(page, page.isShown)?.let { blocker ->
-                videoSeenAt = now
-                lastVideoBlocker = blocker
+            if (page.isShown && page.windowVisibility == View.VISIBLE) {
+                findVideoSamplingBlocker(page)?.let { blocker ->
+                    videoSeenAt = now
+                    lastVideoBlocker = blocker
+                }
             }
             return lastVideoBlocker?.takeIf { now - videoSeenAt < VIDEO_SAMPLING_QUIET_MS }
         }
 
-        private fun findVideoSamplingBlocker(view: View, parentShown: Boolean): String? {
-            val shown = parentShown && view.visibility == View.VISIBLE
+        private fun findVideoSamplingBlocker(view: View): String? {
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return null
             return when (view) {
                 is SurfaceView -> when {
-                    !view.isAttachedToWindow -> null
-                    view.holder.surface.isValid -> "live SurfaceView"
-                    shown -> "SurfaceView awaiting surface"
-                    else -> null
+                    !isVideoInViewport(view) -> null
+                    view.holder.surface.isValid -> "visible SurfaceView"
+                    else -> "visible SurfaceView awaiting surface"
                 }
                 is TextureView -> when {
-                    !view.isAttachedToWindow -> null
-                    view.isAvailable -> "live TextureView"
-                    shown -> "TextureView awaiting surface"
-                    else -> null
+                    !isVideoInViewport(view) -> null
+                    view.isAvailable -> "visible TextureView"
+                    else -> "visible TextureView awaiting surface"
                 }
                 is ViewGroup -> {
                     for (index in 0 until view.childCount) {
-                        findVideoSamplingBlocker(view.getChildAt(index), shown)?.let { return it }
+                        findVideoSamplingBlocker(view.getChildAt(index))?.let { return it }
                     }
                     null
                 }
                 else -> null
             }
         }
+
+        private fun isVideoInViewport(view: View) = view.isAttachedToWindow && view.getGlobalVisibleRect(videoBounds)
+
         private val screenGuard = ViewTreeObserver.OnPreDrawListener {
             if (resumed) {
                 updateDrawer()
@@ -1247,7 +1251,7 @@ internal object TwitterHomeBar {
                     actions.values.forEach { it.setSamplingEnabled(enabled) }
                     val mode = if (extreme) "Glasmio" else "standard"
                     LiquidGlassModule.log(Log.INFO, if (enabled)
-                        "X dock background sampling resumed: no surface in capture source for ${VIDEO_SAMPLING_QUIET_MS}ms; mode=$mode"
+                        "X dock background sampling resumed: no visible video surface for ${VIDEO_SAMPLING_QUIET_MS}ms; mode=$mode"
                     else "X dock background sampling paused: $blocker in capture source; mode=$mode")
                 }
             }

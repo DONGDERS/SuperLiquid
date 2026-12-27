@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,9 +56,9 @@ internal fun ManagerPinnedListPage(
     navigateBackContentDescription: String = "Back",
     actions: @Composable RowScope.() -> Unit = {},
     backgroundColor: Color? = null,
+    list: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
-    val list = rememberLazyListState()
     val contentAppearance = LocalGlassAppearance.current
     val navigationAppearance = contentAppearance
     if (LocalCustomBackground.current == null) {
