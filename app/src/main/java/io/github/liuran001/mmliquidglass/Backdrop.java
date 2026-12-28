@@ -54,6 +54,8 @@ final class Backdrop {
     interface PixelSource {
         boolean draw(RecordingCanvas canvas, int left, int top, int width, int height,
                      BackdropCaptureSource source);
+
+        default void requestFrame() {}
     }
 
     private static final Map<ViewGroup, PixelSource> PIXEL_SOURCES = new WeakHashMap<>();
@@ -72,6 +74,11 @@ final class Backdrop {
 
     static boolean hasReadOnlyPixelSource(ViewGroup pager) {
         return READ_ONLY_PIXEL_SOURCES.containsKey(pager);
+    }
+
+    static void requestReadOnlyPixelFrame(ViewGroup pager) {
+        PixelSource source = READ_ONLY_PIXEL_SOURCES.get(pager);
+        if (source != null) source.requestFrame();
     }
 
     private enum CapturePath { DISPLAY_LIST, ANIMATED_REDRAW, PAGE_REDRAW, PAGER_REDRAW }

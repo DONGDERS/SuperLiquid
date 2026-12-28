@@ -283,6 +283,7 @@ fun <T> GlasmioNavigationBar(
     blurRadius: Dp = Dp.Unspecified,
     surfaceHeight: Dp = NavigationBarSurfaceHeight,
     fitCapsuleToSurface: Boolean = false,
+    morphBackdrop: Backdrop = backdrop,
 ) {
     require(items.isNotEmpty())
     // Keep the default Glasmio inset and lift in proportion on host-sized bars.
@@ -723,7 +724,7 @@ fun <T> GlasmioNavigationBar(
             { panelPressScale.value }
         }
         val morphingNavigationGlass = rememberMorphingNavigationGlass(
-            backdrop = backdrop,
+            backdrop = morphBackdrop,
             active = morphing && !sharesContactSurface,
             shape = Capsule(),
             tint = containerColor,

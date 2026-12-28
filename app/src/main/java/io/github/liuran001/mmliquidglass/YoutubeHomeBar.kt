@@ -31,7 +31,6 @@ internal object YoutubeHomeBar {
     private const val KEY = "youtube"
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
-    private const val HOME_DOCK_TRANSITION_MS = 500L
     private val createLabels = setOf("创作", "創作", "创建", "建立", "Create", "＋", "+")
     private val homeLabels = setOf("Home", "首页", "首頁", "主頁", "主页")
     private val shortsLabels = setOf("Shorts", "短视频", "短影片")
@@ -80,10 +79,9 @@ internal object YoutubeHomeBar {
             runCatching { View::class.java.getDeclaredMethod("computeVerticalScrollOffset").apply { isAccessible = true } }
                 .getOrNull()
         }
+        private var homeBrowse: View? = null
         private var homeFeed: View? = null
         private var homeScrollAnchor = 0
-        private var homeScrollOffset = 0
-        private var homeMovedAt: Long? = null
         private var homeCompact = false
         private var holdingHomeDock = false
         private var homeFootprint: HomeFootprint? = null
@@ -111,8 +109,6 @@ internal object YoutubeHomeBar {
         private var tabItems = emptyList<GlasmioTabItem<View>>()
         private var selected: Cell? = null
         private var extreme = false
-        private var night = false
-        private var actionOutset = 0
         private var takenOver = false
         private var deadline = 0L
         private var retryAt = 0L
@@ -197,23 +193,21 @@ internal object YoutubeHomeBar {
             if (root.width <= 0 || root.height <= 0) return
             val now = SystemClock.uptimeMillis()
             val nativeDock = findDock(page)
-            val previous = dock?.takeIf {
-                it.page === page && it.container.isAttachedToWindow && it.pivot.parent === it.container &&
-                    (nativeDock != null || root.findViewById<View>(containerId) === it.container)
-            }
-            val feed = findHomeFeed(nativeDock ?: previous, shortsRoot)
-            updateHomeScroll(feed, now)
-            val nativeGeometry = nativeDock?.let { geometry(it) }
-            val retainedGeometry = homeFootprint?.takeIf { it.width == root.width && it.height == root.height }?.geometry
-            val recentlyScrolled = homeMovedAt?.let { now - it <= HOME_DOCK_TRANSITION_MS } == true
-            val retainHomeDock = nativeGeometry == null && feed != null && previous != null &&
-                (nativeDock == null || nativeDock == previous) && takenOver && extremeNav != null && retainedGeometry != null &&
-                (holdingHomeDock || recentlyScrolled && feed.canScrollVertically(-1))
+            val previous = dock?.takeIf { nativeDock == it || (nativeDock == null && stillOwnsDock(it, page)) }
+            val browse = findHomeBrowse(nativeDock ?: previous, shortsRoot)
+            updateHomeScroll(browse, browse?.let(::findHomeFeed))
+            val nativeMetrics = nativeDock?.let(::dockMetrics)
+            val bottomInset = root.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+            val homeMetrics = homeFootprint?.takeIf {
+                browse != null && it.browse === browse && previous != null && takenOver && extremeNav != null &&
+                    it.width == root.width && it.height == root.height && it.bottomInset == bottomInset
+            }?.metrics
+            val retainHomeDock = homeMetrics != null && nativeMetrics != homeMetrics
             if (holdingHomeDock != retainHomeDock) {
                 holdingHomeDock = retainHomeDock
-                trace("home_retained_dock=$retainHomeDock")
+                trace("home_retained_dock=$retainHomeDock native_metrics=$nativeMetrics home_metrics=$homeMetrics")
             }
-            val target = nativeDock ?: previous.takeIf { retainHomeDock }
+            val target = nativeDock ?: previous.takeIf { homeMetrics != null }
             if (target != dock) {
                 clearRenderer("dock_changed")
                 dock = target
@@ -236,15 +230,11 @@ internal object YoutubeHomeBar {
             if (now < retryAt) return
             extreme = GlassConfig.extremePerformance
             val dark = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-            val geometry = nativeGeometry ?: retainedGeometry.takeIf { holdingHomeDock }
+            val geometry = (homeMetrics ?: nativeMetrics)?.let { geometry(target, it) }
                 ?: run { clearRenderer("invalid_dock_geometry"); return }
-            val outset = if (extreme) PublishGlassButton.dragOutset(root.context, geometry.action.width()) else 0
-            if (mount != null && (dark != night || actionOutset != outset)) clearRenderer("theme_or_action_size_changed")
             if (mount == null) {
-                if (nativeGeometry == null || !root.hasWindowFocus()) return
-                night = dark
-                actionOutset = outset
-                createRenderer(target)
+                if (nativeMetrics == null || !root.hasWindowFocus()) return
+                createRenderer(target, dark)
                 deadline = now + DRAW_TIMEOUT_MS
             }
             val hasConfig = GlassConfig.matchesTabCatalog(known.keys)
@@ -276,13 +266,13 @@ internal object YoutubeHomeBar {
                 }
             }
             updateShortsBackdrop(shortsRoot)
-            extremeNav?.setNativeCompact(feed != null && (homeCompact || holdingHomeDock))
+            extremeNav?.setNativeCompact(browse != null && homeCompact)
             layout(geometry, active, dark || shortsBackdrop)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
             if (ready()) {
-                if (!holdingHomeDock || target.container.visibility != View.GONE) hideNative(target.container)
-                if (nativeGeometry != null && feed != null && nativeGeometry != retainedGeometry) {
-                    homeFootprint = HomeFootprint(nativeGeometry, root.width, root.height)
+                if (target.container.visibility != View.GONE || homeMetrics == null) hideNative(target.container)
+                if (nativeMetrics != null && browse != null && homeMetrics == null) {
+                    homeFootprint = HomeFootprint(browse, root.width, root.height, bottomInset, nativeMetrics)
                 }
                 val navTop = if (extreme) extremeNav?.navigationTopInWindow() else standard?.topInWindow()
                 val actionTop = BottomClearance.edge(root, geometry.action.top)
@@ -293,17 +283,36 @@ internal object YoutubeHomeBar {
         }
 
         private data class Geometry(val nav: Rect, val action: Rect)
-        private data class HomeFootprint(val geometry: Geometry, val width: Int, val height: Int)
+        private data class DockMetrics(val bottom: Int, val width: Int, val height: Int)
+        private data class HomeFootprint(
+            val browse: View, val width: Int, val height: Int, val bottomInset: Int, val metrics: DockMetrics,
+        )
 
-        private fun findHomeFeed(target: Dock?, shorts: View?): View? {
-            if (target == null || shorts != null || !GlassConfig.extremePerformance || homeBrowseId == 0 ||
+        private fun stillOwnsDock(target: Dock, page: ViewGroup?): Boolean {
+            if (target.page !== page || !target.page.isShown || !target.container.isAttachedToWindow ||
+                root.findViewById<View>(containerId) !== target.container || target.pivot.parent !== target.container) return false
+            val nativeRow = target.pivot.getChildAt(0) as? LinearLayout ?: return false
+            return target.tabs.all { it.view.parent === nativeRow && it.icon.isAttachedToWindow } &&
+                target.action.view.parent === nativeRow && target.action.icon.isAttachedToWindow
+        }
+
+        private fun findHomeBrowse(target: Dock?, shorts: View?): View? {
+            if (target == null || shorts != null || openingShorts || !GlassConfig.extremePerformance || homeBrowseId == 0 ||
                 homeTabsId == 0 || homeResultsId == 0 || !root.hasWindowFocus() ||
                 root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return null
-            val active = target.tabs.singleOrNull { it.view.isSelected || it.icon.isSelected } ?: return null
+            val picked = target.tabs.filter { it.view.isSelected || it.icon.isSelected }
+            val active = when (picked.size) {
+                0 -> selected?.takeIf { target == dock && homeFootprint != null }
+                1 -> picked[0]
+                else -> null
+            } ?: return null
             val label = TabCatalogRules.accessibilityTitle(active.view.contentDescription?.toString())
             if (homeLabels.none { it.equals(label, ignoreCase = true) }) return null
             val browse = target.page.findViewById<View>(homeBrowseId) ?: return null
-            if (!browse.isShown || browse.findViewById<View>(homeTabsId) == null) return null
+            return browse.takeIf { it.isShown && it.findViewById<View>(homeTabsId) != null && it.getGlobalVisibleRect(feedBounds) }
+        }
+
+        private fun findHomeFeed(browse: View): View? {
             fun result(view: View): View? {
                 if (view.visibility != View.VISIBLE) return null
                 if (view.id == homeResultsId && view.getGlobalVisibleRect(feedBounds) &&
@@ -316,25 +325,25 @@ internal object YoutubeHomeBar {
             return result(browse)
         }
 
-        private fun updateHomeScroll(feed: View?, now: Long) {
-            val offset = feed?.let { scroller -> runCatching { verticalScrollOffset?.invoke(scroller) as? Int }.getOrNull() }
-            if (offset == null || homeFeed !== feed) {
-                homeFeed = feed
-                homeScrollAnchor = offset ?: 0
-                homeScrollOffset = homeScrollAnchor
-                homeMovedAt = null
+        private fun updateHomeScroll(browse: View?, feed: View?) {
+            if (homeBrowse !== browse) {
+                homeBrowse = browse
+                homeFeed = null
                 homeCompact = false
-                holdingHomeDock = false
                 homeFootprint = null
-                return
             }
-            if (offset != homeScrollOffset) {
-                if (offset > homeScrollOffset) homeMovedAt = now
-                homeScrollOffset = offset
+            if (feed == null) return
+            val offset = runCatching { verticalScrollOffset?.invoke(feed) as? Int }.getOrNull() ?: return
+            val canScrollBack = feed.canScrollVertically(-1)
+            if (homeFeed !== feed) {
+                homeFeed = feed
+                homeScrollAnchor = offset
+                if (!canScrollBack) homeCompact = false
+                return
             }
             val next = if (homeCompact) {
                 homeScrollAnchor = maxOf(homeScrollAnchor, offset)
-                feed?.canScrollVertically(-1) == true && homeScrollAnchor - offset < homeScrollThreshold
+                canScrollBack && homeScrollAnchor - offset < homeScrollThreshold
             } else {
                 homeScrollAnchor = minOf(homeScrollAnchor, offset)
                 offset - homeScrollAnchor >= homeScrollThreshold
@@ -345,18 +354,23 @@ internal object YoutubeHomeBar {
             trace("home_compact=$next")
         }
 
-        private fun geometry(target: Dock): Geometry? {
+        private fun dockMetrics(target: Dock): DockMetrics? {
             root.getLocationInWindow(origin)
             target.pivot.getLocationInWindow(position)
-            val nativeBottom = position[1] - origin[1] + target.pivot.height
-            if (nativeBottom !in (root.height - target.pivot.height)..root.height) return null
-            val navBottom = (nativeBottom - dp(GlassConfig.barOffsetDp)).coerceIn(1, root.height)
-            val actionBottom = (nativeBottom - dp(GlassConfig.pubBottomDp)).coerceIn(1, root.height)
+            val height = target.pivot.height
+            val bottom = position[1] - origin[1] + height
+            if (bottom !in (root.height - height)..root.height) return null
+            return DockMetrics(bottom, target.pivot.width, height)
+        }
+
+        private fun geometry(target: Dock, metrics: DockMetrics): Geometry? {
+            val navBottom = (metrics.bottom - dp(GlassConfig.barOffsetDp)).coerceIn(1, root.height)
+            val actionBottom = (metrics.bottom - dp(GlassConfig.pubBottomDp)).coerceIn(1, root.height)
             val inset = LiquidGlassInstaller.standardTabSideInset(density)
             val minHeight = 2 * inset + 1
             if (navBottom < minHeight || actionBottom < minHeight) return null
             val navScale = GlassConfig.pillScale.sane(.1f, 3f)
-            val actionSide = (target.pivot.height * GlassConfig.pubScale.sane(.1f, 3f)).roundToInt()
+            val actionSide = (metrics.height * GlassConfig.pubScale.sane(.1f, 3f)).roundToInt()
                 .coerceIn(minHeight, minOf(actionBottom, root.width / 2).takeIf { it >= minHeight } ?: return null)
             val right = (root.width - dp(GlassConfig.pubSideDp)).coerceIn(actionSide, root.width)
             val action = Rect(right - actionSide, actionBottom - actionSide, right, actionBottom)
@@ -364,11 +378,11 @@ internal object YoutubeHomeBar {
             val navMax = action.left - gap
             val minWidth = 2 * inset + target.tabs.size
             if (navMax < minWidth) return null
-            val navWidth = (target.pivot.width.toFloat() * target.tabs.size / (target.tabs.size + 1) *
+            val navWidth = (metrics.width.toFloat() * target.tabs.size / (target.tabs.size + 1) *
                 GlassConfig.widthScale.sane(.1f, 3f) * navScale).roundToInt().coerceIn(minWidth, navMax)
             val left = (minOf(inset, navMax - navWidth) + dp(GlassConfig.barOffsetXDp)).coerceIn(0, navMax - navWidth)
             val baseHeight = if (GlassConfig.extremePerformance) NavigationBarSurfaceHeight.value * density
-                else target.pivot.height.toFloat()
+                else metrics.height.toFloat()
             val navHeight = (baseHeight * navScale).roundToInt().coerceIn(minHeight, navBottom)
             return Geometry(Rect(left, navBottom - navHeight, left + navWidth, navBottom), action)
         }
@@ -376,7 +390,7 @@ internal object YoutubeHomeBar {
         private fun dp(value: Int) = (value.coerceIn(-120, 120) * density).roundToInt()
         private fun Float.sane(min: Float, max: Float) = if (isFinite()) coerceIn(min, max) else 1f
 
-        private fun createRenderer(target: Dock) {
+        private fun createRenderer(target: Dock, night: Boolean) {
             val container = object : FrameLayout(root.context) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean =
                     takenOver && root.hasWindowFocus() && super.dispatchTouchEvent(event)
@@ -413,7 +427,7 @@ internal object YoutubeHomeBar {
                 extremeNav = GlasmioPanel(root.context, target.page, night, { (it as IconTab).performClick() }, failed,
                     captureSource = BackdropCaptureSource.GLASMIO_TAB)
                 extremeAction = GlasmioPanel(root.context, target.page, night, {}, failed, onAdd = nativeClick,
-                    actionDrawOutsetPx = actionOutset, actionLabel = label,
+                    actionLabel = label,
                     captureSource = BackdropCaptureSource.GLASMIO_PLUS).apply {
                     setActionDrawable(artwork)
                     if (longClick != null) updateActionLongClick(Runnable { longClick.onLongClick(this) })
@@ -461,8 +475,10 @@ internal object YoutubeHomeBar {
                 place(panel, nav, outset)
             }
             extremeAction?.let { panel ->
+                val outset = PublishGlassButton.dragOutset(root.context, action.width())
+                panel.updateActionOutset(outset)
                 panel.updateButton(dark)
-                place(panel, action, actionOutset)
+                place(panel, action, outset)
             }
         }
 

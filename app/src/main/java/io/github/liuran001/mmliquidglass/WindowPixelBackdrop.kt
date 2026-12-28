@@ -58,10 +58,9 @@ internal class WindowPixelBackdrop(
         if (!requested.intersect(bounds)) return false
         if (!needed.contains(requested)) {
             needed.union(requested)
-            captureDue = true
-            if (!copying && !handler.hasCallbacks(captureTask)) handler.post(captureTask)
+            requestFrame()
         }
-        val sample = frame?.takeIf { it.screen.contains(requested) } ?: return false
+        val sample = frame?.takeIf { Rect.intersects(it.screen, requested) } ?: return false
         destination.set((sample.screen.left - left).toFloat(), (sample.screen.top - top).toFloat(),
             (sample.screen.right - left).toFloat(), (sample.screen.bottom - top).toFloat())
         val save = canvas.save()
@@ -72,6 +71,12 @@ internal class WindowPixelBackdrop(
             canvas.restoreToCount(save)
         }
         return true
+    }
+
+    override fun requestFrame() {
+        if (!active || closed || needed.isEmpty) return
+        captureDue = true
+        if (!copying && !handler.hasCallbacks(captureTask)) handler.post(captureTask)
     }
 
     fun setActive(enabled: Boolean) {

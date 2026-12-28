@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.glass.rememberSettledBackdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
 
@@ -64,7 +65,7 @@ internal class GlasmioPanel(
     private val failed: (Throwable) -> Unit,
     private val onAdd: Runnable? = null,
     private val actionIconColor: Int? = null,
-    private val actionDrawOutsetPx: Int = 0,
+    actionDrawOutsetPx: Int = 0,
     private val navigationTextOnly: Boolean = false,
     private val backgroundOnly: Boolean = false,
     private val navigationArt: ((View, Canvas, Float, Float) -> Unit)? = null,
@@ -82,11 +83,13 @@ internal class GlasmioPanel(
     private var actionArtwork by mutableStateOf<Drawable?>(null)
     private var customIconColor by mutableStateOf(GlassConfig.selectedIconColor(0))
     private var actionLongClick by mutableStateOf<Runnable?>(null)
+    private var actionOutsetPx by androidx.compose.runtime.mutableIntStateOf(actionDrawOutsetPx)
     private var compactRequested by mutableStateOf(false)
     private var expandedByTap by mutableStateOf(false)
 
     fun setActionDrawable(drawable: Drawable?) { actionArtwork = drawable }
     fun updateActionLongClick(callback: Runnable?) { actionLongClick = callback }
+    fun updateActionOutset(outset: Int) { actionOutsetPx = outset }
     fun setNativeCompact(compact: Boolean) {
         if (compactRequested == compact) return
         compactRequested = compact
@@ -189,6 +192,8 @@ internal class GlasmioPanel(
         setViewTreeSavedStateRegistryOwner(local)
         val compose = ComposeView(moduleContext)
         var firstDraw = true
+        var lastDrawnCompact = false
+        var lastDrawnProgress = 0f
         try {
             compose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             compose.setContent {
@@ -226,7 +231,7 @@ internal class GlasmioPanel(
                 if (onAdd != null) {
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val outset = with(LocalDensity.current) { actionDrawOutsetPx.toDp() }
+                            val outset = with(LocalDensity.current) { actionOutsetPx.toDp() }
                             val buttonSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)
                             val glyphSize = minOf(36.dp, buttonSize * 0.69f)
                             GlasmioIconButton(onClick = { onAdd.run() }, backdrop = source,
@@ -265,11 +270,17 @@ internal class GlasmioPanel(
                     return@setContent
                 }
                 if (tabs.isEmpty()) return@setContent
+                val compact = compactRequested && !expandedByTap
                 val compactProgress = animateFloatAsState(
-                    targetValue = if (compactRequested && !expandedByTap) 1f else 0f,
+                    targetValue = if (compact) 1f else 0f,
                     animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f),
                     label = "Navigation compact progress",
                 )
+                val readOnly = Backdrop.hasReadOnlyPixelSource(page)
+                @Suppress("RestrictedApi")
+                val morphBackdrop = if (readOnly) {
+                    rememberSettledBackdrop(source, page) { !compact && compactProgress.value != 0f }
+                } else source
                 val scheme = accent?.let { glasmioColorScheme(dark, Color(it)) } ?: glasmioColorScheme(dark)
                 val defaults = defaultGlassColors(dark, scheme.primary)
                 val colors = defaults.copy(
@@ -331,6 +342,14 @@ internal class GlasmioPanel(
                                 compactSize = 44.dp,
                                 modifier = Modifier.fillMaxWidth().drawWithContent {
                                     drawContent()
+                                    if (readOnly) {
+                                        val progress = compactProgress.value
+                                        if (!compact && (lastDrawnCompact || progress != lastDrawnProgress)) {
+                                            Backdrop.requestReadOnlyPixelFrame(page)
+                                        }
+                                        lastDrawnCompact = compact
+                                        lastDrawnProgress = progress
+                                    }
                                     if (firstDraw && size.width > 0f && size.height > 0f) {
                                         firstDraw = false
                                         hasDrawnNavigation = true
@@ -339,6 +358,7 @@ internal class GlasmioPanel(
                                     }
                                 },
                                 backdrop = source,
+                                morphBackdrop = morphBackdrop,
                                 blurRadius = blur,
                                 fitCapsuleToSurface = LiquidGlassModule.app() == HostApp.QQ,
                                 surfaceHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -383,8 +403,8 @@ internal class GlasmioPanel(
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (onProbedDark != null) return false
-        if (actionDrawOutsetPx > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            val radius = (minOf(width, height) - 2 * actionDrawOutsetPx) / 2f
+        if (actionOutsetPx > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val radius = (minOf(width, height) - 2 * actionOutsetPx) / 2f
             if (radius <= 0f || kotlin.math.abs(event.x - width / 2f) >= radius ||
                 kotlin.math.abs(event.y - height / 2f) >= radius) return false
         }
