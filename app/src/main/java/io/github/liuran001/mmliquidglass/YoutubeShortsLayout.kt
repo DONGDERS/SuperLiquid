@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 internal class YoutubeShortsLayout(private val root: ViewGroup, private val trace: (String) -> Unit) {
     private fun id(name: String) = root.resources.getIdentifier(name, "id", HostApp.YOUTUBE.pkg)
     private val browseId = id("browse_fragment_layout_coordinator_layout")
+    private val playerId = id("reel_watch_player")
     private val footerId = id("reel_player_footer_container")
     private val delegatedId = id("reel_player_delegated_overlay")
     private val timeBarId = id("reel_time_bar")
@@ -23,6 +24,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     private var nativePadding = 0
     private var appliedSize: YoutubeBottomSpace? = null
     private var reclaimedPixels = 0
+    private var innerPadding: Pair<FrameLayout, Int>? = null
     private val footers = mutableMapOf<View, ControlLift>()
     private val adOverlays = mutableMapOf<FrameLayout, OverlayInset>()
     private var progress: ViewGroup? = null
@@ -38,6 +40,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         while (browse != null && browse !== page && browse.id != browseId) browse = browse.parent as? View
         val viewport = browse?.takeIf { it !== page && it.id == browseId && it.parent === page }
         reclaim(viewport, nativeBar)
+        reclaimInnerPadding(shorts as? FrameLayout, viewport, nativeBar)
         hideDivider()
         val gap = LiquidGlassInstaller.standardTabSideInset(root.resources.displayMetrics.density)
         val safeTop = glassTop - gap
@@ -54,8 +57,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         }
         var footerTop = safeTop
         if (track != null) {
-            val naturalBottom = BottomClearance.edge(track, track.height) + (progressLift?.liftInWindow() ?: 0f)
-            progressLift?.sync(naturalBottom, safeTop)
+            progressLift?.syncBottom(track, safeTop)
             footerTop = minOf(safeTop, BottomClearance.edge(track, 0) - gap)
         } else {
             progressLift?.restore()
@@ -66,7 +68,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         fun visit(view: View) {
             if (footerId != 0 && view.id == footerId) {
                 current.add(view)
-                footers.getOrPut(view) { ControlLift(view) }.sync(bottom, footerTop)
+                footers.getOrPut(view) { ControlLift(view) }.syncBottom(view, footerTop)
             } else if (delegatedId != 0 && view.id == delegatedId && view is FrameLayout) {
                 if (view.isShown && view.width > 0 && view.height > 0 && !containsVideo(view)) {
                     currentAds.add(view)
@@ -82,7 +84,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         val state = "viewportBottom=" + bottom + " glassTop=" + glassTop + " safeTop=" + safeTop +
             " footerTop=" + footerTop + " progressLift=" + progressLift?.lift +
             " progressBottom=" + track?.let { BottomClearance.edge(it, it.height) } +
-            " reclaimed=" + reclaimedPixels + " footers=" + footers.values.map { it.lift } +
+            " reclaimed=" + (reclaimedPixels + (innerPadding?.second ?: 0)) + " footers=" + footers.values.map { it.lift } +
             " adInsets=" + adOverlays.values.map { it.inset }
         if (lastLayout != state) {
             lastLayout = state
@@ -93,6 +95,55 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     private fun containsVideo(view: View): Boolean {
         if (view is SurfaceView || view is TextureView) return true
         return view is ViewGroup && (0 until view.childCount).any { containsVideo(view.getChildAt(it)) }
+    }
+
+    private fun reclaimInnerPadding(shorts: FrameLayout?, viewport: View?, nativeBar: View) {
+        if (innerPadding?.first !== shorts) restoreInnerPadding()
+        if (shorts == null || viewport == null || reclaimedPixels != 0 || playerId == 0 ||
+            nativeBar.visibility != View.INVISIBLE) {
+            restoreInnerPadding()
+            return
+        }
+        val player = (0 until shorts.childCount).map(shorts::getChildAt).singleOrNull {
+            it.id == playerId && it.isShown && it.width == shorts.width && it.height > 0
+        }
+        val params = player?.layoutParams as? FrameLayout.LayoutParams
+        val scale = BottomClearance.scaleY(shorts)
+        val bottom = BottomClearance.edge(shorts, shorts.height)
+        val barBottom = BottomClearance.edge(nativeBar, nativeBar.height)
+        if (player == null || params == null || !scale.isFinite() || scale <= 0f ||
+            abs(bottom - barBottom) > 1f || abs(BottomClearance.edge(viewport, viewport.height) - bottom) > 1f) {
+            restoreInnerPadding()
+            return
+        }
+        val barHeight = barBottom - BottomClearance.edge(nativeBar, 0)
+        val reserve = (barHeight / scale).roundToInt()
+        val padding = shorts.paddingBottom
+        val original = if (padding == 0) innerPadding?.second ?: 0 else padding
+        val next = YoutubeBottomSpace.reclaim(params.height, params.bottomMargin, original,
+            shorts.height - player.top, reserve)
+        if (original <= 0 || next == null || next.parentPadding() != 0 ||
+            next.height() != params.height || next.bottomMargin() != params.bottomMargin) {
+            restoreInnerPadding()
+            return
+        }
+        if (padding == 0) return
+        val playerGap = bottom - BottomClearance.edge(player, player.height)
+        if (abs(playerGap - barHeight) > 1f) return
+        val restored = innerPadding != null
+        shorts.setPadding(shorts.paddingLeft, shorts.paddingTop, shorts.paddingRight, next.parentPadding())
+        innerPadding = shorts to original
+        trace("native_space_inner_reclaim restored=$restored padding=$padding->0 playerGap=$playerGap dockHeight=$barHeight")
+    }
+
+    private fun restoreInnerPadding() {
+        innerPadding?.let { (view, padding) ->
+            if (view.paddingBottom == 0) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, padding)
+                trace("native_space_inner_restore padding=$padding")
+            }
+        }
+        innerPadding = null
     }
 
     private fun reclaim(view: View?, nativeBar: View) {
@@ -211,6 +262,7 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
     }
 
     fun restore() {
+        restoreInnerPadding()
         restoreSize()
         restoreDivider()
         footers.values.forEach(ControlLift::restore)
@@ -259,13 +311,14 @@ internal class YoutubeShortsLayout(private val root: ViewGroup, private val trac
         var lift = 0f
             private set
 
-        fun liftInWindow(): Float = if (view.translationY == nativeY - lift)
+        private fun liftInWindow(): Float = if (view.translationY == nativeY - lift)
             lift * ((view.parent as? View)?.let(BottomClearance::scaleY) ?: 1f) else 0f
 
-        fun sync(viewportBottom: Float, glassTop: Float) {
+        fun syncBottom(anchor: View, safeTop: Float) {
+            val naturalBottom = BottomClearance.edge(anchor, anchor.height) + liftInWindow()
             if (view.translationY != nativeY - lift) { nativeY = view.translationY; lift = 0f }
             val parent = view.parent as? View ?: return
-            lift = ceil(BottomClearance.lift(viewportBottom, glassTop, BottomClearance.scaleY(parent), 0f))
+            lift = ceil(BottomClearance.lift(naturalBottom, safeTop, BottomClearance.scaleY(parent), 0f))
             val next = nativeY - lift
             if (view.translationY != next) view.translationY = next
         }

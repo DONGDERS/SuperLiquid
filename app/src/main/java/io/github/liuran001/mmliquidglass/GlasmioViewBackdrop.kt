@@ -33,6 +33,10 @@ internal class GlasmioViewBackdrop(
 
     private val clip = Rect()
     fun refresh() { revision.intValue++ }
+    fun refreshPixelSource() {
+        refresh()
+        sourceObservers.toList().forEach { it() }
+    }
     override fun observeSourceChanges(observer: () -> Unit): () -> Unit {
         sourceObservers.add(observer)
         return { sourceObservers.remove(observer) }
@@ -41,8 +45,7 @@ internal class GlasmioViewBackdrop(
     fun setSamplingEnabled(enabled: Boolean): Boolean {
         if (samplingEnabled == enabled) return false
         samplingEnabled = enabled
-        refresh()
-        sourceObservers.toList().forEach { it() }
+        refreshPixelSource()
         return true
     }
     fun updatePage(page: ViewGroup) {

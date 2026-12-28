@@ -25,6 +25,10 @@ internal class YoutubeVideoBackdrop(
     private val root: ViewGroup,
     private val onFrame: () -> Unit,
 ) : Backdrop.PixelSource, SurfaceHolder.Callback {
+    private companion object {
+        const val FRAME_MAX_AGE_MS = 750L
+    }
+
     private data class SourceGeometry(
         val screen: VideoCaptureRegion.Bounds,
         val visible: VideoCaptureRegion.Bounds,
@@ -46,13 +50,20 @@ internal class YoutubeVideoBackdrop(
     private var generation = 0
     private var frame: Frame? = null
     private var captureScheduled = false
+    private var captureDue = false
     private var lastTraceAt = 0L
     private var lastTraceFrames = 0
     private var frames = 0
     private var lastError: String? = null
     private val captureTask = Choreographer.FrameCallback {
         captureScheduled = false
-        capture()
+        if (canCapture()) {
+            enqueue()
+            captureDue = true
+            capturePending()
+        } else {
+            captureDue = false
+        }
     }
 
     fun update(enabled: Boolean, surface: SurfaceView?, item: View?) {
@@ -79,6 +90,7 @@ internal class YoutubeVideoBackdrop(
         drawnSources.clear()
         choreographer.removeFrameCallback(captureTask)
         captureScheduled = false
+        captureDue = false
     }
 
     override fun draw(canvas: RecordingCanvas, left: Int, top: Int, width: Int, height: Int,
@@ -90,7 +102,8 @@ internal class YoutubeVideoBackdrop(
         val current = frame ?: return true
         val surface = this.source ?: return true
         val latest = geometry(surface) ?: return true
-        if (SystemClock.uptimeMillis() - current.capturedAt > 750L || latest.buffer != current.geometry.buffer) return true
+        if (SystemClock.uptimeMillis() - current.capturedAt > FRAME_MAX_AGE_MS ||
+            latest.buffer != current.geometry.buffer) return true
         val bounds = VideoCaptureRegion.project(current.region.buffer(), latest.screen, latest.buffer)
             ?: return true
         destination.set(bounds.left().toFloat() - left, bounds.top().toFloat() - top,
@@ -104,11 +117,20 @@ internal class YoutubeVideoBackdrop(
         return true
     }
 
+    private fun canCapture() = !disposed && active && !requested.isEmpty &&
+        root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
+        source?.let { it.isShown && it.holder.surface.isValid } == true
+
     private fun enqueue() {
-        if (disposed || !active || copying || requested.isEmpty || !root.isShown ||
-            !root.hasWindowFocus() || captureScheduled) return
+        if (captureScheduled || !canCapture()) return
         captureScheduled = true
         choreographer.postFrameCallback(captureTask)
+    }
+
+    private fun capturePending() {
+        if (!captureDue || copying) return
+        captureDue = false
+        if (canCapture()) capture()
     }
 
     private fun geometry(surface: SurfaceView): SourceGeometry? {
@@ -156,15 +178,18 @@ internal class YoutubeVideoBackdrop(
                 bitmap, { status ->
                     copying = false
                     val latest = geometry(surface)
-                    if (disposed || token != generation || source !== surface || latest == null ||
-                        latest.buffer != sampleGeometry.buffer) {
+                    val compatible = !disposed && token == generation && source === surface && latest != null &&
+                        latest.buffer == sampleGeometry.buffer
+                    if (!compatible) {
                         bitmap.recycle()
-                        enqueue()
                     } else if (status != PixelCopy.SUCCESS) {
                         bitmap.recycle()
                         failed("status=$status")
+                    } else if (SystemClock.uptimeMillis() - startedAt > FRAME_MAX_AGE_MS) {
+                        bitmap.recycle()
+                        failed("stale frame")
                     } else {
-                        frame = Frame(bitmap, region, sampleGeometry, SystemClock.uptimeMillis())
+                        frame = Frame(bitmap, region, sampleGeometry, startedAt)
                         frames++
                         lastError = null
                         val now = SystemClock.uptimeMillis()
@@ -192,8 +217,8 @@ internal class YoutubeVideoBackdrop(
                             }
                         }
                         onFrame()
-                        enqueue()
                     }
+                    capturePending()
                 }, handler)
         } catch (error: RuntimeException) {
             copying = false
@@ -208,7 +233,6 @@ internal class YoutubeVideoBackdrop(
             trace("copy_failed $reason")
         }
         onFrame()
-        enqueue()
     }
 
     fun close() {

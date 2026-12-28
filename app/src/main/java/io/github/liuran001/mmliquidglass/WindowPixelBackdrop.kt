@@ -9,9 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.Window
 import kotlin.math.roundToInt
 
@@ -24,11 +24,10 @@ internal class WindowPixelBackdrop(
     }
 
     private data class Geometry(val screen: Rect, val windowX: Int, val windowY: Int)
-    private data class Frame(val bitmap: Bitmap, val screen: Rect, val capturedAt: Long)
+    private data class Frame(val bitmap: Bitmap, val screen: Rect)
 
     private val decor = window.decorView
     private val handler = Handler(Looper.getMainLooper())
-    private val choreographer = Choreographer.getInstance()
     private val screenPosition = IntArray(2)
     private val windowPosition = IntArray(2)
     private val needed = Rect()
@@ -39,15 +38,13 @@ internal class WindowPixelBackdrop(
     private var frame: Frame? = null
     private var generation = 0
     private var copying = false
-    private var captureScheduled = false
+    private var captureDue = false
+    private var pendingCommit: Pair<ViewTreeObserver, Runnable>? = null
     private var active = false
     private var closed = false
     private var lastError: String? = null
     private var reported = false
-    private val captureTask = Choreographer.FrameCallback {
-        captureScheduled = false
-        copyFrame()
-    }
+    private val captureTask = Runnable { capturePending() }
     private val expire = Runnable {
         frame = null
         onFrame()
@@ -59,11 +56,12 @@ internal class WindowPixelBackdrop(
         val bounds = geometry?.screen ?: return false
         requested.set(left, top, left + width, top + height)
         if (!requested.intersect(bounds)) return false
-        needed.union(requested)
-        enqueue()
-        val sample = frame?.takeIf {
-            it.screen.contains(requested) && SystemClock.uptimeMillis() - it.capturedAt < FRAME_MAX_AGE_MS
-        } ?: return false
+        if (!needed.contains(requested)) {
+            needed.union(requested)
+            captureDue = true
+            if (!copying && !handler.hasCallbacks(captureTask)) handler.post(captureTask)
+        }
+        val sample = frame?.takeIf { it.screen.contains(requested) } ?: return false
         destination.set((sample.screen.left - left).toFloat(), (sample.screen.top - top).toFloat(),
             (sample.screen.right - left).toFloat(), (sample.screen.bottom - top).toFloat())
         val save = canvas.save()
@@ -87,9 +85,13 @@ internal class WindowPixelBackdrop(
         generation++
         frame = null
         needed.setEmpty()
-        choreographer.removeFrameCallback(captureTask)
+        pendingCommit?.let { (observer, callback) ->
+            if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
+        }
+        pendingCommit = null
+        handler.removeCallbacks(captureTask)
         handler.removeCallbacks(expire)
-        captureScheduled = false
+        captureDue = false
         if (!closed) onFrame()
     }
 
@@ -100,7 +102,19 @@ internal class WindowPixelBackdrop(
             geometry = latest
             reset()
         }
-        enqueue()
+        if (latest == null || needed.isEmpty || !decor.isHardwareAccelerated) return
+        val observer = decor.viewTreeObserver
+        if (!observer.isAlive || pendingCommit != null) return
+        val token = generation
+        val callback = Runnable {
+            if (token == generation && active && !closed) {
+                pendingCommit = null
+                captureDue = true
+                capturePending()
+            }
+        }
+        pendingCommit = observer to callback
+        observer.registerFrameCommitCallback(callback)
     }
 
     private fun currentGeometry(): Geometry? {
@@ -114,14 +128,12 @@ internal class WindowPixelBackdrop(
             left - windowPosition[0], top - windowPosition[1])
     }
 
-    private fun enqueue() {
-        if (!active || closed || copying || needed.isEmpty || geometry == null || captureScheduled) return
-        captureScheduled = true
-        choreographer.postFrameCallback(captureTask)
-    }
-
-    private fun copyFrame() {
-        if (!active || closed || copying || needed.isEmpty) return
+    private fun capturePending() {
+        if (!captureDue || !active || closed || copying || needed.isEmpty) return
+        captureDue = false
+        if (frame != null && !handler.hasCallbacks(expire)) {
+            handler.postDelayed(expire, FRAME_MAX_AGE_MS)
+        }
         val source = currentGeometry()
         if (source == null || source != geometry) {
             geometry = source
@@ -146,7 +158,10 @@ internal class WindowPixelBackdrop(
                 copying = false
                 if (closed || !active || token != generation || source != currentGeometry()) {
                     bitmap.recycle()
-                    onHostFrame()
+                    if (active && !closed && token == generation) {
+                        geometry = currentGeometry()
+                        reset()
+                    }
                 } else if (status != PixelCopy.SUCCESS) {
                     bitmap.recycle()
                     failure("status=" + status)
@@ -154,17 +169,16 @@ internal class WindowPixelBackdrop(
                     bitmap.recycle()
                     failure("stale frame")
                 } else {
-                    frame = Frame(bitmap, screen, startedAt)
+                    frame = Frame(bitmap, screen)
                     handler.removeCallbacks(expire)
-                    handler.postAtTime(expire, startedAt + FRAME_MAX_AGE_MS)
                     if (!reported || lastError != null) {
                         reported = true
-                        LiquidGlassModule.log(Log.INFO, "X window pixels ready: " + bitmap.width + "x" + bitmap.height + " pacing=vsync")
+                        LiquidGlassModule.log(Log.INFO, "X window pixels ready: " + bitmap.width + "x" + bitmap.height + " pacing=host_commit")
                     }
                     lastError = null
                     onFrame()
-                    enqueue()
                 }
+                capturePending()
             }, handler)
         } catch (error: RuntimeException) {
             copying = false
@@ -178,7 +192,6 @@ internal class WindowPixelBackdrop(
             lastError = reason
             LiquidGlassModule.log(Log.WARN, "X window PixelCopy failed: " + reason)
         }
-        enqueue()
     }
 
     fun close() {

@@ -151,7 +151,7 @@ internal class GlasmioPanel(
         source.updatePage(page)
     }
     fun setSamplingEnabled(enabled: Boolean): Boolean = source.setSamplingEnabled(enabled)
-    fun refreshBackdrop() { source.refresh() }
+    fun refreshBackdrop() { source.refreshPixelSource() }
     fun update(tabs: List<GlasmioTabItem<View>>, key: View?, night: Boolean, accent: Int?, content: Int?, tintOwner: View = this) {
         val iconRevision = if (LiquidGlassModule.app() == HostApp.BILIBILI) BiliHomeBar.iconRevision() else -1
         val tinted = !navigationTextOnly && TabIconTint.update(tintOwner, key)
