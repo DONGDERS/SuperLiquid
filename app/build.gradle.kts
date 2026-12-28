@@ -15,8 +15,8 @@ android {
         applicationId = "dongder.super.liquid"
         minSdk = 33
         targetSdk = 37
-        versionCode = 241
-        versionName = "0.7.1-R2"
+        versionCode = 242
+        versionName = "0.7.1-R3"
     }
 
     lint {
