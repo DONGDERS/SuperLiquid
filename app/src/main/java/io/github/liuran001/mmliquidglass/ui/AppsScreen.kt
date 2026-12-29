@@ -96,6 +96,7 @@ private val TARGETS = listOf(
     Target("steam", "Steam", "com.valvesoftware.android.steam.community"),
     Target("twitter", "X", "com.twitter.android"),
     Target("youtube", "YouTube", "com.google.android.youtube"),
+    Target("spotify", "Spotify", "com.spotify.music"),
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
@@ -252,6 +253,11 @@ fun AppsScreen(
                     "heybox" -> PlusParams(t.key, Config.heyboxPlus, grouped, set = Config::setHeyboxPlus)
                     "idlefish" -> PlusParams(t.key, Config.idlefishPlus, grouped, set = Config::setIdlefishPlus)
                     "youtube" -> PlusParams(t.key, Config.youtubePlus, grouped, set = Config::setYoutubePlus)
+                    "spotify" -> {
+                        PlusParams(t.key, Config.spotifyPlus, grouped, set = Config::setSpotifyPlus)
+                        LiftSlider(t.key, R.string.apps_kugou_player_lift,
+                            Config.spotifyPlayerLiftDp, grouped, set = Config::setSpotifyPlayerLiftDp)
+                    }
                     else -> Unit
                 }
             }

@@ -59,6 +59,10 @@ object ConfigBackup {
         root.put("netease", appCfg(Config.netease).apply {
             put("playerLiftDp", Config.neteasePlayerLiftDp)
         })
+        root.put("spotify", appCfg(Config.appConfig("spotify")).apply {
+            writePlus(Config.spotifyPlus)
+            put("playerLiftDp", Config.spotifyPlayerLiftDp)
+        })
         root.put("qqmusic", appCfg(Config.qqmusic).apply {
             put("playerLiftDp", Config.qqMusicPlayerLiftDp)
             put("videoLiftDp", Config.qqMusicVideoLiftDp)
@@ -70,7 +74,7 @@ object ConfigBackup {
             writePlus(Config.bili.plus)
         })
         root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter", "spotify")) {
                 val t = Config.tabLayout(key)
                 if (!t.isDefault) put(key, JSONObject().apply {
                     put("order", JSONArray(t.order))
@@ -172,6 +176,13 @@ object ConfigBackup {
                 .getOrNull()?.let(Config::setNeteasePlayerLiftDp)
             applied++
         }
+        app("spotify")?.let { cfg ->
+            Config.setApp("spotify", cfg)
+            val settings = root.getJSONObject("spotify")
+            Config.setSpotifyPlus(settings.readPlus(Config.spotifyPlus))
+            runCatching { settings.getInt("playerLiftDp") }.getOrNull()?.let(Config::setSpotifyPlayerLiftDp)
+            applied++
+        }
         app("qqmusic")?.let { cfg ->
             Config.setApp("qqmusic", cfg)
             runCatching { root.getJSONObject("qqmusic").getInt("playerLiftDp") }
@@ -210,7 +221,7 @@ object ConfigBackup {
                 val a = o.getJSONArray(k)
                 (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
             }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter")) {
+            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter", "spotify")) {
                 runCatching {
                     val o = t.getJSONObject(key)
                     val token = o.optString("catalogToken")

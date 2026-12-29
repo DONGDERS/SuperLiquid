@@ -175,6 +175,10 @@ public class LiquidGlassModule extends XposedModule {
                                         YoutubeHomeBar.onHomeResume(activity);
                                         return result;
                                     }
+                                    if (app == HostApp.SPOTIFY) {
+                                        SpotifyHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
                                     if (app == HostApp.STEAM) {
                                         SteamHomeBar.onHomeResume(activity);
                                         return result;
@@ -282,7 +286,7 @@ public class LiquidGlassModule extends XposedModule {
             }
         } else if (app != HostApp.KUGOU && app != HostApp.QQMUSIC && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
                 && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.IDLEFISH
-                && app != HostApp.STEAM && app != HostApp.NETEASE && app != HostApp.YOUTUBE) {
+                && app != HostApp.STEAM && app != HostApp.NETEASE && app != HostApp.YOUTUBE && app != HostApp.SPOTIFY) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }
     }

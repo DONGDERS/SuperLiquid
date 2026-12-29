@@ -105,6 +105,7 @@ public final class GlassConfig {
     static volatile int qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
     static volatile int qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
     static volatile int neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
+    static volatile int spotifyPlayerLiftDp;
 
     private static volatile String keyPrefix = "";
     private static volatile boolean moduleLayerRead = false;
@@ -221,6 +222,7 @@ public final class GlassConfig {
         if (HostApp.STEAM.pkg.equals(pkg)) return "steam";
         if (HostApp.TWITTER.pkg.equals(pkg)) return "twitter";
         if (HostApp.YOUTUBE.pkg.equals(pkg)) return "youtube";
+        if (HostApp.SPOTIFY.pkg.equals(pkg)) return "spotify";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";
@@ -264,6 +266,7 @@ public final class GlassConfig {
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
         qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
         neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
+        spotifyPlayerLiftDp = 0;
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
         twitterGrokLiftDp = 0;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
@@ -353,11 +356,14 @@ public final class GlassConfig {
         if ("netease".equals(keyPrefix)) {
             neteasePlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), DEFAULT_NETEASE_PLAYER_LIFT_DP));
         }
+        if ("spotify".equals(keyPrefix)) {
+            spotifyPlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), 0));
+        }
         if ("twitter".equals(keyPrefix)) {
             twitterGrokLiftDp = Math.max(0, p.optInt(k("grok_lift_dp"), 0));
         }
         if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)
-                || "idlefish".equals(keyPrefix) || "youtube".equals(keyPrefix)) {
+                || "idlefish".equals(keyPrefix) || "youtube".equals(keyPrefix) || "spotify".equals(keyPrefix)) {
             pubScale = (float) p.optDouble(k("pub_scale"), pubScale);
             pubBottomDp = p.optInt(k("pub_bottom_dp"), pubBottomDp);
             pubSideDp = p.optInt(k("pub_side_dp"), pubSideDp);

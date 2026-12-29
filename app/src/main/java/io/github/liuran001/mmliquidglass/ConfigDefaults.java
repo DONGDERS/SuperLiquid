@@ -63,7 +63,7 @@ public final class ConfigDefaults {
             defaults.put("performance_mode", PERFORMANCE);
             defaults.put("selected_icon_color", 0);
             for (String key : new String[] {"mm", "qq", "bili", "heybox", "kugou", "qqmusic", "netease",
-                    "pinduoduo", "taobao", "alipay", "xhs", "idlefish", "steam", "twitter", "railway", "youtube"}) {
+                    "pinduoduo", "taobao", "alipay", "xhs", "idlefish", "steam", "twitter", "railway", "youtube", "spotify"}) {
                 defaults.put(key + "_enabled", true);
                 defaults.put(key + "_width_scale", width(key));
                 defaults.put(key + "_pill_scale", scale(key));
@@ -81,13 +81,13 @@ public final class ConfigDefaults {
                 defaults.put(key + "_tab_catalog", "");
                 defaults.put(key + "_tab_labels", "{}");
             }
-            for (String key : new String[] {"bili", "heybox", "xhs", "idlefish", "youtube"}) {
+            for (String key : new String[] {"bili", "heybox", "xhs", "idlefish", "youtube", "spotify"}) {
                 defaults.put(key + "_pub_scale", publishScale(key));
                 defaults.put(key + "_pub_bottom_dp", 12);
                 defaults.put(key + "_pub_side_dp", 16);
             }
             for (String key : new String[] {"kugou_player", "qqmusic_player", "qqmusic_video", "netease_player",
-                    "railway_notice", "twitter_grok"}) {
+                    "railway_notice", "twitter_grok", "spotify_player"}) {
                 defaults.put(key + "_lift_dp", 0);
             }
             return defaults;

@@ -56,6 +56,10 @@ final class LiquidGlassInstaller {
             YoutubeHomeBar.refreshConfig();
             return;
         }
+        if (LiquidGlassModule.app() == HostApp.SPOTIFY) {
+            SpotifyHomeBar.refreshConfig();
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.NETEASE) {
             NeteaseHomeBar.refreshConfig();
             return;

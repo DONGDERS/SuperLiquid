@@ -19,6 +19,7 @@ public final class TabCatalogRules {
         PACKAGES.put("steam", "com.valvesoftware.android.steam.community");
         PACKAGES.put("twitter", "com.twitter.android");
         PACKAGES.put("youtube", "com.google.android.youtube");
+        PACKAGES.put("spotify", "com.spotify.music");
         PACKAGES.put("heybox", "com.max.xiaoheihe");
         PACKAGES.put("kugou", "com.kugou.android");
         PACKAGES.put("qqmusic", "com.tencent.qqmusic");

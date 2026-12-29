@@ -150,6 +150,8 @@ object Config {
     val netease: AppCfg get() = _netease.value
     private val _neteasePlayerLiftDp = mutableStateOf(DEFAULT_NETEASE_PLAYER_LIFT_DP)
     val neteasePlayerLiftDp: Int get() = _neteasePlayerLiftDp.value
+    private val _spotifyPlayerLiftDp = mutableStateOf(0)
+    val spotifyPlayerLiftDp: Int get() = _spotifyPlayerLiftDp.value
     private val _twitterGrokLiftDp = mutableStateOf(0)
     val twitterGrokLiftDp: Int get() = _twitterGrokLiftDp.value
     private val _pinduoduo = mutableStateOf(AppCfg())
@@ -163,6 +165,7 @@ object Config {
     private val _idlefish = mutableStateOf(AppCfg(widthScale = 0.7f))
     private val _twitter = mutableStateOf(AppCfg())
     private val _youtube = mutableStateOf(defaultApp("youtube"))
+    private val _spotify = mutableStateOf(defaultApp("spotify"))
     private val _steam = mutableStateOf(AppCfg())
     val steam: AppCfg get() = _steam.value
     private val _railway = mutableStateOf(AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
@@ -186,6 +189,8 @@ object Config {
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
     private val _youtubePlus = mutableStateOf(PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
     val youtubePlus: PlusCfg get() = _youtubePlus.value
+    private val _spotifyPlus = mutableStateOf(PlusCfg())
+    val spotifyPlus: PlusCfg get() = _spotifyPlus.value
 
     private val _tabs = mutableStateOf(mapOf(
         "mm" to TabLayout(), "qq" to TabLayout(),
@@ -199,6 +204,7 @@ object Config {
         "steam" to TabLayout(),
         "twitter" to TabLayout(),
         "youtube" to TabLayout(),
+        "spotify" to TabLayout(),
         "alipay" to TabLayout(), "taobao" to TabLayout(),
     ))
     fun tabLayout(key: String): TabLayout = _tabs.value[key] ?: TabLayout()
@@ -317,7 +323,7 @@ object Config {
         mapOf("mm" to _mm, "qq" to _qq, "heybox" to _heybox, "kugou" to _kugou,
             "qqmusic" to _qqmusic, "netease" to _netease, "pinduoduo" to _pinduoduo,
             "taobao" to _taobao, "alipay" to _alipay, "railway" to _railway, "xhs" to _xhs,
-            "idlefish" to _idlefish, "steam" to _steam, "twitter" to _twitter, "youtube" to _youtube)
+            "idlefish" to _idlefish, "steam" to _steam, "twitter" to _twitter, "youtube" to _youtube, "spotify" to _spotify)
     }
 
     fun appConfig(key: String): AppCfg = if (key == "bili") bili.base else appStates.getValue(key).value
@@ -370,6 +376,12 @@ object Config {
         val dp = value.coerceAtLeast(0)
         _neteasePlayerLiftDp.value = dp
         hookPrefs?.edit()?.putInt("netease_player_lift_dp", dp)?.apply()
+    }
+
+    fun setSpotifyPlayerLiftDp(value: Int) {
+        val dp = value.coerceAtLeast(0)
+        _spotifyPlayerLiftDp.value = dp
+        hookPrefs?.edit()?.putInt("spotify_player_lift_dp", dp)?.apply()
     }
 
     fun setQqMusicVideoLiftDp(value: Int) {
@@ -475,6 +487,11 @@ object Config {
         writePlus("youtube", cfg)
     }
 
+    fun setSpotifyPlus(cfg: PlusCfg) {
+        _spotifyPlus.value = cfg
+        writePlus("spotify", cfg)
+    }
+
     private fun writePlus(key: String, cfg: PlusCfg) {
         val editor = hookPrefs?.edit() ?: return
         fun SharedPreferences.Editor.putPlus() = apply {
@@ -521,6 +538,8 @@ object Config {
         _steam.value = app("steam", AppCfg())
         _twitter.value = app("twitter", AppCfg())
         _youtube.value = app("youtube", defaultApp("youtube"))
+        _spotify.value = app("spotify", defaultApp("spotify"))
+        _spotifyPlayerLiftDp.value = p.getInt("spotify_player_lift_dp", 0).coerceAtLeast(0)
         _twitterGrokLiftDp.value = p.getInt("twitter_grok_lift_dp", 0).coerceAtLeast(0)
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceAtLeast(0)
@@ -531,6 +550,7 @@ object Config {
         _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")
         _youtubePlus.value = readPlus(p, "youtube", PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
+        _spotifyPlus.value = readPlus(p, "spotify")
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),
@@ -543,6 +563,7 @@ object Config {
             "steam" to readTabLayout(p, "steam"),
             "twitter" to readTabLayout(p, "twitter"),
             "youtube" to readTabLayout(p, "youtube"),
+            "spotify" to readTabLayout(p, "spotify"),
             "alipay" to readTabLayout(p, "alipay"), "taobao" to readTabLayout(p, "taobao"),
         )
         _bili.value = BiliCfg(

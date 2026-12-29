@@ -187,7 +187,11 @@ final class HostApp {
             "com.google.android.youtube", "com.google.android.youtube.app.honeycomb.Shell$HomeActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.google.android.youtube.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER, YOUTUBE};
+    static final HostApp SPOTIFY = new HostApp(
+            "com.spotify.music", "com.spotify.music.MainActivity",
+            new String[0], new String[0], "", new String[0], new String[0],
+            false, "com.spotify.");
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER, YOUTUBE, SPOTIFY};
 
     static {
         XHS.accentOverride = XhsHomeBar.THEME_ACCENT;
@@ -200,6 +204,8 @@ final class HostApp {
         RAILWAY.allowShapeFallback = false;
         STEAM.allowShapeFallback = false;
         YOUTUBE.allowShapeFallback = false;
+        SPOTIFY.allowShapeFallback = false;
+        SPOTIFY.accentOverride = 0xFFFFFFFF;
         TAOBAO.allowShapeFallback = false;
         // Bilibili is full of tab-shaped rows (feed tabs, channel strips), so
         // the shape fallback would latch onto the wrong one. Its bar is found
