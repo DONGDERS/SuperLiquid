@@ -3,6 +3,7 @@ package io.github.liuran001.mmliquidglass
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -23,14 +24,17 @@ import io.github.liuran001.mmliquidglass.glasmionav.GlasmioTabItem
 import io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import kotlin.math.roundToInt
 
 internal object SpotifyHomeBar {
     private const val KEY = "spotify"
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
+    private const val SEMANTICS_GRACE_MS = 1000L
     private val gradientIds = listOf("bottom_gradient", "bottom_gradient_black_fade")
     private var current = WeakReference<Binding>(null)
+    private val nativeTouchHooks = mutableSetOf<Method>()
 
     @JvmStatic fun onHomeResume(activity: Activity) {
         if (Build.VERSION.SDK_INT < 34) {
@@ -39,13 +43,30 @@ internal object SpotifyHomeBar {
         }
         val root = activity.findViewById<FrameLayout>(android.R.id.content) ?: return
         val old = current.get()
-        if (old != null && old.root === root) { old.refresh(); return }
+        if (old != null && old.root === root) { old.resume(); return }
         old?.dispose()
         current = WeakReference(Binding(root))
         LiquidGlassModule.log(Log.INFO, "Spotify glass layout probe started: " + activity.javaClass.name)
     }
 
     @JvmStatic fun refreshConfig() { current.get()?.refresh() }
+    @JvmStatic fun onPause(activity: Activity) { bindingFor(activity)?.pause() }
+    @JvmStatic fun onDestroy(activity: Activity) { bindingFor(activity)?.dispose() }
+
+    private fun bindingFor(activity: Activity) = current.get()?.takeIf {
+        it.root === activity.window.peekDecorView()?.findViewById<View>(android.R.id.content)
+    }
+
+    private fun suppressNativeTouch(nav: ViewGroup) {
+        val dispatch = nav.javaClass.getMethod("dispatchTouchEvent", MotionEvent::class.java)
+        if (dispatch in nativeTouchHooks) return
+        LiquidGlassModule.hookIntercept(dispatch) { chain ->
+            if (current.get()?.ownsNativeTouch(chain.thisObject) != true) return@hookIntercept chain.proceed()
+            val event = chain.getArg(0) as? MotionEvent
+            if (event != null && event.actionMasked != MotionEvent.ACTION_CANCEL) false else chain.proceed()
+        }
+        nativeTouchHooks.add(dispatch)
+    }
 
     private data class Dock(val nav: ViewGroup, val page: ViewGroup)
     private data class Geometry(val tabs: Rect, val action: Rect)
@@ -62,6 +83,9 @@ internal object SpotifyHomeBar {
         private var nextReport = 0L
         private var nextScan = 0L
         private var retryAt = 0L
+        private var unreadableSince = 0L
+        private var resumed = true
+        private var disposed = false
         private var missing = ""
         private var mount: FrameLayout? = null
         private var row: LinearLayout? = null
@@ -78,17 +102,24 @@ internal object SpotifyHomeBar {
         private var deadline = 0L
         private var takenOver = false
         private var nativeOwner: View? = null
-        private var nativeAlpha = 1f
+        private val hiddenLayer = Paint().apply { alpha = 0 }
+        private var ownsLayer = false
         private var nativeAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         private val gradients = linkedSetOf<View>()
         private var player: SpotifyMiniPlayer? = null
         private var playerMismatch = false
-        private val nativeBounds = Rect()
+        private var hitGeometry: Geometry? = null
         private val rootLocation = IntArray(2)
         private val viewLocation = IntArray(2)
+        private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused && resumed && !disposed) {
+                resetPendingChecks()
+                root.postInvalidateOnAnimation()
+            }
+        }
         private val guard = object : Runnable {
             override fun run() {
-                if (!root.isAttachedToWindow) return
+                if (disposed || !resumed || !root.isAttachedToWindow) return
                 sync()
                 root.postDelayed(this, GUARD_MS)
             }
@@ -96,22 +127,56 @@ internal object SpotifyHomeBar {
 
         init {
             observer.addOnPreDrawListener(this)
+            observer.addOnWindowFocusChangeListener(focusListener)
             root.addOnAttachStateChangeListener(this)
             root.postDelayed(guard, GUARD_MS)
         }
 
         fun refresh() {
+            if (disposed) return
+            if (!GlassConfig.enabled) { clear(); return }
+            if (!resumed) return
             val next = root.viewTreeObserver
             if (next !== observer && next.isAlive) {
-                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                removeObserverListeners()
                 observer = next
                 observer.addOnPreDrawListener(this)
+                observer.addOnWindowFocusChangeListener(focusListener)
             }
             nextScan = 0L
             retryAt = 0L
             standard?.refresh()
             root.postInvalidateOnAnimation()
         }
+
+        private fun removeObserverListeners() {
+            if (!observer.isAlive) return
+            observer.removeOnPreDrawListener(this)
+            observer.removeOnWindowFocusChangeListener(focusListener)
+        }
+
+        private fun resetPendingChecks() {
+            nextScan = 0L
+            unreadableSince = 0L
+            if (mount != null && !takenOver) deadline = SystemClock.uptimeMillis() + DRAW_TIMEOUT_MS
+            player?.resume()
+        }
+
+        fun resume() {
+            if (!resumed) {
+                resumed = true
+                resetPendingChecks()
+                root.postDelayed(guard, GUARD_MS)
+            }
+            refresh()
+        }
+
+        fun pause() {
+            resumed = false
+            root.removeCallbacks(guard)
+        }
+
+        fun ownsNativeTouch(target: Any?) = takenOver && target === dock?.nav
 
         override fun onPreDraw(): Boolean { sync(); return true }
 
@@ -133,7 +198,7 @@ internal object SpotifyHomeBar {
         }
 
         private fun sync() {
-            if (root.windowVisibility != View.VISIBLE) return
+            if (disposed || !resumed || !root.hasWindowFocus() || root.windowVisibility != View.VISIBLE) return
             val now = SystemClock.uptimeMillis()
             try {
                 val target = locate()
@@ -147,11 +212,20 @@ internal object SpotifyHomeBar {
                     retryAt = 0L
                 }
                 if (target == null || now < retryAt) return
-                val scanned = root.hasWindowFocus() && now >= nextScan
+                val scanned = now >= nextScan
                 if (scanned) {
                     nextScan = now + GUARD_MS
                     val live = semantics?.read()
-                    if (live == null) { fallback("navigation semantics not uniquely matched"); return }
+                    if (live == null) {
+                        val owner = nativeOwner
+                        if (takenOver && owner != null && owner.parent === target.nav && owner.isShown) {
+                            if (unreadableSince == 0L) unreadableSince = now
+                            if (now - unreadableSince < SEMANTICS_GRACE_MS) return
+                        }
+                        fallback("navigation semantics not uniquely matched")
+                        return
+                    }
+                    unreadableSince = 0L
                     if (snapshot?.owner !== live.owner || snapshot?.create?.label != live.create.label) clear()
                     if (snapshot?.tabs?.map { it.role to it.label } != live.tabs.map { it.role to it.label }) catalog = null
                     snapshot = live
@@ -164,7 +238,6 @@ internal object SpotifyHomeBar {
                 extreme = GlassConfig.extremePerformance
                 val geometry = geometry(target, live.tabs.size) ?: run { fallback("invalid bottom geometry"); return }
                 if (mount == null) {
-                    if (!root.hasWindowFocus()) return
                     create(target, live)
                     deadline = now + DRAW_TIMEOUT_MS
                 }
@@ -215,7 +288,6 @@ internal object SpotifyHomeBar {
             val right = left + nav.width
             val bottom = top + nav.height
             if (left < 0 || right > root.width || bottom > root.height || bottom < root.height * 3 / 4) return null
-            nativeBounds.set(left, top, right, bottom)
             val inset = LiquidGlassInstaller.standardTabSideInset(density)
             val minimum = 2 * inset + 1
             val actionBottom = (bottom - dp(GlassConfig.pubBottomDp)).coerceAtMost(root.height)
@@ -246,13 +318,14 @@ internal object SpotifyHomeBar {
 
         private fun create(target: Dock, live: SpotifyNavSemantics.Snapshot) {
             val container = object : FrameLayout(root.context) {
-                private var interceptNative = false
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                    if (!takenOver || !root.hasWindowFocus()) return false
+                    if (!takenOver || !resumed || !root.hasWindowFocus()) return false
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        interceptNative = nativeBounds.contains(event.x.toInt(), event.y.toInt())
+                        val hit = hitGeometry ?: return false
+                        if (!hit.tabs.contains(event.x.toInt(), event.y.toInt()) &&
+                            !hit.action.contains(event.x.toInt(), event.y.toInt())) return false
                     }
-                    return super.dispatchTouchEvent(event) || interceptNative
+                    return super.dispatchTouchEvent(event)
                 }
             }.apply {
                 alpha = .01f
@@ -282,6 +355,7 @@ internal object SpotifyHomeBar {
                 standard = checkNotNull(LiquidGlassInstaller.installStandardTabs(container, strip, target.page))
                 standardAction = checkNotNull(PublishGlassButton.createStandard(root.context, target.page, true,
                     Color.WHITE, art, live.create.label, { click.run() }, null)).also {
+                    it.host().syncExternalTheme(true)
                     check(it.panel()?.isRenderingSupported == true)
                 }
             }
@@ -352,6 +426,7 @@ internal object SpotifyHomeBar {
         private fun actionOutset(side: Int) = PublishGlassButton.dragOutset(root.context, side)
 
         private fun layout(geometry: Geometry) {
+            hitGeometry = geometry
             val tabs = geometry.tabs
             val action = geometry.action
             standard?.layout(tabs.left, tabs.top, tabs.width(), tabs.height(), true)
@@ -386,7 +461,7 @@ internal object SpotifyHomeBar {
 
         private fun forward(role: Role) {
             root.post {
-                if (!takenOver || !root.hasWindowFocus() || locate() != dock) return@post
+                if (!takenOver || !resumed || !root.hasWindowFocus() || locate() != dock) return@post
                 val success = runCatching {
                     val live = semantics?.read()?.takeIf { it.owner === nativeOwner } ?: return@runCatching false
                     val item = (live.tabs + live.create).singleOrNull { it.role == role } ?: return@runCatching false
@@ -394,8 +469,8 @@ internal object SpotifyHomeBar {
                 }.getOrDefault(false)
                 nextScan = 0L
                 if (success) root.postInvalidateOnAnimation() else {
-                    fallback("native action not dispatched: " + role.name)
-                    retryAt = SystemClock.uptimeMillis() + DRAW_TIMEOUT_MS
+                    LiquidGlassModule.log(Log.WARN, "Spotify native action not dispatched: " + role.name)
+                    root.postInvalidateOnAnimation()
                 }
             }
         }
@@ -405,19 +480,25 @@ internal object SpotifyHomeBar {
 
         private fun hideNative(target: Dock, owner: View) {
             val initial = !takenOver
-            val restored = !initial && (owner.alpha != 0f ||
+            val restored = !initial && (owner.layerType != View.LAYER_TYPE_HARDWARE ||
                 target.nav.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
             if (initial) {
+                suppressNativeTouch(target.nav)
+                check(owner.layerType == View.LAYER_TYPE_NONE) { "navigation owner already has a rendering layer" }
                 nativeOwner = owner
-                nativeAlpha = owner.alpha
                 nativeAccessibility = target.nav.importantForAccessibility
-            } else if (owner.alpha != 0f) nativeAlpha = owner.alpha
+            }
             if (target.nav.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
                 nativeAccessibility = target.nav.importantForAccessibility
                 target.nav.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
-            if (owner.alpha != 0f) owner.alpha = 0f
-            check(owner.alpha == 0f && target.nav.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+            if (owner.layerType != View.LAYER_TYPE_HARDWARE) {
+                check(owner.layerType == View.LAYER_TYPE_NONE) { "navigation owner changed rendering layer" }
+                owner.setLayerType(View.LAYER_TYPE_HARDWARE, hiddenLayer)
+                ownsLayer = true
+            }
+            check(owner.layerType == View.LAYER_TYPE_HARDWARE &&
+                target.nav.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
             for (name in gradientIds) {
                 find(target.nav.parent as View, name)?.takeIf { it.parent === target.nav.parent && it.visibility == View.VISIBLE }?.let {
                     gradients.add(it)
@@ -460,13 +541,16 @@ internal object SpotifyHomeBar {
         private fun clear() {
             player?.close(); player = null
             nativeOwner?.let { owner ->
-                if (owner.alpha == 0f) owner.alpha = nativeAlpha
+                if (ownsLayer && owner.layerType == View.LAYER_TYPE_HARDWARE) owner.setLayerType(View.LAYER_TYPE_NONE, null)
                 dock?.nav?.let {
                     if (it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
                         it.importantForAccessibility = nativeAccessibility
                 }
             }
             nativeOwner = null
+            ownsLayer = false
+            unreadableSince = 0L
+            hitGeometry = null
             gradients.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
             gradients.clear()
             takenOver = false
@@ -477,16 +561,18 @@ internal object SpotifyHomeBar {
         }
 
         fun dispose() {
+            if (disposed) return
+            disposed = true
             root.removeCallbacks(guard)
-            if (observer.isAlive) observer.removeOnPreDrawListener(this)
+            removeObserverListeners()
             root.removeOnAttachStateChangeListener(this)
             clear()
+            if (current.get() === this) current.clear()
         }
 
         override fun onViewAttachedToWindow(view: View) = Unit
         override fun onViewDetachedFromWindow(view: View) {
             dispose()
-            if (current.get() === this) current.clear()
         }
     }
 }

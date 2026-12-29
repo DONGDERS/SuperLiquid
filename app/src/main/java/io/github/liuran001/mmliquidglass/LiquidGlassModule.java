@@ -107,7 +107,9 @@ public class LiquidGlassModule extends XposedModule {
             Method callOnPause = Instrumentation.class.getMethod(
                     "callActivityOnPause", Activity.class);
             hookAfter(callOnPause, chain -> {
-                if (GlassConfig.enabled && chain.getArg(0) instanceof Activity activity) {
+                if (chain.getArg(0) instanceof Activity activity) {
+                    if (app == HostApp.SPOTIFY) SpotifyHomeBar.onPause(activity);
+                    if (!GlassConfig.enabled) return;
                     GlassConfig.onPause(activity);
                     if (app == HostApp.TWITTER) TwitterHomeBar.onPause(activity);
                 }
@@ -115,17 +117,18 @@ public class LiquidGlassModule extends XposedModule {
         } catch (Throwable t) {
             logErr("install glass preview pause hook failed", t);
         }
-        if (app == HostApp.TWITTER) {
+        if (app == HostApp.TWITTER || app == HostApp.SPOTIFY) {
             try {
                 Method callOnDestroy = Instrumentation.class.getMethod(
                         "callActivityOnDestroy", Activity.class);
                 hookAfter(callOnDestroy, chain -> {
-                    if (GlassConfig.enabled && chain.getArg(0) instanceof Activity activity) {
-                        TwitterHomeBar.onDestroy(activity);
+                    if (chain.getArg(0) instanceof Activity activity) {
+                        if (app == HostApp.SPOTIFY) SpotifyHomeBar.onDestroy(activity);
+                        if (app == HostApp.TWITTER && GlassConfig.enabled) TwitterHomeBar.onDestroy(activity);
                     }
                 });
             } catch (Throwable t) {
-                logErr("install X destroy hook failed", t);
+                logErr("install home activity destroy hook failed", t);
             }
         }
         try {
@@ -135,7 +138,12 @@ public class LiquidGlassModule extends XposedModule {
                     .setExceptionMode(ExceptionMode.PROTECTIVE)
                     .intercept(chain -> {
                         Object result = chain.proceed();
-                        if (!GlassConfig.enabled) return result;
+                        if (!GlassConfig.enabled) {
+                            if (app == HostApp.SPOTIFY && chain.getArg(0) instanceof Activity activity) {
+                                SpotifyHomeBar.onDestroy(activity);
+                            }
+                            return result;
+                        }
                         try {
                             Object arg0 = chain.getArg(0);
                             if (arg0 instanceof Activity) {

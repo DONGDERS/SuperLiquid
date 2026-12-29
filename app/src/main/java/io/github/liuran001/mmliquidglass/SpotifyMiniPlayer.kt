@@ -26,6 +26,10 @@ internal class SpotifyMiniPlayer(
 
     fun matches(stack: View, foreground: View) = this.stack === stack && this.foreground === foreground && foreground.parent === content
 
+    fun resume() {
+        if (deadline != 0L) deadline = SystemClock.uptimeMillis() + 2000L
+    }
+
     fun sync(glassTop: Float?) {
         if (glassTop == null) return
         if (stack.translationY != baseline - offset) {
@@ -43,6 +47,7 @@ internal class SpotifyMiniPlayer(
         try {
             if (surface == null && foreground.background == null) return
             val glass = surface ?: GlassBackdropSurface(content, page, extreme, true).also {
+                it.lockStandardTheme()
                 surface = it
                 content.addView(it, content.indexOfChild(foreground), FrameLayout.LayoutParams(1, 1))
                 deadline = SystemClock.uptimeMillis() + 2000L

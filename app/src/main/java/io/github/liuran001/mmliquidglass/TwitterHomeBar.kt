@@ -1138,7 +1138,7 @@ internal object TwitterHomeBar {
             private var standard: LiquidGlassInstaller.StandardTabBinding? = null
             private var glasmio: GlasmioNavigationInstaller? = null
             private val actions = mutableMapOf<TwitterPublishGlass.Action, TwitterPublishGlass.Binding>()
-            private val pixels = WindowPixelBackdrop(ownerActivity.window, ::refreshBackdrop)
+            private val pixels = WindowPixelBackdrop(ownerActivity.window, extreme, ::refreshBackdrop)
             private var installed = false
             private var selected: Enum<*>? = null
             private var lastNight: Boolean? = null

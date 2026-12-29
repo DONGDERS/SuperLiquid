@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.view.PixelCopy
 import android.view.View
@@ -17,6 +18,7 @@ import kotlin.math.roundToInt
 
 internal class WindowPixelBackdrop(
     private val window: Window,
+    private val extreme: Boolean,
     private val onFrame: () -> Unit,
 ) : Backdrop.PixelSource {
     private companion object {
@@ -25,8 +27,36 @@ internal class WindowPixelBackdrop(
     }
 
     private data class Geometry(val screen: Rect, val windowX: Int, val windowY: Int)
-    private class Frame(val bitmap: Bitmap, val screen: Rect, val requestedAt: Long, val readyAt: Long) {
+    private class Frame(val bitmap: Bitmap, val screen: Rect, val sequence: Int, val readyAt: Long) {
         var drawn = false
+    }
+
+    private class StageTiming {
+        private var count = 0
+        private var total = 0L
+        private var peak = 0L
+
+        fun add(duration: Long) {
+            count++
+            total += duration
+            peak = maxOf(peak, duration)
+        }
+
+        fun describe(stage: String): String = if (count == 0) " " + stage + "Samples=0"
+            else " " + stage + "Samples=" + count + " " + stage + "AvgMs=" + total.toFloat() / count +
+                " " + stage + "PeakMs=" + peak
+    }
+
+    private class Timing(val startedAt: Long) {
+        val host = StageTiming()
+        val queue = StageTiming()
+        val copy = StageTiming()
+        val record = StageTiming()
+        var requests = 0
+        var geometryRequests = 0
+        var mergedHostCommits = 0
+        var failed = 0
+        var replacedBeforeRecord = 0
     }
 
     private val decor = window.decorView
@@ -47,12 +77,9 @@ internal class WindowPixelBackdrop(
     private var closed = false
     private var lastError: String? = null
     private var reported = false
-    private var lastTimingLog = 0L
-    private var timingSamples = 0
-    private var copyTotal = 0L
-    private var copyPeak = 0L
-    private var drawWaitTotal = 0L
-    private var drawWaitPeak = 0L
+    private var timing: Timing? = null
+    private var lastHostCommitAt: Long? = null
+    private var sequence = 0
     private val captureTask = Runnable { capturePending() }
     private val expire = Runnable {
         frame = null
@@ -81,7 +108,10 @@ internal class WindowPixelBackdrop(
         }
         if (!sample.drawn) {
             sample.drawn = true
-            logTiming(sample)
+            val now = SystemClock.uptimeMillis()
+            timingAt(now).record.add(now - sample.readyAt)
+            tracePoint("record", sample.sequence)
+            logTiming(now)
         }
         return true
     }
@@ -94,9 +124,9 @@ internal class WindowPixelBackdrop(
 
     fun setActive(enabled: Boolean) {
         if (closed || active == enabled) return
+        if (!enabled) logTiming(SystemClock.uptimeMillis(), flush = true)
         active = enabled
-        lastTimingLog = 0L
-        resetTimingTotals()
+        timing = null
         geometry = if (active) currentGeometry() else null
         reset()
     }
@@ -112,6 +142,7 @@ internal class WindowPixelBackdrop(
         handler.removeCallbacks(captureTask)
         handler.removeCallbacks(expire)
         captureDue = false
+        lastHostCommitAt = null
         if (!closed) onFrame()
     }
 
@@ -126,11 +157,19 @@ internal class WindowPixelBackdrop(
         val observer = decor.viewTreeObserver
         if (!observer.isAlive || pendingCommit != null) return
         val token = generation
+        val preDrawAt = SystemClock.uptimeMillis()
         val callback = Runnable {
             if (token == generation && active && !closed) {
                 pendingCommit = null
+                val now = SystemClock.uptimeMillis()
+                val metrics = timingAt(now)
+                metrics.host.add(now - preDrawAt)
+                if (lastHostCommitAt != null) metrics.mergedHostCommits++
+                lastHostCommitAt = now
+                tracePoint("host commit")
                 captureDue = true
                 capturePending()
+                logTiming(SystemClock.uptimeMillis())
             }
         }
         pendingCommit = observer to callback
@@ -151,6 +190,8 @@ internal class WindowPixelBackdrop(
     private fun capturePending() {
         if (!captureDue || !active || closed || copying || needed.isEmpty) return
         captureDue = false
+        val hostCommitAt = lastHostCommitAt
+        lastHostCommitAt = null
         if (frame != null && !handler.hasCallbacks(expire)) {
             handler.postDelayed(expire, FRAME_MAX_AGE_MS)
         }
@@ -172,10 +213,16 @@ internal class WindowPixelBackdrop(
         }
         val token = generation
         val startedAt = SystemClock.uptimeMillis()
+        val sampleSequence = ++sequence
+        val metrics = timingAt(startedAt)
+        metrics.requests++
+        if (hostCommitAt == null) metrics.geometryRequests++ else metrics.queue.add(startedAt - hostCommitAt)
         copying = true
         try {
+            tracePoint("copy request", sampleSequence)
             PixelCopy.request(window, region, bitmap, { status ->
                 val readyAt = SystemClock.uptimeMillis()
+                tracePoint("copy callback", sampleSequence)
                 copying = false
                 if (closed || !active || token != generation || source != currentGeometry()) {
                     bitmap.recycle()
@@ -190,7 +237,10 @@ internal class WindowPixelBackdrop(
                     bitmap.recycle()
                     failure("stale frame")
                 } else {
-                    frame = Frame(bitmap, screen, startedAt, readyAt)
+                    val current = timingAt(readyAt)
+                    current.copy.add(readyAt - startedAt)
+                    if (frame?.drawn == false) current.replacedBeforeRecord++
+                    frame = Frame(bitmap, screen, sampleSequence, readyAt)
                     handler.removeCallbacks(expire)
                     if (!reported || lastError != null) {
                         reported = true
@@ -209,44 +259,38 @@ internal class WindowPixelBackdrop(
     }
 
     private fun failure(reason: String) {
+        timingAt(SystemClock.uptimeMillis()).failed++
         if (lastError != reason) {
             lastError = reason
             LiquidGlassModule.log(Log.WARN, "X window PixelCopy failed: " + reason)
         }
     }
 
-    private fun logTiming(sample: Frame) {
-        val now = SystemClock.uptimeMillis()
-        if (lastTimingLog == 0L) {
-            lastTimingLog = now
-            return
-        }
-        val copyMs = sample.readyAt - sample.requestedAt
-        val drawWaitMs = now - sample.readyAt
-        timingSamples++
-        copyTotal += copyMs
-        copyPeak = maxOf(copyPeak, copyMs)
-        drawWaitTotal += drawWaitMs
-        drawWaitPeak = maxOf(drawWaitPeak, drawWaitMs)
-        val period = now - lastTimingLog
-        if (period < TIMING_LOG_INTERVAL_MS) return
-        LiquidGlassModule.log(Log.INFO, "X window PixelCopy timing samples=" + timingSamples +
-            " windowMs=" + period + " copyAvgMs=" + copyTotal.toFloat() / timingSamples +
-            " copyPeakMs=" + copyPeak + " drawWaitAvgMs=" + drawWaitTotal.toFloat() / timingSamples +
-            " drawWaitPeakMs=" + drawWaitPeak + " displayHz=" + decor.display?.refreshRate)
-        lastTimingLog = now
-        resetTimingTotals()
+    private fun timingAt(now: Long): Timing = timing ?: Timing(now).also { timing = it }
+
+    private fun logTiming(now: Long, flush: Boolean = false) {
+        val metrics = timing ?: return
+        val period = now - metrics.startedAt
+        val interval = if (flush) FRAME_MAX_AGE_MS else TIMING_LOG_INTERVAL_MS
+        if (period < interval) return
+        LiquidGlassModule.log(Log.INFO, "X window PixelCopy timing mode=" + (if (extreme) "extreme" else "standard") +
+            " windowMs=" + period + " displayHz=" + decor.display?.refreshRate +
+            " requests=" + metrics.requests + " geometryRequests=" + metrics.geometryRequests +
+            " mergedHostCommits=" + metrics.mergedHostCommits + " failed=" + metrics.failed +
+            " replacedBeforeRecord=" + metrics.replacedBeforeRecord + metrics.host.describe("preDrawToCommit") +
+            metrics.queue.describe("commitToRequest") + metrics.copy.describe("copy") +
+            metrics.record.describe("readyToRecord"))
+        timing = null
     }
 
-    private fun resetTimingTotals() {
-        timingSamples = 0
-        copyTotal = 0L
-        copyPeak = 0L
-        drawWaitTotal = 0L
-        drawWaitPeak = 0L
+    private fun tracePoint(stage: String, sample: Int? = null) {
+        if (!Trace.isEnabled()) return
+        Trace.beginSection(if (sample == null) "SuperLiquid X " + stage else "SuperLiquid X " + stage + " #" + sample)
+        Trace.endSection()
     }
 
     fun close() {
+        logTiming(SystemClock.uptimeMillis(), flush = true)
         closed = true
         active = false
         geometry = null
