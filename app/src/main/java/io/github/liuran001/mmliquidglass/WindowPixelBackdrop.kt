@@ -21,13 +21,16 @@ internal class WindowPixelBackdrop(
 ) : Backdrop.PixelSource {
     private companion object {
         const val FRAME_MAX_AGE_MS = 1000L
+        const val TIMING_LOG_INTERVAL_MS = 5000L
     }
 
     private data class Geometry(val screen: Rect, val windowX: Int, val windowY: Int)
-    private data class Frame(val bitmap: Bitmap, val screen: Rect)
+    private class Frame(val bitmap: Bitmap, val screen: Rect, val requestedAt: Long, val readyAt: Long) {
+        var drawn = false
+    }
 
     private val decor = window.decorView
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler = Handler.createAsync(Looper.getMainLooper())
     private val screenPosition = IntArray(2)
     private val windowPosition = IntArray(2)
     private val needed = Rect()
@@ -44,6 +47,12 @@ internal class WindowPixelBackdrop(
     private var closed = false
     private var lastError: String? = null
     private var reported = false
+    private var lastTimingLog = 0L
+    private var timingSamples = 0
+    private var copyTotal = 0L
+    private var copyPeak = 0L
+    private var drawWaitTotal = 0L
+    private var drawWaitPeak = 0L
     private val captureTask = Runnable { capturePending() }
     private val expire = Runnable {
         frame = null
@@ -70,6 +79,10 @@ internal class WindowPixelBackdrop(
         } finally {
             canvas.restoreToCount(save)
         }
+        if (!sample.drawn) {
+            sample.drawn = true
+            logTiming(sample)
+        }
         return true
     }
 
@@ -82,6 +95,8 @@ internal class WindowPixelBackdrop(
     fun setActive(enabled: Boolean) {
         if (closed || active == enabled) return
         active = enabled
+        lastTimingLog = 0L
+        resetTimingTotals()
         geometry = if (active) currentGeometry() else null
         reset()
     }
@@ -160,6 +175,7 @@ internal class WindowPixelBackdrop(
         copying = true
         try {
             PixelCopy.request(window, region, bitmap, { status ->
+                val readyAt = SystemClock.uptimeMillis()
                 copying = false
                 if (closed || !active || token != generation || source != currentGeometry()) {
                     bitmap.recycle()
@@ -170,11 +186,11 @@ internal class WindowPixelBackdrop(
                 } else if (status != PixelCopy.SUCCESS) {
                     bitmap.recycle()
                     failure("status=" + status)
-                } else if (SystemClock.uptimeMillis() - startedAt >= FRAME_MAX_AGE_MS) {
+                } else if (readyAt - startedAt >= FRAME_MAX_AGE_MS) {
                     bitmap.recycle()
                     failure("stale frame")
                 } else {
-                    frame = Frame(bitmap, screen)
+                    frame = Frame(bitmap, screen, startedAt, readyAt)
                     handler.removeCallbacks(expire)
                     if (!reported || lastError != null) {
                         reported = true
@@ -197,6 +213,37 @@ internal class WindowPixelBackdrop(
             lastError = reason
             LiquidGlassModule.log(Log.WARN, "X window PixelCopy failed: " + reason)
         }
+    }
+
+    private fun logTiming(sample: Frame) {
+        val now = SystemClock.uptimeMillis()
+        if (lastTimingLog == 0L) {
+            lastTimingLog = now
+            return
+        }
+        val copyMs = sample.readyAt - sample.requestedAt
+        val drawWaitMs = now - sample.readyAt
+        timingSamples++
+        copyTotal += copyMs
+        copyPeak = maxOf(copyPeak, copyMs)
+        drawWaitTotal += drawWaitMs
+        drawWaitPeak = maxOf(drawWaitPeak, drawWaitMs)
+        val period = now - lastTimingLog
+        if (period < TIMING_LOG_INTERVAL_MS) return
+        LiquidGlassModule.log(Log.INFO, "X window PixelCopy timing samples=" + timingSamples +
+            " windowMs=" + period + " copyAvgMs=" + copyTotal.toFloat() / timingSamples +
+            " copyPeakMs=" + copyPeak + " drawWaitAvgMs=" + drawWaitTotal.toFloat() / timingSamples +
+            " drawWaitPeakMs=" + drawWaitPeak + " displayHz=" + decor.display?.refreshRate)
+        lastTimingLog = now
+        resetTimingTotals()
+    }
+
+    private fun resetTimingTotals() {
+        timingSamples = 0
+        copyTotal = 0L
+        copyPeak = 0L
+        drawWaitTotal = 0L
+        drawWaitPeak = 0L
     }
 
     fun close() {

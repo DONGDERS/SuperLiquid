@@ -188,7 +188,7 @@ final class HostApp {
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.google.android.youtube.");
     static final HostApp SPOTIFY = new HostApp(
-            "com.spotify.music", "com.spotify.music.MainActivity",
+            "com.spotify.music", "com.spotify.music.SpotifyMainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.spotify.");
     private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER, YOUTUBE, SPOTIFY};

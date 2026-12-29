@@ -42,6 +42,7 @@ internal object SpotifyHomeBar {
         if (old != null && old.root === root) { old.refresh(); return }
         old?.dispose()
         current = WeakReference(Binding(root))
+        LiquidGlassModule.log(Log.INFO, "Spotify glass layout probe started: " + activity.javaClass.name)
     }
 
     @JvmStatic fun refreshConfig() { current.get()?.refresh() }

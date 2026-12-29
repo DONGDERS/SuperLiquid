@@ -1,6 +1,8 @@
 package io.github.liuran001.mmliquidglass.ui
 
 import android.os.Bundle
+import android.view.Window
+import android.view.WindowManager
 import androidx.lifecycle.ViewModelProvider
 import io.github.liuran001.mmliquidglass.ui.update.LocalUpdateChecker
 import io.github.liuran001.mmliquidglass.ui.update.UpdateDialogs
@@ -16,6 +18,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.liuran001.mmliquidglass.ui.component.LiquidBottomBar
 import io.github.liuran001.mmliquidglass.ui.component.StartupTransition
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
@@ -79,6 +82,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,7 +118,15 @@ import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableBlur
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBar
 import io.github.liuran001.mmliquidglass.ui.theme.LocalEnableFloatingBottomBarBlur
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.liuran001.mmliquidglass.ui.component.LiquidSearchToolbar
+import io.github.liuran001.mmliquidglass.ui.component.liquidSearchBottomInset
+import io.github.liuran001.mmliquidglass.ui.component.liquidSearchImeVisible
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -177,7 +189,7 @@ class MainActivity : ComponentActivity() {
                 io.github.liuran001.mmliquidglass.ui.theme.KernelSUTheme(appSettings = appSettings) {
                     StartupTransition(startupReady) {
                         UpdateDialogs(updateChecker)
-                        if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState)
+                        if (uiMode == UiMode.LiquidGlass) MainRoot(pagerState, window)
                         else {
                             val base = if (uiMode == UiMode.Miuix) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
                                 else androidx.compose.material3.MaterialTheme.colorScheme.background
@@ -192,7 +204,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 CompositionLocalProvider(LocalWallpaperBackdrop provides wallpaperBackdrop) {
-                                    MainRoot(pagerState)
+                                    MainRoot(pagerState, window)
                                 }
                             }
                         }
@@ -232,7 +244,7 @@ private data object RouteColorPalette : ManagerRoute
 private data class RouteBackgroundCrop(val uri: String) : ManagerRoute
 
 @Composable
-fun MainRoot(pager: PagerState) {
+private fun MainRoot(pager: PagerState, window: Window) {
     val scope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<ManagerRoute>(RouteMain)
     var cropBack by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -286,7 +298,18 @@ fun MainRoot(pager: PagerState) {
             // Overlay bars need a full-height backdrop. Reserve their height at
             // the end of the scroll content instead of shrinking the viewport.
             var sliderTouches by remember { mutableIntStateOf(0) }
-            var liquidSearchOpen by rememberSaveable { mutableStateOf(false) }
+            var liquidSearchOpen by remember { mutableStateOf(false) }
+            var liquidSearchQuery by remember { mutableStateOf(TextFieldValue()) }
+            var searchButtonBounds by remember { mutableStateOf<Rect?>(null) }
+            var searchOrigin by remember { mutableStateOf<Rect?>(null) }
+            val focusManager = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            val closeSearch = {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                liquidSearchOpen = false
+                liquidSearchQuery = TextFieldValue()
+            }
             val onSliderTouch: (Boolean) -> Unit = remember {
                 { pressed -> sliderTouches = (sliderTouches + if (pressed) 1 else -1).coerceAtLeast(0) }
             }
@@ -321,7 +344,7 @@ fun MainRoot(pager: PagerState) {
                         HorizontalPager(
                             pager,
                             beyondViewportPageCount = 2,
-                            userScrollEnabled = sliderTouches == 0,
+                            userScrollEnabled = sliderTouches == 0 && !liquidSearchOpen,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             when (page) {
@@ -335,9 +358,10 @@ fun MainRoot(pager: PagerState) {
                                 )
                                 1 -> CompositionLocalProvider(LocalSliderTouch provides onSliderTouch) {
                                     AppsScreen(
-                                        bottomOverlay,
-                                        liquidSearchOpen = liquid && liquidSearchOpen && pager.settledPage == 1,
-                                        onCloseLiquidSearch = { liquidSearchOpen = false },
+                                        bottomOverlay = if (liquid && liquidSearchOpen) {
+                                            maxOf(bottomOverlay, liquidSearchBottomInset() + 48.dp)
+                                        } else bottomOverlay,
+                                        liquidSearchQuery = liquidSearchQuery.text.takeIf { liquid && liquidSearchOpen },
                                     )
                                 }
                                 else -> io.github.liuran001.mmliquidglass.ui.screen.settings.SettingsPage(
@@ -358,19 +382,18 @@ fun MainRoot(pager: PagerState) {
             // Binding to pager.currentPage double-drove the pill (its own
             // animation + the pager's halfway snap) — the "bounce" at the end
             // of every move.
-            var selectedPage by androidx.compose.runtime.saveable.rememberSaveable {
-                androidx.compose.runtime.mutableIntStateOf(0)
+            var selectedPage by rememberSaveable {
+                mutableIntStateOf(0)
             }
             androidx.compose.runtime.LaunchedEffect(pager) {
                 androidx.compose.runtime.snapshotFlow { pager.settledPage }
                     .collect {
                         selectedPage = it
-                        if (it != 1) liquidSearchOpen = false
                     }
             }
 
             fun goto(i: Int) {
-                if (i != 1) liquidSearchOpen = false
+                if (i != 1 && liquidSearchOpen) closeSearch()
                 selectedPage = i
                 scope.launch { pager.animateScrollToPage(i) }
             }
@@ -425,6 +448,19 @@ fun MainRoot(pager: PagerState) {
                 // The floating glass bar is a Miuix-skin feature (KSU parity):
                 // it reads MiuixTheme, which the Mat branch does not provide.
                 UiMode.LiquidGlass -> {
+                    val searchTransition = rememberGlasmioSearchTransition(liquidSearchOpen)
+                    BackHandler(enabled = liquidSearchOpen && !liquidSearchImeVisible(), onBack = closeSearch)
+                    val searchActive = liquidSearchOpen
+                    DisposableEffect(searchActive, window) {
+                        val previousMode = window.attributes.softInputMode
+                        if (searchActive) window.setSoftInputMode(
+                            (previousMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+                        )
+                        onDispose {
+                            if (searchActive) window.setSoftInputMode(previousMode)
+                        }
+                    }
                     // Only LiquidGlass is hosted by LiquidScene and can read this local.
                     val glassBackground = LocalGlassBackdrop.current
                     val backdrop = rememberCombinedBackdrop(glassBackground, liquidContent)
@@ -432,19 +468,35 @@ fun MainRoot(pager: PagerState) {
                         rememberCrossWindowBackdrop(glassBackground),
                         rememberCrossWindowBackdrop(liquidContent),
                     )
-                    Scaffold(
-                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                        bottomBar = {
-                            LiquidBottomBar(
-                                selectedPage, ::goto, backdrop,
-                                openSearch = { goto(1); liquidSearchOpen = true },
-                            )
-                        },
-                    ) { pad ->
-                        CompositionLocalProvider(LocalBlurBackdrop provides menuBackdrop) {
-                            pagerContent(pad)
+                    Box(Modifier.fillMaxSize()) {
+                        Scaffold(
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                            bottomBar = {
+                                LiquidBottomBar(
+                                    selectedPage, ::goto, backdrop,
+                                    searchProgress = searchTransition.progressState,
+                                    searchActive = liquidSearchOpen,
+                                    openSearch = {
+                                        searchOrigin = searchButtonBounds
+                                        goto(1)
+                                        liquidSearchOpen = true
+                                    },
+                                    onSearchBounds = { searchButtonBounds = it },
+                                )
+                            },
+                        ) { pad ->
+                            CompositionLocalProvider(LocalBlurBackdrop provides menuBackdrop) {
+                                pagerContent(pad)
+                            }
                         }
+                        LiquidSearchToolbar(
+                            active = liquidSearchOpen, progress = searchTransition.progressState,
+                            sourceBounds = searchOrigin, backdrop = backdrop, query = liquidSearchQuery,
+                            onQueryChange = { liquidSearchQuery = it },
+                            onSubmit = { focusManager.clearFocus(); keyboard?.hide() },
+                            onDismiss = closeSearch,
+                        )
                     }
                 }
                 UiMode.Material -> Scaffold(

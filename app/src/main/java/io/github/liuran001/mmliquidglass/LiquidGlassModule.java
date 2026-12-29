@@ -153,6 +153,7 @@ public class LiquidGlassModule extends XposedModule {
                                 }
                                 // Both Pinduoduo activities can host the same native tab bar.
                                 if (app == HostApp.NETEASE || app.launcherActivity.equals(name)
+                                        || (app == HostApp.SPOTIFY && "com.spotify.music.MainActivity".equals(name))
                                         || (app == HostApp.YOUTUBE
                                         && "com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(name))
                                         || (app == HostApp.PINDUODUO

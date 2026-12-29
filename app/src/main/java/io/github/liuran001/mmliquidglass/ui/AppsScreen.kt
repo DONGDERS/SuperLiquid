@@ -4,7 +4,6 @@ import androidx.compose.runtime.collectAsState
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -13,8 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -53,10 +50,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.TextFieldValue
 import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.R
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
@@ -69,7 +63,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.liuran001.mmliquidglass.ui.component.LiquidPreference
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
 import androidx.compose.ui.graphics.Color
 import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
 import top.yukonga.miuix.kmp.icon.extended.GridView
@@ -140,14 +133,12 @@ private fun rememberAppIdentities(): Map<String, AppIdentity> {
 @Composable
 fun AppsScreen(
     bottomOverlay: Dp,
-    liquidSearchOpen: Boolean = false,
-    onCloseLiquidSearch: () -> Unit = {},
+    liquidSearchQuery: String? = null,
 ) {
     var tabDialogKey by remember { mutableStateOf<String?>(null) }
     var tabDialogVisible by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var liquidQuery by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var globalExpanded by rememberSaveable { mutableStateOf(false) }
     var globalApplyVisible by rememberSaveable { mutableStateOf(false) }
     val lastApplied = Config.globalOptics
@@ -178,7 +169,7 @@ fun AppsScreen(
     fun toggleCard(k: String) {
         expandedKeys = if (k in expandedKeys) expandedKeys - k else (expandedKeys + k).takeLast(expandLimit)
     }
-    val term = (if (!liquid) query else if (liquidSearchOpen) liquidQuery.text else "").trim()
+    val term = (if (liquid) liquidSearchQuery.orEmpty() else query).trim()
     val targets = TARGETS.filter { t ->
         t.label.contains(term, ignoreCase = true) || t.pkg.contains(term, ignoreCase = true) ||
             identities.getValue(t.key).label?.contains(term, ignoreCase = true) == true ||
@@ -286,44 +277,17 @@ fun AppsScreen(
         val effects = io.github.liuran001.mmliquidglass.ui.theme.LocalGlobalShaderBg.current ||
             io.github.liuran001.mmliquidglass.ui.theme.LocalCustomBackground.current != null
         val list = rememberLazyListState()
-        val density = LocalDensity.current
-        val imeBottom = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-        val focusManager = LocalFocusManager.current
-        val keyboard = LocalSoftwareKeyboardController.current
-        val dismissKeyboard: () -> Unit = {
-            focusManager.clearFocus()
-            keyboard?.hide()
+        val searching = liquidSearchQuery != null
+        LaunchedEffect(searching) {
+            if (searching) list.scrollToItem(0)
         }
-        val closeSearch = {
-            dismissKeyboard()
-            liquidQuery = TextFieldValue()
-            onCloseLiquidSearch()
-        }
-        LaunchedEffect(liquidSearchOpen) {
-            if (liquidSearchOpen) list.scrollToItem(0)
-            else liquidQuery = TextFieldValue()
-        }
-        BackHandler(enabled = liquidSearchOpen && imeBottom == 0.dp, onBack = closeSearch)
         ManagerPinnedListPage(
             title = stringResourceCompat(R.string.apps_title),
-            bottomPadding = if (liquidSearchOpen) maxOf(bottomOverlay, imeBottom) else bottomOverlay,
+            bottomPadding = bottomOverlay,
             verticalArrangement = Arrangement.spacedBy(20.dp),
             backgroundColor = if (effects) Color.Transparent else null,
             list = list,
         ) {
-            if (liquidSearchOpen) {
-                item(key = "app_search") {
-                    GlasmioSearchToolbar(
-                        query = liquidQuery,
-                        onQueryChange = { liquidQuery = it },
-                        onSearch = { dismissKeyboard() },
-                        onCancel = closeSearch,
-                        cancelLabel = stringResourceCompat(R.string.apps_search_close),
-                        placeholder = stringResourceCompat(R.string.apps_search_hint),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
             item(key = "global_optics") { globalCard() }
             if (targets.isEmpty()) item(key = "empty_results") { emptyResults() }
             items(targets, key = { it.key }) { app(it) }
