@@ -23,7 +23,10 @@ internal class WindowPixelBackdrop(
 ) : Backdrop.PixelSource {
     private companion object {
         const val FRAME_MAX_AGE_MS = 1000L
+        const val REGION_OBSERVATION_MS = 500L
         const val TIMING_LOG_INTERVAL_MS = 5000L
+        const val COPY_MAX_WIDTH = 640f
+        const val COPY_MAX_HEIGHT = 320f
     }
 
     private data class Geometry(val screen: Rect, val windowX: Int, val windowY: Int)
@@ -54,6 +57,9 @@ internal class WindowPixelBackdrop(
         val record = StageTiming()
         var requests = 0
         var geometryRequests = 0
+        var regionShrinks = 0
+        var sourcePixels = 0L
+        var outputPixels = 0L
         var mergedHostCommits = 0
         var failed = 0
         var replacedBeforeRecord = 0
@@ -64,6 +70,8 @@ internal class WindowPixelBackdrop(
     private val screenPosition = IntArray(2)
     private val windowPosition = IntArray(2)
     private val needed = Rect()
+    private val recent = Rect()
+    private val preceding = Rect()
     private val requested = Rect()
     private val destination = RectF()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -79,6 +87,7 @@ internal class WindowPixelBackdrop(
     private var reported = false
     private var timing: Timing? = null
     private var lastHostCommitAt: Long? = null
+    private var observedSince = 0L
     private var sequence = 0
     private val captureTask = Runnable { capturePending() }
     private val expire = Runnable {
@@ -92,10 +101,7 @@ internal class WindowPixelBackdrop(
         val bounds = geometry?.screen ?: return false
         requested.set(left, top, left + width, top + height)
         if (!requested.intersect(bounds)) return false
-        if (!needed.contains(requested)) {
-            needed.union(requested)
-            requestFrame()
-        }
+        observeRegion()
         val sample = frame?.takeIf { Rect.intersects(it.screen, requested) } ?: return false
         destination.set((sample.screen.left - left).toFloat(), (sample.screen.top - top).toFloat(),
             (sample.screen.right - left).toFloat(), (sample.screen.bottom - top).toFloat())
@@ -114,6 +120,25 @@ internal class WindowPixelBackdrop(
             logTiming(now)
         }
         return true
+    }
+
+    private fun observeRegion() {
+        val now = SystemClock.uptimeMillis()
+        val grew = !needed.contains(requested)
+        if (recent.isEmpty) {
+            observedSince = now
+        } else if (now - observedSince >= REGION_OBSERVATION_MS) {
+            if (now - observedSince >= 2 * REGION_OBSERVATION_MS) preceding.setEmpty()
+            else preceding.set(recent)
+            recent.setEmpty()
+            observedSince = now
+        }
+        recent.union(requested)
+        val oldArea = needed.width().toLong() * needed.height()
+        needed.set(preceding)
+        needed.union(recent)
+        if (needed.width().toLong() * needed.height() < oldArea) timingAt(now).regionShrinks++
+        if (grew) requestFrame()
     }
 
     override fun requestFrame() {
@@ -135,6 +160,9 @@ internal class WindowPixelBackdrop(
         generation++
         frame = null
         needed.setEmpty()
+        recent.setEmpty()
+        preceding.setEmpty()
+        observedSince = 0L
         pendingCommit?.let { (observer, callback) ->
             if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
         }
@@ -203,7 +231,7 @@ internal class WindowPixelBackdrop(
         }
         val screen = Rect(needed)
         val region = Rect(screen).apply { offset(-source.windowX, -source.windowY) }
-        val scale = minOf(1f, 640f / region.width(), 320f / region.height())
+        val scale = minOf(1f, COPY_MAX_WIDTH / source.screen.width(), COPY_MAX_HEIGHT / region.height())
         val bitmap = try {
             Bitmap.createBitmap((region.width() * scale).roundToInt().coerceAtLeast(1),
                 (region.height() * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -216,6 +244,8 @@ internal class WindowPixelBackdrop(
         val sampleSequence = ++sequence
         val metrics = timingAt(startedAt)
         metrics.requests++
+        metrics.sourcePixels += screen.width().toLong() * screen.height()
+        metrics.outputPixels += bitmap.width.toLong() * bitmap.height
         if (hostCommitAt == null) metrics.geometryRequests++ else metrics.queue.add(startedAt - hostCommitAt)
         copying = true
         try {
@@ -244,7 +274,8 @@ internal class WindowPixelBackdrop(
                     handler.removeCallbacks(expire)
                     if (!reported || lastError != null) {
                         reported = true
-                        LiquidGlassModule.log(Log.INFO, "X window pixels ready: " + bitmap.width + "x" + bitmap.height + " pacing=host_commit")
+                        LiquidGlassModule.log(Log.INFO, "X window pixels ready: " + bitmap.width + "x" + bitmap.height +
+                            " source=" + screen.width() + "x" + screen.height() + " pacing=host_commit")
                     }
                     lastError = null
                     onFrame()
@@ -276,6 +307,9 @@ internal class WindowPixelBackdrop(
         LiquidGlassModule.log(Log.INFO, "X window PixelCopy timing mode=" + (if (extreme) "extreme" else "standard") +
             " windowMs=" + period + " displayHz=" + decor.display?.refreshRate +
             " requests=" + metrics.requests + " geometryRequests=" + metrics.geometryRequests +
+            " regionShrinks=" + metrics.regionShrinks +
+            " sourceAvgPixels=" + metrics.sourcePixels / metrics.requests.coerceAtLeast(1) +
+            " outputAvgPixels=" + metrics.outputPixels / metrics.requests.coerceAtLeast(1) +
             " mergedHostCommits=" + metrics.mergedHostCommits + " failed=" + metrics.failed +
             " replacedBeforeRecord=" + metrics.replacedBeforeRecord + metrics.host.describe("preDrawToCommit") +
             metrics.queue.describe("commitToRequest") + metrics.copy.describe("copy") +

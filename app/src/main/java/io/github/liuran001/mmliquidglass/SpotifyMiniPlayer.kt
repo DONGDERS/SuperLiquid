@@ -31,7 +31,7 @@ internal class SpotifyMiniPlayer(
     }
 
     fun sync(glassTop: Float?) {
-        if (glassTop == null) return
+        if (glassTop == null || !foreground.isLaidOut || foreground.isLayoutRequested) return
         if (stack.translationY != baseline - offset) {
             baseline = stack.translationY
             offset = 0f
@@ -49,13 +49,19 @@ internal class SpotifyMiniPlayer(
             val glass = surface ?: GlassBackdropSurface(content, page, extreme, true).also {
                 it.lockStandardTheme()
                 surface = it
-                content.addView(it, content.indexOfChild(foreground), FrameLayout.LayoutParams(1, 1))
+                val layoutSize = if (extreme) 1 else 0
+                content.addView(it, content.indexOfChild(foreground), FrameLayout.LayoutParams(layoutSize, layoutSize))
                 deadline = SystemClock.uptimeMillis() + 2000L
             }
-            glass.place(foreground.left, foreground.top, foreground.width, foreground.height, true)
-            if (glass.failed() || (!glass.drawn() && deadline != 0L && SystemClock.uptimeMillis() >= deadline))
+            val drawn = if (extreme) {
+                glass.place(foreground.left, foreground.top, foreground.width, foreground.height, true)
+                glass.drawn()
+            } else {
+                glass.placeAfterLayout(foreground.left, foreground.top, foreground.width, foreground.height, true)
+            }
+            if (glass.failed() || (!drawn && deadline != 0L && SystemClock.uptimeMillis() >= deadline))
                 error("player background did not render")
-            if (!glass.drawn()) return
+            if (!drawn) return
             deadline = 0L
             val native = checkNotNull(foreground.background)
             if (background !== native) {
@@ -67,7 +73,8 @@ internal class SpotifyMiniPlayer(
             check(native.alpha == 0) { "player background did not become transparent" }
             if (!announced) {
                 announced = true
-                LiquidGlassModule.log(Log.INFO, "Spotify mini-player glass ready: extreme=$extreme bottom=$naturalBottom glassTop=$glassTop lift=$offset")
+                LiquidGlassModule.log(Log.INFO, "Spotify mini-player glass ready: extreme=$extreme " +
+                    "stackHeight=${stack.height} controlsHeight=${foreground.height} bottom=$naturalBottom glassTop=$glassTop lift=$offset")
             }
         } catch (error: Throwable) {
             removeGlass()

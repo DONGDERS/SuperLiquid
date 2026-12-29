@@ -32,9 +32,11 @@ internal object SpotifyHomeBar {
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
     private const val SEMANTICS_GRACE_MS = 1000L
+    private const val OVERLAP_TOUCH_ID = "fragment_container_bottom_overlap_touch_event_consumer"
     private val gradientIds = listOf("bottom_gradient", "bottom_gradient_black_fade")
     private var current = WeakReference<Binding>(null)
     private val nativeTouchHooks = mutableSetOf<Method>()
+    private val overlapTouchHooks = mutableSetOf<Method>()
 
     @JvmStatic fun onHomeResume(activity: Activity) {
         if (Build.VERSION.SDK_INT < 34) {
@@ -57,15 +59,42 @@ internal object SpotifyHomeBar {
         it.root === activity.window.peekDecorView()?.findViewById<View>(android.R.id.content)
     }
 
-    private fun suppressNativeTouch(nav: ViewGroup) {
-        val dispatch = nav.javaClass.getMethod("dispatchTouchEvent", MotionEvent::class.java)
+    private fun watchTouchDispatch(view: ViewGroup) {
+        val dispatch = view.javaClass.getMethod("dispatchTouchEvent", MotionEvent::class.java)
         if (dispatch in nativeTouchHooks) return
         LiquidGlassModule.hookIntercept(dispatch) { chain ->
-            if (current.get()?.ownsNativeTouch(chain.thisObject) != true) return@hookIntercept chain.proceed()
-            val event = chain.getArg(0) as? MotionEvent
-            if (event != null && event.actionMasked != MotionEvent.ACTION_CANCEL) false else chain.proceed()
+            val binding = current.get() ?: return@hookIntercept chain.proceed()
+            val target = chain.thisObject
+            val suppress = binding.ownsNativeTouch(target)
+            val route = binding.touchRoute(target)
+            if (!suppress && route == null) return@hookIntercept chain.proceed()
+            val event = chain.getArg(0) as? MotionEvent ?: return@hookIntercept chain.proceed()
+            if (suppress && event.actionMasked != MotionEvent.ACTION_CANCEL) return@hookIntercept false
+            if (route == TouchRoute.ROOT && event.actionMasked == MotionEvent.ACTION_DOWN) binding.startTouchTrace(event)
+            val handled = chain.proceed()
+            if (route != null) binding.traceTouch(route, event, handled == true)
+            handled
         }
         nativeTouchHooks.add(dispatch)
+    }
+
+    private fun watchOverlapTouch(view: View) {
+        val touch = view.javaClass.getMethod("onTouchEvent", MotionEvent::class.java)
+        if (touch.declaringClass != view.javaClass || touch in overlapTouchHooks) return
+        LiquidGlassModule.hookIntercept(touch) { chain ->
+            val handled = chain.proceed()
+            current.get()?.traceOverlapTouch(chain.thisObject, chain.getArg(0) as? MotionEvent, handled == true)
+            handled
+        }
+        overlapTouchHooks.add(touch)
+    }
+
+    private enum class TouchRoute { ROOT, PAGE, GLASS, OVERLAP }
+
+    private class TouchTrace(val downX: Float, val downY: Float, val downTime: Long) {
+        var vertical = false
+        var routes = 0
+        var moveRoutes = 0
     }
 
     private data class Dock(val nav: ViewGroup, val page: ViewGroup)
@@ -109,6 +138,10 @@ internal object SpotifyHomeBar {
         private var player: SpotifyMiniPlayer? = null
         private var playerMismatch = false
         private var hitGeometry: Geometry? = null
+        private var overlapTouch: View? = null
+        private var touchTrace: TouchTrace? = null
+        private var nextTouchLog = 0L
+        private val touchSlop = android.view.ViewConfiguration.get(root.context).scaledTouchSlop
         private val rootLocation = IntArray(2)
         private val viewLocation = IntArray(2)
         private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
@@ -173,10 +206,59 @@ internal object SpotifyHomeBar {
 
         fun pause() {
             resumed = false
+            touchTrace = null
             root.removeCallbacks(guard)
         }
 
         fun ownsNativeTouch(target: Any?) = takenOver && target === dock?.nav
+
+        fun touchRoute(target: Any?): TouchRoute? {
+            if (!takenOver || !resumed) return null
+            return when {
+                target === root -> TouchRoute.ROOT
+                target === dock?.page -> TouchRoute.PAGE
+                else -> null
+            }
+        }
+
+        fun startTouchTrace(event: MotionEvent) {
+            touchTrace = TouchTrace(event.rawX, event.rawY, event.downTime)
+        }
+
+        fun traceOverlapTouch(target: Any?, event: MotionEvent?, handled: Boolean) {
+            if (target != null && target === overlapTouch && event != null) traceTouch(TouchRoute.OVERLAP, event, handled)
+        }
+
+        fun traceTouch(route: TouchRoute, event: MotionEvent, handled: Boolean) {
+            val gesture = touchTrace?.takeIf { it.downTime == event.downTime } ?: return
+            val action = event.actionMasked
+            if (handled && action == MotionEvent.ACTION_DOWN) gesture.routes = gesture.routes or (1 shl route.ordinal)
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (handled) gesture.moveRoutes = gesture.moveRoutes or (1 shl route.ordinal)
+                val vertical = kotlin.math.abs(event.rawY - gesture.downY)
+                if (vertical > touchSlop && vertical > kotlin.math.abs(event.rawX - gesture.downX)) gesture.vertical = true
+            }
+            if (route != TouchRoute.ROOT || (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL)) return
+            touchTrace = null
+            val now = SystemClock.uptimeMillis()
+            if (!gesture.vertical || now < nextTouchLog) return
+            nextTouchLog = now + 1000L
+            val down = TouchRoute.entries.filter { gesture.routes and (1 shl it.ordinal) != 0 }
+            val move = TouchRoute.entries.filter { gesture.moveRoutes and (1 shl it.ordinal) != 0 }
+            LiquidGlassModule.log(Log.INFO, "Spotify vertical touch: extreme=$extreme down=$down move=$move " +
+                "cancelled=${action == MotionEvent.ACTION_CANCEL}")
+        }
+
+        private fun installTouchDiagnostics(target: Dock) {
+            runCatching {
+                watchTouchDispatch(root)
+                watchTouchDispatch(target.page)
+                val parent = target.nav.parent as? ViewGroup ?: return@runCatching
+                val overlap = find(parent, OVERLAP_TOUCH_ID)?.takeIf { it.parent === parent && it !is ViewGroup }
+                overlapTouch = overlap
+                if (overlap != null) watchOverlapTouch(overlap)
+            }.onFailure { LiquidGlassModule.logErr("Spotify touch diagnostics unavailable", it) }
+        }
 
         override fun onPreDraw(): Boolean { sync(); return true }
 
@@ -325,7 +407,7 @@ internal object SpotifyHomeBar {
                         if (!hit.tabs.contains(event.x.toInt(), event.y.toInt()) &&
                             !hit.action.contains(event.x.toInt(), event.y.toInt())) return false
                     }
-                    return super.dispatchTouchEvent(event)
+                    return super.dispatchTouchEvent(event).also { traceTouch(TouchRoute.GLASS, event, it) }
                 }
             }.apply {
                 alpha = .01f
@@ -483,8 +565,9 @@ internal object SpotifyHomeBar {
             val restored = !initial && (owner.layerType != View.LAYER_TYPE_HARDWARE ||
                 target.nav.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
             if (initial) {
-                suppressNativeTouch(target.nav)
+                watchTouchDispatch(target.nav)
                 check(owner.layerType == View.LAYER_TYPE_NONE) { "navigation owner already has a rendering layer" }
+                installTouchDiagnostics(target)
                 nativeOwner = owner
                 nativeAccessibility = target.nav.importantForAccessibility
             }
@@ -548,6 +631,8 @@ internal object SpotifyHomeBar {
                 }
             }
             nativeOwner = null
+            touchTrace = null
+            overlapTouch = null
             ownsLayer = false
             unreadableSince = 0L
             hitGeometry = null

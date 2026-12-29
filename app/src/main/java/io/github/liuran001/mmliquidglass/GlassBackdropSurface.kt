@@ -66,6 +66,28 @@ internal class GlassBackdropSurface(
                 topMargin = top - pad
             }
         }
+        updateAppearance(pad, width, height, night, adaptive)
+    }
+
+    fun placeAfterLayout(left: Int, top: Int, width: Int, height: Int, night: Boolean): Boolean {
+        val pad = host?.shadowPad() ?: 0
+        val drawLeft = left - pad
+        val drawTop = top - pad
+        val drawWidth = width + 2 * pad
+        val drawHeight = height + 2 * pad
+        if (isLayoutRequested || measuredWidth != drawWidth || measuredHeight != drawHeight) {
+            measure(View.MeasureSpec.makeMeasureSpec(drawWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(drawHeight, View.MeasureSpec.EXACTLY))
+        }
+        if (isLayoutRequested || this.left != drawLeft || this.top != drawTop ||
+            this.width != drawWidth || this.height != drawHeight) {
+            layout(drawLeft, drawTop, drawLeft + drawWidth, drawTop + drawHeight)
+        }
+        updateAppearance(pad, width, height, night, false)
+        return drawnAtSize(drawWidth, drawHeight)
+    }
+
+    private fun updateAppearance(pad: Int, width: Int, height: Int, night: Boolean, adaptive: Boolean) {
         val resolved = appearance?.resolve(pad, pad, width, height, night, adaptive) ?: night
         if (dark != resolved) {
             dark = resolved
@@ -76,8 +98,10 @@ internal class GlassBackdropSurface(
         extreme?.updateButton(night)
     }
 
-    fun drawn(): Boolean = isLaidOut && !isLayoutRequested &&
-        width == layoutParams?.width && height == layoutParams?.height &&
+    fun drawn(): Boolean = drawnAtSize(layoutParams?.width, layoutParams?.height)
+
+    private fun drawnAtSize(expectedWidth: Int?, expectedHeight: Int?): Boolean = isLaidOut && !isLayoutRequested &&
+        width == expectedWidth && height == expectedHeight &&
         (standard?.hasDrawnGlass() == true || extreme?.hasDrawnSurface == true)
     fun failed(): Boolean = failure || standard?.isRenderingSupported() == false
     fun lockStandardTheme() { host?.syncExternalTheme(dark) }
