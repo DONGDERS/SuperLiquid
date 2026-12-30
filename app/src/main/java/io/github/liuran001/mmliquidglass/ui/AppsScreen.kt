@@ -232,39 +232,7 @@ fun AppsScreen(
                     tabDialogKey = t.key
                     tabDialogVisible = true
                 },
-            ) { grouped ->
-                when (t.key) {
-                    "railway" -> LiftSlider(t.key, R.string.apps_railway_notice_lift,
-                        Config.railwayNoticeLiftDp, grouped, set = Config::setRailwayNoticeLiftDp)
-                    "kugou" -> LiftSlider(t.key, R.string.apps_kugou_player_lift,
-                        Config.kugouPlayerLiftDp, grouped, set = Config::setKugouPlayerLiftDp)
-                    "netease" -> LiftSlider(t.key, R.string.apps_kugou_player_lift,
-                        Config.neteasePlayerLiftDp, grouped, set = Config::setNeteasePlayerLiftDp)
-                    "qqmusic" -> {
-                        LiftSlider(t.key, R.string.apps_kugou_player_lift,
-                            Config.qqMusicPlayerLiftDp, grouped, set = Config::setQqMusicPlayerLiftDp)
-                        LiftSlider(t.key, R.string.apps_qqmusic_video_lift,
-                            Config.qqMusicVideoLiftDp, grouped, max = 96f, set = Config::setQqMusicVideoLiftDp)
-                    }
-                    "twitter" -> LiftSlider(t.key, R.string.apps_twitter_grok_lift,
-                        Config.twitterGrokLiftDp, grouped, set = Config::setTwitterGrokLiftDp)
-                    "bili", "xhs" -> PlusParams(
-                        t.key, if (t.key == "bili") Config.bili.plus else Config.xhsPlus, grouped,
-                    ) {
-                        if (t.key == "bili") Config.setBili(Config.bili.copy(plus = it))
-                        else Config.setXhsPlus(it)
-                    }
-                    "heybox" -> PlusParams(t.key, Config.heyboxPlus, grouped, set = Config::setHeyboxPlus)
-                    "idlefish" -> PlusParams(t.key, Config.idlefishPlus, grouped, set = Config::setIdlefishPlus)
-                    "youtube" -> PlusParams(t.key, Config.youtubePlus, grouped, set = Config::setYoutubePlus)
-                    "spotify" -> {
-                        PlusParams(t.key, Config.spotifyPlus, grouped, set = Config::setSpotifyPlus)
-                        LiftSlider(t.key, R.string.apps_kugou_player_lift,
-                            Config.spotifyPlayerLiftDp, grouped, set = Config::setSpotifyPlayerLiftDp)
-                    }
-                    else -> Unit
-                }
-            }
+            )
         }
         }
     }
@@ -538,10 +506,7 @@ private fun AppParams(
     set: (Config.AppCfg) -> Unit,
     widthRange: ClosedFloatingPointRange<Float>,
     onEditTabs: (() -> Unit)? = null,
-    publishOnly: Boolean = false,
-    showMaterialTuning: Boolean = true,
     offsetLabel: Int = R.string.apps_bar_offset,
-    extraSliders: @Composable (Boolean) -> Unit,
 ) {
     val mode = LocalUiMode.current
     val modes = listOf("follow", "standard", "extreme")
@@ -563,8 +528,20 @@ private fun AppParams(
             ScrollCollapsePreference(cfg.collapseOnScroll) { set(cfg.copy(collapseOnScroll = it)) }
         }
     }
-    val sliders: @Composable (Boolean) -> Unit = { grouped ->
-        if (!publishOnly) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (mode == UiMode.LiquidGlass) 12.dp else 0.dp)) {
+        if (mode == UiMode.LiquidGlass) {
+            GlasmioGroupedList {
+                if (onEditTabs != null) LiquidPreference(editTitle, editSummary,
+                    showTopSeparator = false, onClick = onEditTabs)
+                performance()
+                iconColor()
+            }
+        } else {
+            if (onEditTabs != null) LActionRow(editTitle, editSummary, onClick = onEditTabs)
+            performance()
+            iconColor()
+        }
+        CollapsibleGlassParams(R.string.apps_bar_geometry) { grouped ->
             LSliderRow(appKey, R.string.apps_width_scale, cfg.widthScale, widthRange, grouped = grouped) {
                 set(cfg.copy(widthScale = (it * 100).roundToInt() / 100f))
             }
@@ -579,31 +556,24 @@ private fun AppParams(
                 set(cfg.copy(offsetXdp = it.toInt()))
             }
         }
-        if (showMaterialTuning) GlassOpticsSliders(appKey, cfg.optics, grouped) { set(it.applyTo(cfg)) }
-        extraSliders(grouped)
-    }
-    if (mode == UiMode.LiquidGlass) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlasmioGroupedList {
-                if (onEditTabs != null) LiquidPreference(editTitle, editSummary,
-                    showTopSeparator = false, onClick = onEditTabs)
-                performance()
-                iconColor()
-            }
-            CollapsibleGlassParams(content = sliders)
+        CollapsibleGlassParams(R.string.apps_glass_params) { grouped ->
+            GlassOpticsSliders(appKey, cfg.optics, grouped) { set(it.applyTo(cfg)) }
         }
-    } else {
-        Column {
-            if (onEditTabs != null) LActionRow(editTitle, editSummary, onClick = onEditTabs)
-            performance()
-            iconColor()
-            CollapsibleGlassParams(content = sliders)
+        AppLiftSection(appKey)
+        when (appKey) {
+            "bili" -> PlusParams(appKey, Config.bili.plus) { Config.setBili(Config.bili.copy(plus = it)) }
+            "xhs" -> PlusParams(appKey, Config.xhsPlus, Config::setXhsPlus)
+            "heybox" -> PlusParams(appKey, Config.heyboxPlus, Config::setHeyboxPlus)
+            "idlefish" -> PlusParams(appKey, Config.idlefishPlus, Config::setIdlefishPlus)
+            "youtube" -> PlusParams(appKey, Config.youtubePlus, Config::setYoutubePlus)
+            "spotify" -> PlusParams(appKey, Config.spotifyPlus, Config::setSpotifyPlus)
+            else -> Unit
         }
     }
 }
 
 @Composable
-private fun CollapsibleGlassParams(titleId: Int = R.string.apps_glass_params, content: @Composable (Boolean) -> Unit) {
+private fun CollapsibleGlassParams(titleId: Int, content: @Composable (Boolean) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val mode = LocalUiMode.current
     val title = stringResourceCompat(titleId)
@@ -657,6 +627,40 @@ private fun GlassOpticsSliders(scope: String, optics: Config.GlassOptics, groupe
 }
 
 @Composable
+private fun AppLiftSection(appKey: String) {
+    val sliders: @Composable (Boolean) -> Unit = when (appKey) {
+        "railway" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_railway_notice_lift,
+                Config.railwayNoticeLiftDp, grouped, set = Config::setRailwayNoticeLiftDp)
+        }
+        "kugou" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_kugou_player_lift,
+                Config.kugouPlayerLiftDp, grouped, set = Config::setKugouPlayerLiftDp)
+        }
+        "netease" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_kugou_player_lift,
+                Config.neteasePlayerLiftDp, grouped, set = Config::setNeteasePlayerLiftDp)
+        }
+        "qqmusic" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_kugou_player_lift,
+                Config.qqMusicPlayerLiftDp, grouped, set = Config::setQqMusicPlayerLiftDp)
+            LiftSlider(appKey, R.string.apps_qqmusic_video_lift,
+                Config.qqMusicVideoLiftDp, grouped, max = 96f, set = Config::setQqMusicVideoLiftDp)
+        }
+        "twitter" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_twitter_grok_lift,
+                Config.twitterGrokLiftDp, grouped, set = Config::setTwitterGrokLiftDp)
+        }
+        "spotify" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_kugou_player_lift,
+                Config.spotifyPlayerLiftDp, grouped, set = Config::setSpotifyPlayerLiftDp)
+        }
+        else -> return
+    }
+    CollapsibleGlassParams(R.string.apps_content_lift, content = sliders)
+}
+
+@Composable
 private fun LiftSlider(appKey: String, title: Int, value: Int, grouped: Boolean, max: Float = 48f, set: (Int) -> Unit) {
     LSliderRow(appKey, title, value.toFloat(), 0f..max, wholeNumber = true, nonNegative = true, grouped = grouped) {
         set(it.toInt())
@@ -667,26 +671,17 @@ private fun LiftSlider(appKey: String, title: Int, value: Int, grouped: Boolean,
 private fun PlusParams(
     appKey: String,
     cfg: Config.PlusCfg,
-    grouped: Boolean,
     set: (Config.PlusCfg) -> Unit,
 ) {
-    if (grouped) {
-        LiquidPreference(stringResourceCompat(R.string.apps_plus_section))
-    } else Column(
-        Modifier.fillMaxWidth().padding(
-            top = 12.dp,
-            start = if (LocalUiMode.current == UiMode.Miuix) 12.dp else 0.dp,
-        ),
-    ) {
-        LText(stringResourceCompat(R.string.apps_plus_section), subtitle = true)
-    }
-    LSliderRow(appKey, R.string.apps_plus_scale, cfg.scale, 0.5f..2f, grouped = grouped) {
-        set(cfg.copy(scale = (it * 100).roundToInt() / 100f))
-    }
-    LSliderRow(appKey, R.string.apps_plus_bottom, cfg.bottomDp.toFloat(), 0f..48f, steps = 47, grouped = grouped) {
-        set(cfg.copy(bottomDp = it.toInt()))
-    }
-    LSliderRow(appKey, R.string.apps_plus_side, cfg.sideDp.toFloat(), 0f..64f, steps = 63, grouped = grouped) {
-        set(cfg.copy(sideDp = it.toInt()))
+    CollapsibleGlassParams(R.string.apps_plus_section) { grouped ->
+        LSliderRow(appKey, R.string.apps_plus_scale, cfg.scale, 0.5f..2f, grouped = grouped) {
+            set(cfg.copy(scale = (it * 100).roundToInt() / 100f))
+        }
+        LSliderRow(appKey, R.string.apps_plus_bottom, cfg.bottomDp.toFloat(), 0f..48f, steps = 47, grouped = grouped) {
+            set(cfg.copy(bottomDp = it.toInt()))
+        }
+        LSliderRow(appKey, R.string.apps_plus_side, cfg.sideDp.toFloat(), 0f..64f, steps = 63, grouped = grouped) {
+            set(cfg.copy(sideDp = it.toInt()))
+        }
     }
 }

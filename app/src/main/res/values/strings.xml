@@ -62,7 +62,7 @@
     <string name="apps_gloss">高光强度</string>
     <string name="apps_border">描边宽度</string>
     <string name="apps_params_collapse">默认折叠App参数</string>
-    <string name="apps_plus_section">+玻璃参数设置</string>
+    <string name="apps_plus_section">加号玻璃位置与大小</string>
     <string name="apps_plus_scale">＋号玻璃大小</string>
     <string name="apps_plus_bottom">＋号离底部</string>
     <string name="apps_plus_side">＋号离右侧</string>
@@ -91,7 +91,9 @@
     <string name="settings_backup_imported">已导入 %1$d 项配置</string>
     <string name="settings_backup_fail">导入失败：文件无法读取</string>
     <string name="navigate_back">返回</string>
-    <string name="apps_glass_params">底栏外观参数</string>
+    <string name="apps_bar_geometry">底栏位置与形状</string>
+    <string name="apps_glass_params">底栏玻璃外观</string>
+    <string name="apps_content_lift">界面上抬避让</string>
     <string name="apps_global_params">全局参数配置</string>
     <string name="apps_global_params_summary">一键修改同步修改所有App参数</string>
     <string name="apps_global_apply_confirm_title">是否覆盖配置？</string>
