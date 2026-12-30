@@ -66,6 +66,7 @@ import io.github.liuran001.mmliquidglass.ui.component.LiquidPreference
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import androidx.compose.ui.graphics.Color
 import io.github.liuran001.mmliquidglass.ui.component.ManagerPinnedListPage
+import io.github.liuran001.mmliquidglass.ui.component.material.embeddedSegmentedColors
 import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Search
 import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
@@ -480,6 +481,7 @@ private fun GlassConfigDropdown(title: String, summary: String, items: List<Stri
     if (LocalUiMode.current == UiMode.Material) {
         io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
             title = title, summary = summary, items = items, selectedIndex = index, onItemSelected = select,
+            colors = embeddedSegmentedColors(),
         )
     } else {
         io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
