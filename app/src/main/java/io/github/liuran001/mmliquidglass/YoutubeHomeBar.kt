@@ -195,11 +195,11 @@ internal object YoutubeHomeBar {
             val nativeDock = findDock(page)
             val previous = dock?.takeIf { nativeDock == it || (nativeDock == null && stillOwnsDock(it, page)) }
             val browse = findHomeBrowse(nativeDock ?: previous, shortsRoot)
-            updateHomeScroll(browse, browse?.let(::findHomeFeed))
+            updateHomeScroll(browse, if (GlassConfig.collapseOnScroll) browse?.let(::findHomeFeed) else null)
             val nativeMetrics = nativeDock?.let(::dockMetrics)
             val bottomInset = root.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
             val homeMetrics = homeFootprint?.takeIf {
-                browse != null && it.browse === browse && previous != null && takenOver && extremeNav != null &&
+                browse != null && it.browse === browse && previous != null && takenOver &&
                     it.width == root.width && it.height == root.height && it.bottomInset == bottomInset
             }?.metrics
             val retainHomeDock = homeMetrics != null && nativeMetrics != homeMetrics
@@ -297,7 +297,7 @@ internal object YoutubeHomeBar {
         }
 
         private fun findHomeBrowse(target: Dock?, shorts: View?): View? {
-            if (target == null || shorts != null || openingShorts || !GlassConfig.extremePerformance || homeBrowseId == 0 ||
+            if (target == null || shorts != null || openingShorts || homeBrowseId == 0 ||
                 homeTabsId == 0 || homeResultsId == 0 || !root.hasWindowFocus() ||
                 root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return null
             val picked = target.tabs.filter { it.view.isSelected || it.icon.isSelected }
@@ -332,7 +332,11 @@ internal object YoutubeHomeBar {
                 homeCompact = false
                 homeFootprint = null
             }
-            if (feed == null) return
+            if (feed == null) {
+                homeFeed = null
+                homeCompact = false
+                return
+            }
             val offset = runCatching { verticalScrollOffset?.invoke(feed) as? Int }.getOrNull() ?: return
             val canScrollBack = feed.canScrollVertically(-1)
             if (homeFeed !== feed) {

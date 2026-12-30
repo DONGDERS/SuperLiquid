@@ -969,8 +969,8 @@ internal object TwitterHomeBar {
             val hidden = (drawn || rendererDrawn) && next.requested && next.isHidden
             val ime = root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
             val concealed = drawerOpen || ime
-            val compact = current.extreme && !next.hostVisible && !concealed
-            val presented = hidden && (next.hostVisible || compact) && !concealed
+            val compact = current.extreme && GlassConfig.collapseOnScroll && !next.hostVisible && !concealed
+            val presented = hidden && !concealed
             current.setCompact(compact)
             current.setPresented(presented, concealed)
             current.updateAction(if (concealed || (!hidden && !(ready && next.requested))) null else when (model.selected.name) {
@@ -1022,8 +1022,7 @@ internal object TwitterHomeBar {
                     drawerOpen -> "hidden: drawer open"
                     ime -> "hidden: keyboard open"
                     compact -> "presented: compact ${model.selected.name}"
-                    next.hostVisible -> "presented: ${model.selected.name}"
-                    else -> "hidden: host visibility off"
+                    else -> "presented: ${model.selected.name}"
                 })
             }
             ready = true
@@ -1103,8 +1102,7 @@ internal object TwitterHomeBar {
         private fun activate(tab: Enum<*>) {
             val active = slot ?: return
             val model = active.model ?: return
-            if (!isInteractive() || !canSuppress(active) ||
-                (!active.hostVisible && dock?.extreme != true) || drawerOpen || postDetailVisible) return
+            if (!isInteractive() || !canSuppress(active) || drawerOpen || postDetailVisible) return
             try {
                 if (active.requested && active.isHidden && model.tabs.any { it.value == tab }) active.api.click.invoke(model.click, tab)
             } catch (error: Throwable) {

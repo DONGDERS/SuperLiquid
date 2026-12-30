@@ -28,6 +28,7 @@ public final class GlassConfig {
     /** Distance between the bottom of the glass pill and the screen edge, dp. */
     static volatile int barOffsetDp = 12;
     static volatile boolean extremePerformance = false;
+    static volatile boolean collapseOnScroll;
     static volatile int selectedIconColor = 0;
     public static final int BILI_SELECTED_ICON_DEFAULT = 0xFFFB7299;
 
@@ -261,6 +262,7 @@ public final class GlassConfig {
         // Reset to per-app defaults before layering, so a prefix switch in a
         // long-lived process cannot inherit another app's values.
         extremePerformance = true;
+        collapseOnScroll = false;
         selectedIconColor = 0;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
@@ -327,9 +329,16 @@ public final class GlassConfig {
             case "extreme" -> true;
             default -> "extreme".equals(globalMode);
         };
+        collapseOnScroll = extremePerformance && ConfigDefaults.supportsScrollCollapse(keyPrefix)
+                && config.optBoolean(k("collapse_on_scroll"), false);
         LiquidGlassModule.log(android.util.Log.INFO, "glass mode: app=" + keyPrefix
                 + " effective=" + (extremePerformance ? "extreme" : "standard")
                 + " override=" + appMode + " global=" + globalMode);
+    }
+
+    static boolean usesGestureScrollCollapse() {
+        return ConfigDefaults.supportsScrollCollapse(keyPrefix)
+                && !"twitter".equals(keyPrefix) && !"youtube".equals(keyPrefix);
     }
 
     private static void apply(JSONObject p) {

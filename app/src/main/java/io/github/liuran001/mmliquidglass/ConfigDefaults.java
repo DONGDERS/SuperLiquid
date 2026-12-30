@@ -18,6 +18,13 @@ public final class ConfigDefaults {
 
     private ConfigDefaults() {}
 
+    public static boolean supportsScrollCollapse(String key) {
+        return switch (key) {
+            case "bili", "heybox", "xhs", "idlefish", "twitter", "youtube", "spotify" -> true;
+            default -> false;
+        };
+    }
+
     public static float width(String key) {
         return switch (key) {
             case "qq" -> 0.9f;
@@ -75,6 +82,7 @@ public final class ConfigDefaults {
                     defaults.put(key + "_" + optic, 1f);
                 }
                 defaults.put(key + "_performance", "follow");
+                if (supportsScrollCollapse(key)) defaults.put(key + "_collapse_on_scroll", false);
                 defaults.put(key + "_selected_icon_color", 0);
                 defaults.put(key + "_tab_order", "[]");
                 defaults.put(key + "_tab_hidden", "[]");

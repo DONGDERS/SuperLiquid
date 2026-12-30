@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.R
@@ -71,6 +72,12 @@ import io.github.liuran001.mmliquidglass.ui.component.ManagerArrow
 import kotlin.math.roundToInt
 
 private data class Target(val key: String, val label: String, val pkg: String)
+
+private enum class GlobalGlassSection(val title: Int) {
+    Appearance(R.string.apps_glass_params),
+    Color(R.string.apps_bar_color),
+    Collapse(R.string.apps_bar_collapse),
+}
 
 private val TARGETS = listOf(
     Target("mm", "微信", "com.tencent.mm"),
@@ -140,24 +147,30 @@ fun AppsScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var globalExpanded by rememberSaveable { mutableStateOf(false) }
-    var globalApplyVisible by rememberSaveable { mutableStateOf(false) }
+    var globalApplySection by rememberSaveable { mutableStateOf<GlobalGlassSection?>(null) }
     val lastApplied = Config.globalOptics
     val lastAppliedColor = Config.globalSelectedIconColor
     var globalDraft by rememberSaveable(lastApplied, stateSaver = opticsSaver) { mutableStateOf(lastApplied) }
     var globalColorDraft by rememberSaveable(lastAppliedColor) { mutableStateOf(lastAppliedColor) }
+    val lastAppliedCollapse = Config.globalCollapseOnScroll
+    var globalCollapseDraft by rememberSaveable(lastAppliedCollapse) { mutableStateOf(lastAppliedCollapse) }
     val liquid = LocalUiMode.current == UiMode.LiquidGlass
     val identities = rememberAppIdentities()
     AppConfigConfirmationDialog(
-        visible = globalApplyVisible,
+        visible = globalApplySection != null,
         title = stringResourceCompat(R.string.apps_global_apply_confirm_title),
-        message = stringResourceCompat(R.string.apps_global_apply_confirm_message),
+        message = stringResourceCompat(if (globalApplySection == GlobalGlassSection.Collapse)
+            R.string.apps_global_collapse_confirm_message else R.string.apps_global_apply_confirm_message),
         confirm = stringResourceCompat(R.string.apps_global_apply_confirm),
-        onDismiss = { globalApplyVisible = false },
+        onDismiss = { globalApplySection = null },
         onConfirm = {
-            if (globalApplyVisible) {
-                globalApplyVisible = false
-                Config.applyGlobalOptics(globalDraft, globalColorDraft)
+            when (globalApplySection) {
+                GlobalGlassSection.Appearance -> Config.applyGlobalOptics(globalDraft)
+                GlobalGlassSection.Color -> Config.applyGlobalColor(globalColorDraft)
+                GlobalGlassSection.Collapse -> Config.applyGlobalScrollCollapse(globalCollapseDraft)
+                null -> Unit
             }
+            globalApplySection = null
         },
     )
     val cardState = rememberSaveableStateHolder()
@@ -259,11 +272,13 @@ fun AppsScreen(
         GlobalGlassParams(
             optics = globalDraft,
             selectedIconColor = globalColorDraft,
+            collapseOnScroll = globalCollapseDraft,
             expanded = globalExpanded,
             onToggle = { globalExpanded = !globalExpanded },
             onChange = { globalDraft = it },
             onColorChange = { globalColorDraft = it },
-            onApply = { globalApplyVisible = true },
+            onCollapseChange = { globalCollapseDraft = it },
+            onApply = { globalApplySection = it },
         )
     }
     val emptyResults: @Composable () -> Unit = {
@@ -443,43 +458,65 @@ private fun ExpandableConfigCard(
 private fun GlobalGlassParams(
     optics: Config.GlassOptics,
     selectedIconColor: Int,
+    collapseOnScroll: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     onChange: (Config.GlassOptics) -> Unit,
     onColorChange: (Int) -> Unit,
-    onApply: () -> Unit,
+    onCollapseChange: (Boolean) -> Unit,
+    onApply: (GlobalGlassSection) -> Unit,
 ) {
     val title = stringResourceCompat(R.string.apps_global_params)
     val summary = stringResourceCompat(R.string.apps_global_params_summary)
-    val apply = stringResourceCompat(R.string.apps_apply_global_params)
     ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
-        when (LocalUiMode.current) {
-            UiMode.LiquidGlass -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlasmioGroupedList {
-                    TabIconColorPreference(null, selectedIconColor, onColorChange)
-                }
-                CollapsibleGlassParams { grouped ->
-                    GlassOpticsSliders("global", optics, grouped, set = onChange)
-                }
-                GlasmioGroupedList {
-                    LiquidPreference(apply, showTopSeparator = false, onClick = onApply)
-                }
-            }
-            UiMode.Miuix -> {
-                TabIconColorPreference(null, selectedIconColor, onColorChange)
-                CollapsibleGlassParams { grouped ->
-                    GlassOpticsSliders("global", optics, grouped, set = onChange)
-                }
-                ManagerArrow(title = apply, onClick = onApply)
-            }
-            UiMode.Material -> {
-                TabIconColorPreference(null, selectedIconColor, onColorChange)
-                CollapsibleGlassParams { grouped ->
-                    GlassOpticsSliders("global", optics, grouped, set = onChange)
-                }
-                Button(onClick = onApply, modifier = Modifier.fillMaxWidth()) { Text(apply) }
-            }
+        CollapsibleGlassParams(GlobalGlassSection.Appearance.title) { grouped ->
+            GlassOpticsSliders("global", optics, grouped, set = onChange)
+            GlobalGlassApplyButton(GlobalGlassSection.Appearance, onApply)
         }
+        CollapsibleGlassParams(GlobalGlassSection.Color.title) {
+            TabIconColorPreference(null, selectedIconColor, onColorChange)
+            GlobalGlassApplyButton(GlobalGlassSection.Color, onApply)
+        }
+        CollapsibleGlassParams(GlobalGlassSection.Collapse.title) {
+            ScrollCollapsePreference(collapseOnScroll, onCollapseChange)
+            GlobalGlassApplyButton(GlobalGlassSection.Collapse, onApply)
+        }
+    }
+}
+
+@Composable
+private fun GlobalGlassApplyButton(section: GlobalGlassSection, onApply: (GlobalGlassSection) -> Unit) {
+    val title = stringResource(R.string.apps_apply_global_params, stringResourceCompat(section.title))
+    val apply = { onApply(section) }
+    when (LocalUiMode.current) {
+        UiMode.LiquidGlass -> LiquidPreference(title, onClick = apply)
+        UiMode.Miuix -> ManagerArrow(title = title, onClick = apply)
+        UiMode.Material -> Button(onClick = apply, modifier = Modifier.fillMaxWidth()) { Text(title) }
+    }
+}
+
+@Composable
+private fun ScrollCollapsePreference(enabled: Boolean, set: (Boolean) -> Unit) {
+    GlassConfigDropdown(
+        title = stringResourceCompat(R.string.apps_scroll_collapse),
+        summary = stringResourceCompat(R.string.apps_scroll_collapse_summary),
+        items = listOf(stringResourceCompat(R.string.apps_scroll_collapse_off),
+            stringResourceCompat(R.string.apps_scroll_collapse_on)),
+        index = if (enabled) 1 else 0,
+        select = { set(it == 1) },
+    )
+}
+
+@Composable
+private fun GlassConfigDropdown(title: String, summary: String, items: List<String>, index: Int, select: (Int) -> Unit) {
+    if (LocalUiMode.current == UiMode.Material) {
+        io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
+            title = title, summary = summary, items = items, selectedIndex = index, onItemSelected = select,
+        )
+    } else {
+        io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
+            title = title, summary = summary, items = items, selectedIndex = index, onSelectedIndexChange = select,
+        )
     }
 }
 
@@ -520,14 +557,10 @@ private fun AppParams(
         TabIconColorPreference(appKey, cfg.selectedIconColor) { set(cfg.copy(selectedIconColor = it)) }
     }
     val performance: @Composable () -> Unit = {
-        if (mode == UiMode.Material) {
-            io.github.liuran001.mmliquidglass.ui.component.material.SegmentedDropdownItem(
-                title = title, summary = summary, items = items, selectedIndex = index, onItemSelected = select,
-            )
-        } else {
-            io.github.liuran001.mmliquidglass.ui.component.ManagerDropdown(
-                title = title, summary = summary, items = items, selectedIndex = index, onSelectedIndexChange = select,
-            )
+        GlassConfigDropdown(title, summary, items, index, select)
+        val effectiveMode = if (cfg.performance == "follow") Config.performanceMode else cfg.performance
+        AnimatedVisibility(visible = ConfigDefaults.supportsScrollCollapse(appKey) && effectiveMode == "extreme") {
+            ScrollCollapsePreference(cfg.collapseOnScroll) { set(cfg.copy(collapseOnScroll = it)) }
         }
     }
     val sliders: @Composable (Boolean) -> Unit = { grouped ->
@@ -570,10 +603,10 @@ private fun AppParams(
 }
 
 @Composable
-private fun CollapsibleGlassParams(content: @Composable (Boolean) -> Unit) {
+private fun CollapsibleGlassParams(titleId: Int = R.string.apps_glass_params, content: @Composable (Boolean) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val mode = LocalUiMode.current
-    val title = stringResourceCompat(R.string.apps_glass_params)
+    val title = stringResourceCompat(titleId)
     val arrow = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore
     if (mode == UiMode.LiquidGlass) {
         GlasmioGroupedList {

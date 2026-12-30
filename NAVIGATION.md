@@ -42,9 +42,10 @@ selection is also read when the compact layout is skipped. The host drawer
 state temporarily hides the glass and disables its input without remounting it.
 A 250 ms guard distinguishes unconfirmed initial
 suppression from subsequent restoration and reissues a pending request without
-briefly asking Compose to restore the native dock. While the 56 dp host dock is
-hidden by scrolling, the glass dock stays mounted but is neither presented nor
-clickable. A transient focus loss releases native suppression without discarding
+briefly asking Compose to restore the native dock. When scrolling hides the
+native dock, the glass dock stays presented and clickable. It collapses only
+in extreme mode when the host's scroll-collapse preference is enabled.
+A transient focus loss releases native suppression without discarding
 the warmed renderer; focus return immediately schedules a new handoff. Pausing
 the activity still removes the binding. In `LiquidGlass` logcat, `X dock`
 messages share a binding/mount ID and monotonic elapsed time. Confirmation and
@@ -56,6 +57,12 @@ Compose bounds, including the current scoped FAB path. The glass layer observes
 touches starting inside those bounds for press, drag and spring-back feedback.
 It does not consume or replay events: Compose still owns the tap, gesture
 cancellation and accessibility action. Verify the dock and publish action on-device.
+
+Scroll collapse defaults off and is available only for dual-glass hosts in
+extreme mode. X and YouTube reuse their host-specific scroll signals. Other
+dual-glass hosts observe vertical gestures starting over scrollable page content
+without consuming input. Global appearance, color and scroll-collapse settings
+are applied independently.
 
 QQ Music's mini-player uses `GlassBackdropSurface` behind its existing controls.
 The standard surface reuses `LiquidGlassPanel`/`LiquidGlassHostLayout`; the extreme

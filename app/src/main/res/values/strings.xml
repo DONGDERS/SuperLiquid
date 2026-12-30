@@ -97,7 +97,14 @@
     <string name="apps_global_apply_confirm_title">是否覆盖配置？</string>
     <string name="apps_global_apply_confirm_message">此操作覆盖所有App的配置，是否确认？</string>
     <string name="apps_global_apply_confirm">确认覆盖</string>
-    <string name="apps_apply_global_params">应用到全部应用</string>
+    <string name="apps_apply_global_params">应用%1$s到全部应用</string>
+    <string name="apps_bar_color">底栏颜色</string>
+    <string name="apps_bar_collapse">底栏折叠</string>
+    <string name="apps_scroll_collapse">下滑时折叠</string>
+    <string name="apps_scroll_collapse_summary">仅双玻璃应用的极致模式生效</string>
+    <string name="apps_scroll_collapse_off">关闭折叠</string>
+    <string name="apps_scroll_collapse_on">开启折叠</string>
+    <string name="apps_global_collapse_confirm_message">此操作覆盖所有双玻璃应用的折叠设置，是否确认？</string>
     <string name="apps_slider_minimum">最小值</string>
     <string name="apps_slider_value">数值</string>
     <string name="apps_slider_maximum">最大值</string>

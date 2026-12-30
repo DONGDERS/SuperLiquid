@@ -1,6 +1,7 @@
 package io.github.liuran001.mmliquidglass.ui.screen.settings
 
 import io.github.liuran001.mmliquidglass.BuildConfig
+import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.ui.Config
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import org.json.JSONArray
@@ -22,6 +23,7 @@ object ConfigBackup {
         root.put("app", "superliquid")
         root.put("schema", 1)
         root.put("performanceMode", Config.performanceMode)
+        root.put("globalCollapseOnScroll", Config.globalCollapseOnScroll)
         root.put("version", BuildConfig.VERSION_NAME)
 
         fun appCfg(c: Config.AppCfg) = JSONObject().apply {
@@ -35,6 +37,7 @@ object ConfigBackup {
             put("gloss", c.gloss.toDouble())
             put("border", c.border.toDouble())
             put("performance", c.performance)
+            put("collapseOnScroll", c.collapseOnScroll)
             put("selectedIconColor", c.selectedIconColor)
         }
         root.put("mm", appCfg(Config.mm))
@@ -62,6 +65,9 @@ object ConfigBackup {
         root.put("spotify", appCfg(Config.appConfig("spotify")).apply {
             writePlus(Config.spotifyPlus)
             put("playerLiftDp", Config.spotifyPlayerLiftDp)
+        })
+        root.put("youtube", appCfg(Config.appConfig("youtube")).apply {
+            writePlus(Config.youtubePlus)
         })
         root.put("qqmusic", appCfg(Config.qqmusic).apply {
             put("playerLiftDp", Config.qqMusicPlayerLiftDp)
@@ -106,6 +112,8 @@ object ConfigBackup {
             applied++
         }
 
+        runCatching { root.getBoolean("globalCollapseOnScroll") }.getOrNull()?.let(Config::saveGlobalScrollCollapse)
+
         fun app(key: String): Config.AppCfg? {
             val o = root.optJSONObject(key) ?: return null
             val cur = when (key) {
@@ -119,7 +127,7 @@ object ConfigBackup {
                 "steam" -> Config.steam
                 "twitter" -> Config.appConfig("twitter")
                 "railway" -> Config.railway
-                "pinduoduo", "taobao", "alipay" -> Config.appConfig(key)
+                "pinduoduo", "taobao", "alipay", "youtube", "spotify" -> Config.appConfig(key)
                 else -> return null
             }
             var c = cur
@@ -133,6 +141,8 @@ object ConfigBackup {
             }
             return c.copy(
                 performance = readPerformance(o, c.performance),
+                collapseOnScroll = ConfigDefaults.supportsScrollCollapse(key) &&
+                    o.optBoolean("collapseOnScroll", c.collapseOnScroll),
                 selectedIconColor = o.optInt("selectedIconColor", c.selectedIconColor),
             )
         }
@@ -183,6 +193,11 @@ object ConfigBackup {
             runCatching { settings.getInt("playerLiftDp") }.getOrNull()?.let(Config::setSpotifyPlayerLiftDp)
             applied++
         }
+        app("youtube")?.let { cfg ->
+            Config.setApp("youtube", cfg)
+            Config.setYoutubePlus(root.getJSONObject("youtube").readPlus(Config.youtubePlus))
+            applied++
+        }
         app("qqmusic")?.let { cfg ->
             Config.setApp("qqmusic", cfg)
             runCatching { root.getJSONObject("qqmusic").getInt("playerLiftDp") }
@@ -209,6 +224,7 @@ object ConfigBackup {
             }
             Config.setBili(Config.BiliCfg(
                 base = base.copy(performance = readPerformance(o, base.performance),
+                    collapseOnScroll = o.optBoolean("collapseOnScroll", base.collapseOnScroll),
                     selectedIconColor = o.optInt("selectedIconColor", base.selectedIconColor)),
                 plus = o.readPlus(b.plus),
             ))

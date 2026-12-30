@@ -86,6 +86,8 @@ internal class GlasmioPanel(
     private var actionOutsetPx by androidx.compose.runtime.mutableIntStateOf(actionDrawOutsetPx)
     private var compactRequested by mutableStateOf(false)
     private var expandedByTap by mutableStateOf(false)
+    private val scrollCollapse = if (onAdd == null && !backgroundOnly && onProbedDark == null &&
+        GlassConfig.usesGestureScrollCollapse()) PageScrollCollapse(this, ::setNativeCompact) else null
 
     fun setActionDrawable(drawable: Drawable?) { actionArtwork = drawable }
     fun updateActionLongClick(callback: Runnable?) { actionLongClick = callback }
@@ -133,6 +135,8 @@ internal class GlasmioPanel(
     private var geometry = ""
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
         val visible = isShown && alpha > 0f && page.isShown
+        if (visible && hasWindowFocus() && hasDrawnNavigation && GlassConfig.collapseOnScroll) scrollCollapse?.bind(page)
+        else scrollCollapse?.unbind()
         if (visible) {
             ViewGeom.unscaledScreenPos(this, position)
             val key = "${position[0]}:${position[1]}:$width:$height:${ViewGeom.cumulativeScale(this)}"
@@ -149,6 +153,7 @@ internal class GlasmioPanel(
     }
     fun updatePage(page: ViewGroup) {
         if (this.page === page) return
+        scrollCollapse?.unbind()
         this.page = page
         requested = false
         source.updatePage(page)
@@ -166,6 +171,7 @@ internal class GlasmioPanel(
         biliIconRevision = iconRevision
         blur = configuredBlur()
         items = tabs
+        if (selected !== key) scrollCollapse?.reset()
         selected = key
         this.accent = selectedAccent
         contentColor = content
@@ -390,6 +396,7 @@ internal class GlasmioPanel(
         viewTreeObserver.addOnPreDrawListener(beforeDraw)
     }
     override fun onDetachedFromWindow() {
+        scrollCollapse?.unbind()
         TabIconTint.clear(this)
         if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         super.onDetachedFromWindow()

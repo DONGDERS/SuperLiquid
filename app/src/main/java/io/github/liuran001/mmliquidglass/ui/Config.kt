@@ -32,6 +32,7 @@ import java.util.concurrent.Executors
  */
 object Config {
     private const val GLOBAL_OPTICS = "global_optics"
+    private const val GLOBAL_SCROLL_COLLAPSE = "global_scroll_collapse"
 
     data class AppCfg(
         val enabled: Boolean = true,
@@ -47,6 +48,7 @@ object Config {
         val performance: String = "follow",
         val selectedIconColor: Int = 0,
         val clarity: Float = ConfigDefaults.GLASS_CLARITY,
+        val collapseOnScroll: Boolean = false,
     ) {
         internal val optics get() = GlassOptics(blur, tint, saturation, gloss, border, clarity)
     }
@@ -241,6 +243,7 @@ object Config {
         _uiMode.value = uiPrefs.getString("ui_mode", UiMode.DEFAULT) ?: UiMode.DEFAULT
         _colorMode.value = uiPrefs.getInt("color_mode", 0)
         globalOptics = uiPrefs.readOptics(GLOBAL_OPTICS, AppCfg().optics)
+        globalCollapseOnScroll = uiPrefs.getBoolean(GLOBAL_SCROLL_COLLAPSE, false)
         hookPrefs?.let { readHook(it) }
         hookPrefs?.registerOnSharedPreferenceChangeListener(hookChanged)
 
@@ -336,12 +339,33 @@ object Config {
     internal var globalOptics by mutableStateOf(AppCfg().optics)
         private set
 
-    internal fun applyGlobalOptics(optics: GlassOptics, selectedIconColor: Int) {
-        setGlobalSelectedIconColor(selectedIconColor)
+    internal var globalCollapseOnScroll by mutableStateOf(false)
+        private set
+
+    internal fun applyGlobalOptics(optics: GlassOptics) {
         for (key in appStates.keys + "bili") {
-            setApp(key, optics.applyTo(appConfig(key)).copy(selectedIconColor = selectedIconColor))
+            setApp(key, optics.applyTo(appConfig(key)))
         }
         saveGlobalOptics(optics)
+    }
+
+    internal fun applyGlobalColor(color: Int) {
+        setGlobalSelectedIconColor(color)
+        for (key in appStates.keys + "bili") {
+            setApp(key, appConfig(key).copy(selectedIconColor = color))
+        }
+    }
+
+    internal fun applyGlobalScrollCollapse(enabled: Boolean) {
+        for (key in (appStates.keys + "bili").filter(ConfigDefaults::supportsScrollCollapse)) {
+            setApp(key, appConfig(key).copy(collapseOnScroll = enabled))
+        }
+        saveGlobalScrollCollapse(enabled)
+    }
+
+    internal fun saveGlobalScrollCollapse(enabled: Boolean) {
+        uiPrefs.edit().putBoolean(GLOBAL_SCROLL_COLLAPSE, enabled).apply()
+        globalCollapseOnScroll = enabled
     }
 
     private fun saveGlobalOptics(optics: GlassOptics) {
@@ -418,6 +442,7 @@ object Config {
      */
     fun resetDefaults() {
         saveGlobalOptics(AppCfg().optics)
+        saveGlobalScrollCollapse(false)
         writeDefaults(overwrite = true)
         _globalSelectedIconColor.intValue = 0
         hookPrefs?.let { readHook(it) }
@@ -476,6 +501,7 @@ object Config {
             putOptics(k, c.optics)
             putFloat("${k}_pill_scale", c.pillScale)
             putString("${k}_performance", c.performance)
+            if (ConfigDefaults.supportsScrollCollapse(k)) putBoolean("${k}_collapse_on_scroll", c.collapseOnScroll)
             putInt("${k}_selected_icon_color", c.selectedIconColor)
         }
         editor.putApp(key, cfg)
@@ -518,6 +544,8 @@ object Config {
             border = p.getFloat("${key}_border", def.border),
             clarity = ConfigDefaults.normalizeClarity(p.getFloat("${key}_clarity", def.clarity)),
             selectedIconColor = p.getInt("${key}_selected_icon_color", 0),
+            collapseOnScroll = ConfigDefaults.supportsScrollCollapse(key) &&
+                p.getBoolean("${key}_collapse_on_scroll", false),
             performance = when (val mode = mode("${key}_performance", "follow")) {
                 "standard", "extreme" -> mode
                 else -> "follow"
