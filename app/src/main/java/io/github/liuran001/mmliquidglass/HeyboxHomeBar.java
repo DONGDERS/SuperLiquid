@@ -818,7 +818,7 @@ final class HeyboxHomeBar {
                 glp = converted;
             }
             parent.addView(host, glp);
-            GlasmioActionInstaller.install(host, backdrop, row);
+            GlasmioActionInstaller.install(host, backdrop, row, null, 0, LiquidGlassInstaller.currentPager());
             return host;
         } catch (Throwable t) {
             LiquidGlassModule.logErr("heybox: plus pill failed", t);

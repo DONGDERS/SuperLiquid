@@ -152,7 +152,7 @@ object Config {
     val netease: AppCfg get() = _netease.value
     private val _neteasePlayerLiftDp = mutableStateOf(DEFAULT_NETEASE_PLAYER_LIFT_DP)
     val neteasePlayerLiftDp: Int get() = _neteasePlayerLiftDp.value
-    private val _spotifyPlayerLiftDp = mutableStateOf(0)
+    private val _spotifyPlayerLiftDp = mutableStateOf(ConfigDefaults.SPOTIFY_PLAYER_LIFT_DP)
     val spotifyPlayerLiftDp: Int get() = _spotifyPlayerLiftDp.value
     private val _twitterGrokLiftDp = mutableStateOf(0)
     val twitterGrokLiftDp: Int get() = _twitterGrokLiftDp.value
@@ -191,7 +191,7 @@ object Config {
     val heyboxPlus: PlusCfg get() = _heyboxPlus.value
     private val _youtubePlus = mutableStateOf(PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
     val youtubePlus: PlusCfg get() = _youtubePlus.value
-    private val _spotifyPlus = mutableStateOf(PlusCfg())
+    private val _spotifyPlus = mutableStateOf(PlusCfg(scale = ConfigDefaults.publishScale("spotify")))
     val spotifyPlus: PlusCfg get() = _spotifyPlus.value
 
     private val _tabs = mutableStateOf(mapOf(
@@ -567,7 +567,7 @@ object Config {
         _twitter.value = app("twitter", AppCfg())
         _youtube.value = app("youtube", defaultApp("youtube"))
         _spotify.value = app("spotify", defaultApp("spotify"))
-        _spotifyPlayerLiftDp.value = p.getInt("spotify_player_lift_dp", 0).coerceAtLeast(0)
+        _spotifyPlayerLiftDp.value = p.getInt("spotify_player_lift_dp", ConfigDefaults.SPOTIFY_PLAYER_LIFT_DP).coerceAtLeast(0)
         _twitterGrokLiftDp.value = p.getInt("twitter_grok_lift_dp", 0).coerceAtLeast(0)
         _railway.value = app("railway", AppCfg(offsetDp = DEFAULT_RAILWAY_OFFSET_DP))
         _railwayNoticeLiftDp.value = p.getInt("railway_notice_lift_dp", DEFAULT_RAILWAY_NOTICE_LIFT_DP).coerceAtLeast(0)
@@ -578,7 +578,7 @@ object Config {
         _idlefishPlus.value = readPlus(p, "idlefish")
         _heyboxPlus.value = readPlus(p, "heybox")
         _youtubePlus.value = readPlus(p, "youtube", PlusCfg(scale = ConfigDefaults.publishScale("youtube")))
-        _spotifyPlus.value = readPlus(p, "spotify")
+        _spotifyPlus.value = readPlus(p, "spotify", PlusCfg(scale = ConfigDefaults.publishScale("spotify")))
         _tabs.value = mapOf(
             "mm" to readTabLayout(p, "mm"), "qq" to readTabLayout(p, "qq"),
             "bili" to readTabLayout(p, "bili"), "xhs" to readTabLayout(p, "xhs"), "heybox" to readTabLayout(p, "heybox"),

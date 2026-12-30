@@ -47,7 +47,9 @@ import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +59,7 @@ import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.glass.rememberSettledBackdrop
 import io.github.neoruaa.glasmio.glass.render.rememberGlassMaterialContext
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
+import java.util.WeakHashMap
 
 /** The complete Glasmio bottom navigation, including its own input handling. */
 internal class GlasmioPanel(
@@ -72,7 +75,23 @@ internal class GlasmioPanel(
     private val onProbedDark: ((Boolean) -> Unit)? = null,
     private val actionLabel: String = "发布",
     captureSource: BackdropCaptureSource = BackdropCaptureSource.UNSPECIFIED,
+    private val collapsePage: ViewGroup? = null,
 ) : FrameLayout(context) {
+    private companion object {
+        val compactSize = 44.dp
+        val dockProgress = WeakHashMap<ViewGroup, DockProgress>()
+
+        fun collapseFor(page: ViewGroup): DockProgress? =
+            if (ConfigDefaults.supportsScrollCollapse(GlassConfig.key())) {
+                dockProgress.getOrPut(page) { DockProgress() }
+            } else null
+    }
+
+    private class DockProgress {
+        var animation by mutableStateOf<State<Float>?>(null)
+        val fraction: Float get() = animation?.value?.coerceIn(0f, 1f) ?: 0f
+    }
+
     var hasDrawnAction = false
         private set
     var hasDrawnNavigation = false
@@ -86,6 +105,7 @@ internal class GlasmioPanel(
     private var actionOutsetPx by androidx.compose.runtime.mutableIntStateOf(actionDrawOutsetPx)
     private var compactRequested by mutableStateOf(false)
     private var expandedByTap by mutableStateOf(false)
+    private var pairedCollapse by mutableStateOf(collapseFor(collapsePage ?: page))
     private val scrollCollapse = if (onAdd == null && !backgroundOnly && onProbedDark == null &&
         GlassConfig.usesGestureScrollCollapse()) PageScrollCollapse(this, ::setNativeCompact) else null
 
@@ -155,6 +175,7 @@ internal class GlasmioPanel(
         if (this.page === page) return
         scrollCollapse?.unbind()
         this.page = page
+        pairedCollapse = collapseFor(collapsePage ?: page)
         requested = false
         source.updatePage(page)
     }
@@ -171,7 +192,10 @@ internal class GlasmioPanel(
         biliIconRevision = iconRevision
         blur = configuredBlur()
         items = tabs
-        if (selected !== key) scrollCollapse?.reset()
+        if (selected !== key) {
+            scrollCollapse?.reset()
+            expandedByTap = false
+        }
         selected = key
         this.accent = selectedAccent
         contentColor = content
@@ -238,7 +262,10 @@ internal class GlasmioPanel(
                     GlasmioTheme(isDark = dark, colorScheme = glasmioColorScheme(dark), appearance = appearance) {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             val outset = with(LocalDensity.current) { actionOutsetPx.toDp() }
-                            val buttonSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)
+                            val fullSize = (minOf(maxWidth, maxHeight) - outset * 2f).coerceAtLeast(1.dp)
+                            val buttonSize = androidx.compose.ui.unit.lerp(
+                                fullSize, minOf(fullSize, compactSize), pairedCollapse?.fraction ?: 0f,
+                            )
                             val glyphSize = minOf(36.dp, buttonSize * 0.69f)
                             GlasmioIconButton(onClick = { onAdd.run() }, backdrop = source,
                                 onLongClick = actionLongClick?.let { callback -> { callback.run() } },
@@ -282,6 +309,11 @@ internal class GlasmioPanel(
                     animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f),
                     label = "Navigation compact progress",
                 )
+                val paired = pairedCollapse
+                DisposableEffect(paired, compactProgress) {
+                    paired?.animation = compactProgress
+                    onDispose { if (paired != null && paired.animation === compactProgress) paired.animation = null }
+                }
                 val readOnly = Backdrop.hasReadOnlyPixelSource(page)
                 @Suppress("RestrictedApi")
                 val morphBackdrop = if (readOnly) {
@@ -345,7 +377,7 @@ internal class GlasmioPanel(
                                 onSelected = onSelected,
                                 onExpand = { if (compactRequested) expandedByTap = true },
                                 compactProgress = compactProgress,
-                                compactSize = 44.dp,
+                                compactSize = compactSize,
                                 modifier = Modifier.fillMaxWidth().drawWithContent {
                                     drawContent()
                                     if (readOnly) {
@@ -410,13 +442,17 @@ internal class GlasmioPanel(
     }
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (onProbedDark != null) return false
-        if (actionOutsetPx > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            val radius = (minOf(width, height) - 2 * actionOutsetPx) / 2f
+        val down = event.actionMasked == android.view.MotionEvent.ACTION_DOWN
+        val progress = if (onAdd != null && down) pairedCollapse?.fraction ?: 0f else 0f
+        if (down && onAdd != null && (actionOutsetPx > 0 || progress > 0f)) {
+            val fullSize = minOf(width, height) - 2 * actionOutsetPx
+            val compactPx = compactSize.value * resources.displayMetrics.density
+            val radius = (fullSize + (minOf(fullSize.toFloat(), compactPx) - fullSize) * progress) / 2f
             if (radius <= 0f || kotlin.math.abs(event.x - width / 2f) >= radius ||
                 kotlin.math.abs(event.y - height / 2f) >= radius) return false
         }
         val outset = navigationOutsetPx
-        if (outset > 0 && event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+        if (outset > 0 && down &&
             (event.x < outset || event.x >= width - outset ||
                 event.y < outset || event.y >= height - outset)) return false
         return super.dispatchTouchEvent(event)

@@ -12,6 +12,7 @@ internal object GlasmioActionInstaller {
     fun install(
         host: LiquidGlassHostLayout, page: ViewGroup, standard: View,
         iconColor: Int? = null, actionDrawOutsetPx: Int = 0,
+        collapsePage: ViewGroup? = null,
     ) {
         var ancestor: View? = host
         while (ancestor != null) {
@@ -43,7 +44,8 @@ internal object GlasmioActionInstaller {
             } else if (!failed && host.isShown && page.isShown && host.width > 0 && host.height > 0) {
                 try {
                     val button = panel ?: GlasmioPanel(host.context, page, host.isDark(), {}, ::fail,
-                        Runnable { standard.performClick() }, iconColor, actionDrawOutsetPx).also {
+                        Runnable { standard.performClick() }, iconColor, actionDrawOutsetPx,
+                        collapsePage = collapsePage).also {
                         panel = it
                         host.addView(it, FrameLayout.LayoutParams(-1, -1, android.view.Gravity.TOP or android.view.Gravity.LEFT).apply {
                             val margin = -actionDrawOutsetPx

@@ -39,13 +39,16 @@ public final class TabIconTint {
         View tintSource();
 
         default boolean preservesNativeColor() { return false; }
+
+        default boolean handlesOwnTint() { return false; }
     }
 
     static boolean update(View owner, View selected) {
         HostApp app = LiquidGlassModule.app();
         if (app == HostApp.BILIBILI || app == HostApp.TWITTER) return false;
         int color = GlassConfig.selectedIconColor(0);
-        if (color == 0 || !GlassConfig.enabled || selected == null || preservesNativeColor(selected)) {
+        if (color == 0 || !GlassConfig.enabled || selected == null || preservesNativeColor(selected)
+                || (selected instanceof Source adapter && adapter.handlesOwnTint())) {
             return clear(owner);
         }
         TabIconTint binding = BINDINGS.computeIfAbsent(owner, ignored -> new TabIconTint());

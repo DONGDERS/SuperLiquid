@@ -268,7 +268,7 @@ public final class GlassConfig {
         qqMusicPlayerLiftDp = DEFAULT_QQMUSIC_PLAYER_LIFT_DP;
         qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
         neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
-        spotifyPlayerLiftDp = 0;
+        spotifyPlayerLiftDp = ConfigDefaults.SPOTIFY_PLAYER_LIFT_DP;
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
         twitterGrokLiftDp = 0;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
@@ -366,7 +366,7 @@ public final class GlassConfig {
             neteasePlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), DEFAULT_NETEASE_PLAYER_LIFT_DP));
         }
         if ("spotify".equals(keyPrefix)) {
-            spotifyPlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), 0));
+            spotifyPlayerLiftDp = Math.max(0, p.optInt(k("player_lift_dp"), ConfigDefaults.SPOTIFY_PLAYER_LIFT_DP));
         }
         if ("twitter".equals(keyPrefix)) {
             twitterGrokLiftDp = Math.max(0, p.optInt(k("grok_lift_dp"), 0));

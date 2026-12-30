@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 public final class ConfigDefaults {
     public static final float GLASS_CLARITY = 50f;
+    public static final int SPOTIFY_PLAYER_LIFT_DP = 7;
 
     public static float normalizeClarity(float percent) {
         return Float.isFinite(percent) ? Math.max(0f, Math.min(100f, percent)) : GLASS_CLARITY;
@@ -27,7 +28,7 @@ public final class ConfigDefaults {
 
     public static float width(String key) {
         return switch (key) {
-            case "qq" -> 0.9f;
+            case "qq", "spotify" -> 0.9f;
             case "youtube" -> 0.8f;
             case "heybox" -> 0.75f;
             case "xhs", "idlefish" -> 0.7f;
@@ -39,6 +40,7 @@ public final class ConfigDefaults {
         return switch (key) {
             case "qq" -> 1.3f;
             case "bili", "heybox" -> 0.8f;
+            case "spotify" -> 0.93f;
             default -> 1f;
         };
     }
@@ -48,6 +50,7 @@ public final class ConfigDefaults {
             case "bili" -> -13;
             case "heybox" -> -26;
             case "youtube" -> 9;
+            case "spotify" -> 10;
             default -> 0;
         };
     }
@@ -60,6 +63,7 @@ public final class ConfigDefaults {
         return switch (key) {
             case "bili" -> 0.95f;
             case "youtube" -> 1.25f;
+            case "spotify" -> 1.15f;
             default -> 1f;
         };
     }
@@ -95,9 +99,10 @@ public final class ConfigDefaults {
                 defaults.put(key + "_pub_side_dp", 16);
             }
             for (String key : new String[] {"kugou_player", "qqmusic_player", "qqmusic_video", "netease_player",
-                    "railway_notice", "twitter_grok", "spotify_player"}) {
+                    "railway_notice", "twitter_grok"}) {
                 defaults.put(key + "_lift_dp", 0);
             }
+            defaults.put("spotify_player_lift_dp", SPOTIFY_PLAYER_LIFT_DP);
             return defaults;
         } catch (JSONException failure) {
             throw new IllegalStateException(failure);

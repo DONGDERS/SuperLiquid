@@ -2,10 +2,13 @@ package io.github.liuran001.mmliquidglass
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -31,6 +34,7 @@ internal object YoutubeHomeBar {
     private const val KEY = "youtube"
     private const val GUARD_MS = 250L
     private const val DRAW_TIMEOUT_MS = 2000L
+    private const val ARTWORK_RETRY_MS = 100L
     private val createLabels = setOf("创作", "創作", "创建", "建立", "Create", "＋", "+")
     private val homeLabels = setOf("Home", "首页", "首頁", "主頁", "主页")
     private val shortsLabels = setOf("Shorts", "短视频", "短影片")
@@ -106,6 +110,10 @@ internal object YoutubeHomeBar {
         private var standardActionFilter: Pair<Int, PorterDuffColorFilter>? = null
         private var extremeAction: GlasmioPanel? = null
         private var copies = emptyList<IconTab>()
+        private val tabArtwork = mutableMapOf<String, Bitmap>()
+        private val pendingArtwork = mutableSetOf<String>()
+        private var artworkPage: String? = null
+        private var artworkRetryAt = 0L
         private var tabItems = emptyList<GlasmioTabItem<View>>()
         private var selected: Cell? = null
         private var extreme = false
@@ -161,10 +169,15 @@ internal object YoutubeHomeBar {
                 container.width <= 0 || container.height <= 0 || container.alpha <= 0f) return null
             val nativeRow = pivot.getChildAt(0) as? LinearLayout ?: return null
             if (nativeRow.visibility != View.VISIBLE) return null
-            val cells = nativeRow.children().filter { it.visibility == View.VISIBLE && it.isClickable }.map { cell ->
+            val previous = dock?.takeIf { it.container === container && it.pivot === pivot }
+            val cells = nativeRow.children().mapNotNull { cell ->
+                val retained = previous?.tabs?.firstOrNull { it.view === cell }
+                    ?: previous?.action?.takeIf { it.view === cell }
+                if (retained == null && (cell.visibility != View.VISIBLE || !cell.isClickable)) return@mapNotNull null
                 val glyph = cell.findViewById<ImageView>(iconId)?.takeIf { it.visibility == View.VISIBLE }
-                    ?: if (avatarId == 0) null else cell.findViewById<ImageView>(avatarId)
-                if (glyph == null || glyph.width <= 0 || glyph.height <= 0) return null
+                    ?: (if (avatarId == 0) null else cell.findViewById<ImageView>(avatarId)?.takeIf { it.visibility == View.VISIBLE })
+                    ?: retained?.icon ?: return null
+                if (retained == null && (glyph.width <= 0 || glyph.height <= 0)) return null
                 Cell(cell, glyph, avatarId != 0 && glyph.id == avatarId)
             }
             val action = cells.singleOrNull { slot ->
@@ -226,6 +239,7 @@ internal object YoutubeHomeBar {
             }
             selected = target.tabs.singleOrNull { it.view.isSelected || it.icon.isSelected } ?: selected
             val active = selected ?: return
+            refreshArtwork(target, known.keys, active, nativeDock == target, now)
             if (mount != null && extreme != GlassConfig.extremePerformance) clearRenderer("mode_changed")
             if (now < retryAt) return
             extreme = GlassConfig.extremePerformance
@@ -244,10 +258,10 @@ internal object YoutubeHomeBar {
                 val index = known.keys.indexOf(key)
                 val cell = target.tabs[index]
                 if (hasConfig && !known.locked[index] && key in hidden && cell != active) null
-                else cell to if (hasConfig) GlassConfig.tabLabel(key, known.labels[index]) else known.labels[index]
+                else Triple(key, cell, if (hasConfig) GlassConfig.tabLabel(key, known.labels[index]) else known.labels[index])
             }
-            if (copies.map { it.cell to it.label } != next) {
-                copies = next.map { (cell, label) -> IconTab(cell, label, ::forward) }
+            if (copies.map { Triple(it.key, it.cell, it.label) } != next) {
+                copies = next.map { (key, cell, label) -> IconTab(key, cell, label, ::forward) }
                 tabItems = copies.map { GlasmioTabItem<View>(it, it.label, SfSymbol.House, it.label) }
                 row?.let { strip ->
                     strip.removeAllViews()
@@ -255,21 +269,19 @@ internal object YoutubeHomeBar {
                     standard?.onTabsChanged()
                 }
             }
+            var artworkChanged = false
             copies.forEach { copy ->
                 val picked = copy.cell == active
-                if (copy.isSelected != picked) { copy.isSelected = picked; copy.invalidate() }
+                artworkChanged = copy.updateArtwork(tabArtwork[copy.key], picked) || artworkChanged
                 copy.isEnabled = copy.cell.view.isEnabled
-                if (copy.cell.icon.isDirty || copy.cell.icon.drawable !== copy.artwork) {
-                    copy.artwork = copy.cell.icon.drawable
-                    copy.invalidate()
-                    extremeNav?.refreshTabContent()
-                }
             }
+            if (artworkChanged) extremeNav?.refreshTabContent()
             updateShortsBackdrop(shortsRoot)
             extremeNav?.setNativeCompact(browse != null && homeCompact)
             layout(geometry, active, dark || shortsBackdrop)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
-            if (ready()) {
+            val iconsReady = copies.isNotEmpty() && copies.all { it.key in tabArtwork }
+            if ((takenOver || iconsReady) && rendererReady()) {
                 if (target.container.visibility != View.GONE || homeMetrics == null) hideNative(target.container)
                 if (nativeMetrics != null && browse != null && homeMetrics == null) {
                     homeFootprint = HomeFootprint(browse, root.width, root.height, bottomInset, nativeMetrics)
@@ -278,7 +290,30 @@ internal object YoutubeHomeBar {
                 val actionTop = BottomClearance.edge(root, geometry.action.top)
                 shortsLayout.sync(target.page, shorts, target.container, navTop?.let { minOf(it, actionTop) })
             } else if (now >= deadline && !takenOver) {
-                error("navigation and create button did not both draw")
+                error(if (iconsReady) "navigation and create button did not both draw" else "native tab artwork unavailable")
+            }
+        }
+
+        private fun refreshArtwork(target: Dock, keys: List<String>, active: Cell, nativeReady: Boolean, now: Long) {
+            val index = target.tabs.indexOf(active)
+            if (index < 0) return
+            val pageKey = keys[index]
+            if (artworkPage != pageKey) {
+                artworkPage = pageKey
+                pendingArtwork.clear()
+                pendingArtwork.addAll(keys)
+                artworkRetryAt = 0L
+            }
+            if (!nativeReady || now < artworkRetryAt ||
+                (pendingArtwork.isEmpty() && keys.all(tabArtwork::containsKey))) return
+            artworkRetryAt = now + ARTWORK_RETRY_MS
+            keys.forEachIndexed { tabIndex, key ->
+                if (key !in pendingArtwork && key in tabArtwork) return@forEachIndexed
+                val cell = target.tabs[tabIndex]
+                if (cell.view.visibility != View.VISIBLE) return@forEachIndexed
+                val snapshot = captureIcon(cell.icon) ?: return@forEachIndexed
+                tabArtwork[key] = snapshot
+                pendingArtwork.remove(key)
             }
         }
 
@@ -292,7 +327,7 @@ internal object YoutubeHomeBar {
             if (target.page !== page || !target.page.isShown || !target.container.isAttachedToWindow ||
                 root.findViewById<View>(containerId) !== target.container || target.pivot.parent !== target.container) return false
             val nativeRow = target.pivot.getChildAt(0) as? LinearLayout ?: return false
-            return target.tabs.all { it.view.parent === nativeRow && it.icon.isAttachedToWindow } &&
+            return target.tabs.all { it.view.parent === nativeRow } &&
                 target.action.view.parent === nativeRow && target.action.icon.isAttachedToWindow
         }
 
@@ -598,7 +633,7 @@ internal object YoutubeHomeBar {
             if (lastGeometry.put(role, state) != state) trace("geometry role=$role phase=$phase $state")
         }
 
-        private fun ready(): Boolean = if (extreme) {
+        private fun rendererReady(): Boolean = if (extreme) {
             extremeNav?.hasDrawnNavigation == true && extremeAction?.hasDrawnAction == true
         } else {
             standard?.hasDrawn() == true && standardAction?.panel()?.hasDrawnGlass() == true
@@ -678,9 +713,44 @@ internal object YoutubeHomeBar {
         }
     }
 
-    private class IconTab(val cell: Cell, val label: String, click: (Cell) -> Unit) :
+    private fun captureIcon(icon: ImageView): Bitmap? {
+        val drawable = icon.drawable ?: return null
+        if (icon.visibility != View.VISIBLE || icon.alpha <= 0f || icon.width <= 0 || icon.height <= 0) return null
+        val bitmap = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
+        bitmap.density = Bitmap.DENSITY_NONE
+        try {
+            icon.draw(Canvas(bitmap))
+        } catch (_: RuntimeException) {
+            val source = drawable as? BitmapDrawable
+            val pixels = source?.bitmap?.takeIf { it.config == Bitmap.Config.HARDWARE }
+                ?.copy(Bitmap.Config.ARGB_8888, false)
+            if (source == null || pixels == null) {
+                bitmap.recycle()
+                return null
+            }
+            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            val canvas = Canvas(bitmap)
+            canvas.translate(icon.paddingLeft.toFloat(), icon.paddingTop.toFloat())
+            canvas.concat(icon.imageMatrix)
+            BitmapDrawable(icon.resources, pixels).apply {
+                bounds = source.bounds
+                alpha = source.alpha
+                colorFilter = source.colorFilter
+            }.draw(canvas)
+            pixels.recycle()
+        }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        if (pixels.any { it ushr 24 != 0 }) return bitmap
+        bitmap.recycle()
+        return null
+    }
+
+    private class IconTab(val key: String, val cell: Cell, val label: String, click: (Cell) -> Unit) :
         View(cell.view.context), TabIconTint.Source {
-        var artwork = cell.icon.drawable
+        private var artwork: Bitmap? = null
+        private var tint = 0
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         init {
             contentDescription = label
@@ -691,22 +761,38 @@ internal object YoutubeHomeBar {
 
         override fun preservesNativeColor(): Boolean = cell.avatar
 
+        override fun handlesOwnTint(): Boolean = true
+
+        fun updateArtwork(snapshot: Bitmap?, picked: Boolean): Boolean {
+            val color = if (picked && !cell.avatar) GlassConfig.selectedIconColor(0) else 0
+            if (artwork === snapshot && isSelected == picked && tint == color) return false
+            val filterChanged = artwork !== snapshot || tint != color
+            artwork = snapshot
+            isSelected = picked
+            tint = color
+            if (filterChanged) paint.colorFilter = if (color != 0 && snapshot != null)
+                TabIconTint.artworkFilter(BitmapDrawable(resources, snapshot), resources, color) else null
+            invalidate()
+            return true
+        }
+
         fun measureIcon() {
-            val icon = cell.icon
-            if (width == icon.width && height == icon.height) return
-            measure(MeasureSpec.makeMeasureSpec(icon.width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(icon.height, MeasureSpec.EXACTLY))
-            layout(0, 0, icon.width, icon.height)
+            val iconWidth = artwork?.width ?: cell.icon.width
+            val iconHeight = artwork?.height ?: cell.icon.height
+            if (width == iconWidth && height == iconHeight) return
+            measure(MeasureSpec.makeMeasureSpec(iconWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(iconHeight, MeasureSpec.EXACTLY))
+            layout(0, 0, iconWidth, iconHeight)
         }
 
         override fun onDraw(canvas: Canvas) {
-            val icon = cell.icon
+            val icon = artwork ?: return
             val scale = minOf(1f, width.toFloat() / icon.width, height.toFloat() / icon.height)
             val save = canvas.save()
             try {
                 canvas.translate((width - icon.width * scale) / 2f, (height - icon.height * scale) / 2f)
                 canvas.scale(scale, scale)
-                icon.draw(canvas)
+                canvas.drawBitmap(icon, 0f, 0f, paint)
             } finally {
                 canvas.restoreToCount(save)
             }
