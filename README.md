@@ -11,15 +11,15 @@ LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替
 
 ## 支持的 App
 
-| App | 包名 | 本机版本（versionCode） | 类型 |
+| App | 包名 | 本机版本（versionCode） | 底&#8288;栏&#8288;玻&#8288;璃&#8288;类&#8288;型 |
 |---|---|---|---|
 | 微信 | `com.tencent.mm` | 8.0.80 (3220) | 标准玻璃 |
 | QQ | `com.tencent.mobileqq` | 9.2.10 (11310) | 标准玻璃 |
 | Bilibili | `tv.danmaku.bili` | 9.22.0 (9220300) | 左右双玻璃 |
 | 小黑盒 | `com.max.xiaoheihe` | 1.3.404 (1159) | 左右双玻璃 |
 | 酷狗音乐 | `com.kugou.android` | 20.9.2 (20929) | 标准玻璃 |
-| QQ 音乐 | `com.tencent.qqmusic` | 21.0.5.8 (7758) | 底栏和迷你播放器玻璃 |
-| 网易云音乐 | `com.netease.cloudmusic` | 9.6.40 (9006040) | 底栏和迷你播放器玻璃 |
+| QQ 音乐 | `com.tencent.qqmusic` | 21.0.5.8 (7758) | 标准玻璃<br>迷你播放器 |
+| 网易云音乐 | `com.netease.cloudmusic` | 9.6.40 (9006040) | 标准玻璃<br>迷你播放器 |
 | 淘宝 | `com.taobao.taobao` | 10.70.1 (870) | 标准玻璃 |
 | 拼多多 | `com.xunmeng.pinduoduo` | 8.34.0 (83400) | 标准玻璃 |
 | 铁路 12306 | `com.MobileTicket` | 5.9.6.8 (280) | 标准玻璃 |
@@ -29,9 +29,11 @@ LSPosed 模块（libxposed API 版本 102），在支持的应用中把底栏替
 | 闲鱼 | `com.taobao.idlefish` | 7.27.90 (516) | 左右双玻璃 |
 | X | `com.twitter.android` | 12.54.3-prod.01 (312543001) | 左右双玻璃 |
 | YouTube | `com.google.android.youtube` | 21.51.370 (1561325216) | 左右双玻璃 |
-| Spotify | `com.spotify.music` | 9.2.4.2659 (148916405) | 左右双玻璃和迷你播放器玻璃 |
+| Spotify | `com.spotify.music` | 9.2.4.2659 (148916405) | 左右双玻璃<br>迷你播放器 |
 
-类型说明：标准玻璃为整条底栏；左右双玻璃把底栏和加号按钮分成两块分别渲染；底栏和迷你播放器玻璃在底栏之外还覆盖宿主的迷你播放器。
+- 标准玻璃：整条底栏为一块玻璃。
+- 左右双玻璃：底栏和加号按钮分别渲染为两块玻璃。
+- 迷你播放器：在底栏之外为宿主的迷你播放器添加玻璃。
 
 ## 使用配置
 
