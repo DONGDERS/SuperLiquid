@@ -48,6 +48,8 @@ public final class GlassConfig {
     static volatile int blurRadius = 3;
     /** Whole-tab-bar scale (height+width+glyphs), applied to the host view. */
     static volatile float pillScale = 1f;
+    static volatile int capsuleSizePercent;
+    static volatile TabItemSizes tabItemSizes = TabItemSizes.DEFAULT;
     /** Multiplier over the built-in glass tint alphas (0.2 – 2.0). */
     static volatile float tintStrength = 1f;
     static volatile float clarity = ConfigDefaults.GLASS_CLARITY;
@@ -107,6 +109,8 @@ public final class GlassConfig {
     static volatile int qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
     static volatile int neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
     static volatile int spotifyPlayerLiftDp;
+    static volatile int douyinVideoLiftDp;
+    static volatile int taobaoBannerLiftDp = ConfigDefaults.TAOBAO_BANNER_LIFT_DP;
 
     private static volatile String keyPrefix = "";
     private static volatile boolean moduleLayerRead = false;
@@ -205,6 +209,7 @@ public final class GlassConfig {
         if (params.equals(lastParams)) return false;
         lastParams = params;
         resetValues();
+        if (!isExtreme(config)) apply(StandardGlassPreset.snapshot());
         apply(config);
         applyMode(config);
         HostApp app = HostApp.forPackage(hostPackage);
@@ -224,6 +229,7 @@ public final class GlassConfig {
         if (HostApp.TWITTER.pkg.equals(pkg)) return "twitter";
         if (HostApp.YOUTUBE.pkg.equals(pkg)) return "youtube";
         if (HostApp.SPOTIFY.pkg.equals(pkg)) return "spotify";
+        if (HostApp.DOUYIN.pkg.equals(pkg)) return "douyin";
         if (HostApp.WECHAT.pkg.equals(pkg)) return "mm";
         if (HostApp.QQ.pkg.equals(pkg)) return "qq";
         if (HostApp.HEYBOX.pkg.equals(pkg)) return "heybox";
@@ -254,6 +260,11 @@ public final class GlassConfig {
         lastParams = null;
         resetValues();
         if (applySnapshot(readRemoteFile(), true)) return;
+        if (!extremePerformance) {
+            JSONObject preset = StandardGlassPreset.snapshot();
+            apply(preset);
+            applyMode(preset);
+        }
         HostApp app = HostApp.forPackage(pkg);
         if (app != null) app.widthScale = widthScale;
     }
@@ -261,7 +272,8 @@ public final class GlassConfig {
     private static void resetValues() {
         // Reset to per-app defaults before layering, so a prefix switch in a
         // long-lived process cannot inherit another app's values.
-        extremePerformance = true;
+        extremePerformance = ConfigDefaults.isExtremePerformance(
+                ConfigDefaults.appPerformance(keyPrefix), ConfigDefaults.PERFORMANCE);
         collapseOnScroll = false;
         selectedIconColor = 0;
         kugouPlayerLiftDp = DEFAULT_KUGOU_PLAYER_LIFT_DP;
@@ -269,6 +281,8 @@ public final class GlassConfig {
         qqMusicVideoLiftDp = DEFAULT_QQMUSIC_VIDEO_LIFT_DP;
         neteasePlayerLiftDp = DEFAULT_NETEASE_PLAYER_LIFT_DP;
         spotifyPlayerLiftDp = ConfigDefaults.SPOTIFY_PLAYER_LIFT_DP;
+        douyinVideoLiftDp = ConfigDefaults.DOUYIN_VIDEO_LIFT_DP;
+        taobaoBannerLiftDp = ConfigDefaults.TAOBAO_BANNER_LIFT_DP;
         railwayNoticeLiftDp = DEFAULT_RAILWAY_NOTICE_LIFT_DP;
         twitterGrokLiftDp = 0;
         barOffsetDp = RailwayHomeBar.KEY.equals(keyPrefix) ? DEFAULT_RAILWAY_OFFSET_DP : 12;
@@ -281,6 +295,8 @@ public final class GlassConfig {
         // prefix switch in a long-lived process, contradicting the contract
         // stated above (and the comment claiming a complete reset).
         pillScale = ConfigDefaults.scale(keyPrefix);
+        capsuleSizePercent = 0;
+        tabItemSizes = TabItemSizes.DEFAULT;
         saturationBoost = 1f;
         glossStrength = 1f;
         borderWidthScale = 1f;
@@ -289,8 +305,8 @@ public final class GlassConfig {
         tabCatalogToken = "";
         tabLabels = new org.json.JSONObject();
         pubScale = ConfigDefaults.publishScale(keyPrefix);
-        pubBottomDp = DEFAULT_PUB_BOTTOM_DP;
-        pubSideDp = DEFAULT_PUB_SIDE_DP;
+        pubBottomDp = ConfigDefaults.publishBottom(keyPrefix);
+        pubSideDp = ConfigDefaults.publishSide(keyPrefix);
         biliPublishFallback = "bilibili://uper/center_plus";
         moduleLayerRead = false;
 
@@ -319,16 +335,18 @@ public final class GlassConfig {
         }
     }
 
+    private static boolean isExtreme(JSONObject config) {
+        String appMode = config.optString(k("performance"), ConfigDefaults.appPerformance(keyPrefix));
+        String globalMode = config.optString("performance_mode", ConfigDefaults.PERFORMANCE);
+        return ConfigDefaults.isExtremePerformance(appMode, globalMode);
+    }
+
     private static void applyMode(JSONObject config) {
         selectedIconColor = config.optInt(k("selected_icon_color"), 0);
         if (selectedIconColor == 0) selectedIconColor = config.optInt("selected_icon_color", 0);
-        String appMode = config.optString(k("performance"), "follow");
+        String appMode = config.optString(k("performance"), ConfigDefaults.appPerformance(keyPrefix));
         String globalMode = config.optString("performance_mode", ConfigDefaults.PERFORMANCE);
-        extremePerformance = switch (appMode) {
-            case "standard" -> false;
-            case "extreme" -> true;
-            default -> "extreme".equals(globalMode);
-        };
+        extremePerformance = isExtreme(config);
         collapseOnScroll = extremePerformance && ConfigDefaults.supportsScrollCollapse(keyPrefix)
                 && config.optBoolean(k("collapse_on_scroll"), false);
         LiquidGlassModule.log(android.util.Log.INFO, "glass mode: app=" + keyPrefix
@@ -346,9 +364,15 @@ public final class GlassConfig {
         barOffsetXDp = p.optInt(k("offsetx_dp"), barOffsetXDp);
         widthScale = (float) p.optDouble(k("width_scale"), widthScale);
         pillScale = (float) p.optDouble(k("pill_scale"), pillScale);
+        capsuleSizePercent = ConfigDefaults.normalizeSizePercent(
+                p.optInt(k("capsule_size_percent"), capsuleSizePercent));
+        tabItemSizes = TabItemSizes.of(
+                p.optInt(k("item_size_percent"), tabItemSizes.item()),
+                p.optInt(k("item_icon_size_percent"), tabItemSizes.icon()),
+                p.optInt(k("item_text_size_percent"), tabItemSizes.text()));
         blurRadius = p.optInt(k("blur"), blurRadius);
         tintStrength = (float) p.optDouble(k("tint"), tintStrength);
-        clarity = ConfigDefaults.normalizeClarity((float) p.optDouble(k("clarity"), ConfigDefaults.clarity(keyPrefix)));
+        clarity = ConfigDefaults.normalizeClarity((float) p.optDouble(k("clarity"), clarity));
         saturationBoost = (float) p.optDouble(k("saturation"), saturationBoost);
         glossStrength = (float) p.optDouble(k("gloss"), glossStrength);
         borderWidthScale = (float) p.optDouble(k("border"), borderWidthScale);
@@ -371,8 +395,15 @@ public final class GlassConfig {
         if ("twitter".equals(keyPrefix)) {
             twitterGrokLiftDp = Math.max(0, p.optInt(k("grok_lift_dp"), 0));
         }
-        if ("bili".equals(keyPrefix) || "heybox".equals(keyPrefix) || "xhs".equals(keyPrefix)
-                || "idlefish".equals(keyPrefix) || "youtube".equals(keyPrefix) || "spotify".equals(keyPrefix)) {
+        if ("douyin".equals(keyPrefix)) {
+            douyinVideoLiftDp = Math.max(0, p.optInt(
+                    k("video_lift_dp"), ConfigDefaults.DOUYIN_VIDEO_LIFT_DP));
+        }
+        if ("taobao".equals(keyPrefix)) {
+            taobaoBannerLiftDp = ConfigDefaults.normalizeTaobaoBannerLiftDp(
+                    p.optInt(k("banner_lift_dp"), ConfigDefaults.TAOBAO_BANNER_LIFT_DP));
+        }
+        if (ConfigDefaults.hasPublishGlass(keyPrefix)) {
             pubScale = (float) p.optDouble(k("pub_scale"), pubScale);
             pubBottomDp = p.optInt(k("pub_bottom_dp"), pubBottomDp);
             pubSideDp = p.optInt(k("pub_side_dp"), pubSideDp);

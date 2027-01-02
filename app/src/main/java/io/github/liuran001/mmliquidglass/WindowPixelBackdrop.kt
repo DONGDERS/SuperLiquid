@@ -20,6 +20,7 @@ internal class WindowPixelBackdrop(
     private val window: Window,
     private val extreme: Boolean,
     private val onFrame: () -> Unit,
+    private val hostLabel: String = "X",
 ) : Backdrop.PixelSource {
     private companion object {
         const val FRAME_MAX_AGE_MS = 1000L
@@ -274,7 +275,7 @@ internal class WindowPixelBackdrop(
                     handler.removeCallbacks(expire)
                     if (!reported || lastError != null) {
                         reported = true
-                        LiquidGlassModule.log(Log.INFO, "X window pixels ready: " + bitmap.width + "x" + bitmap.height +
+                        LiquidGlassModule.log(Log.INFO, "$hostLabel window pixels ready: " + bitmap.width + "x" + bitmap.height +
                             " source=" + screen.width() + "x" + screen.height() + " pacing=host_commit")
                     }
                     lastError = null
@@ -293,7 +294,7 @@ internal class WindowPixelBackdrop(
         timingAt(SystemClock.uptimeMillis()).failed++
         if (lastError != reason) {
             lastError = reason
-            LiquidGlassModule.log(Log.WARN, "X window PixelCopy failed: " + reason)
+            LiquidGlassModule.log(Log.WARN, "$hostLabel window PixelCopy failed: " + reason)
         }
     }
 
@@ -304,7 +305,7 @@ internal class WindowPixelBackdrop(
         val period = now - metrics.startedAt
         val interval = if (flush) FRAME_MAX_AGE_MS else TIMING_LOG_INTERVAL_MS
         if (period < interval) return
-        LiquidGlassModule.log(Log.INFO, "X window PixelCopy timing mode=" + (if (extreme) "extreme" else "standard") +
+        LiquidGlassModule.log(Log.INFO, "$hostLabel window PixelCopy timing mode=" + (if (extreme) "extreme" else "standard") +
             " windowMs=" + period + " displayHz=" + decor.display?.refreshRate +
             " requests=" + metrics.requests + " geometryRequests=" + metrics.geometryRequests +
             " regionShrinks=" + metrics.regionShrinks +
@@ -319,7 +320,7 @@ internal class WindowPixelBackdrop(
 
     private fun tracePoint(stage: String, sample: Int? = null) {
         if (!Trace.isEnabled()) return
-        Trace.beginSection(if (sample == null) "SuperLiquid X " + stage else "SuperLiquid X " + stage + " #" + sample)
+        Trace.beginSection(if (sample == null) "SuperLiquid $hostLabel " + stage else "SuperLiquid $hostLabel " + stage + " #" + sample)
         Trace.endSection()
     }
 

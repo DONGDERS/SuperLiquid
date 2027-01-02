@@ -436,7 +436,8 @@ internal object NeteaseHomeBar {
                 canvas.scale(scale, scale)
                 canvas.clipRect(0, top, frame.width, bottom)
                 if (hasTitle) canvas.clipOutRect(titleBounds)
-                frame.draw(canvas)
+                val sizes = GlassConfig.tabItemSizes
+                TabItemDisplay.drawSource(canvas, frame, TabItemSizes.of(0, sizes.icon(), 0))
             } finally { canvas.restoreToCount(save) }
             if (!hasTitle) return
             val textSave = canvas.save()
@@ -445,7 +446,7 @@ internal object NeteaseHomeBar {
                 canvas.translate(left + titleBounds.exactCenterX() * scale - title.width / 2f,
                     (y + titleBounds.exactCenterY() * scale - title.height / 2f)
                         .coerceIn(0f, (height - title.height).coerceAtLeast(0f)))
-                title.draw(canvas)
+                TabItemDisplay.drawPart(canvas, title, GlassConfig.tabItemSizes.textScale())
             } finally { canvas.restoreToCount(textSave) }
         }
     }

@@ -191,7 +191,11 @@ final class HostApp {
             "com.spotify.music", "com.spotify.music.SpotifyMainActivity",
             new String[0], new String[0], "", new String[0], new String[0],
             false, "com.spotify.");
-    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER, YOUTUBE, SPOTIFY};
+    static final HostApp DOUYIN = new HostApp(
+            "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.main.MainActivity",
+            new String[0], new String[0], "", new String[0], new String[0],
+            false, "com.ss.android.ugc.aweme.");
+    private static final HostApp[] ALL = {WECHAT, QQ, BILIBILI, HEYBOX, KUGOU, QQMUSIC, NETEASE, PINDUODUO, TAOBAO, ALIPAY, RAILWAY, XHS, IDLEFISH, STEAM, TWITTER, YOUTUBE, SPOTIFY, DOUYIN};
 
     static {
         XHS.accentOverride = XhsHomeBar.THEME_ACCENT;
@@ -205,6 +209,7 @@ final class HostApp {
         STEAM.allowShapeFallback = false;
         YOUTUBE.allowShapeFallback = false;
         SPOTIFY.allowShapeFallback = false;
+        DOUYIN.allowShapeFallback = false;
         SPOTIFY.accentOverride = 0xFFFFFFFF;
         TAOBAO.allowShapeFallback = false;
         // Bilibili is full of tab-shaped rows (feed tabs, channel strips), so

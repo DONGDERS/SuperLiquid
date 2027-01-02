@@ -11,10 +11,11 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import kotlin.math.ceil
 
-internal class TwitterGlassOverlay(
+internal class HostGlassOverlay(
     activity: Activity,
     private val host: FrameLayout,
     private val interactive: () -> Boolean,
+    private val hostLabel: String,
 ) {
     private val windows = activity.windowManager
     private val hostPosition = IntArray(2)
@@ -52,7 +53,7 @@ internal class TwitterGlassOverlay(
         token = host.windowToken
         setFitInsetsTypes(0)
         softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-        setTitle("SuperLiquid X glass")
+        setTitle("SuperLiquid $hostLabel glass")
     }
     private var attached = false
 
@@ -164,7 +165,7 @@ internal class TwitterGlassOverlay(
         try {
             windows.removeViewImmediate(viewport)
         } catch (error: IllegalArgumentException) {
-            LiquidGlassModule.log(Log.WARN, "X glass window already removed: " + error.javaClass.simpleName)
+            LiquidGlassModule.log(Log.WARN, "$hostLabel glass window already removed: " + error.javaClass.simpleName)
         }
     }
 }

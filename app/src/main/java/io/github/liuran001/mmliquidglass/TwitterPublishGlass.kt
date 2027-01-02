@@ -323,7 +323,7 @@ internal object TwitterPublishGlass {
         }
     }
 
-    class Binding(private val root: FrameLayout, private val window: TwitterGlassOverlay, private val page: ViewGroup,
+    class Binding(private val root: FrameLayout, private val window: HostGlassOverlay, private val page: ViewGroup,
         private val action: Action, night: Boolean, private val extreme: Boolean) {
         private val overlay = window.content
         private val origin = IntArray(2)
@@ -407,8 +407,9 @@ internal object TwitterPublishGlass {
                     return
                 }
                 missingLogged = false
-                val (candidate, bounds) = target
-                if (!window.coversHostBounds(bounds)) {
+                val (candidate, nativeBounds) = target
+                val bounds = if (action == Action.POST) publishBounds(nativeBounds, density) else nativeBounds
+                if (!window.coversHostBounds(nativeBounds) || !window.coversHostBounds(bounds)) {
                     release()
                     return
                 }
@@ -416,6 +417,7 @@ internal object TwitterPublishGlass {
                 val layer = mount ?: createLayer(candidate).also { mount = it }
                 val outset = if (extreme) PublishGlassButton.dragOutset(root.context, minOf(bounds.width(), bounds.height()))
                     else checkNotNull(standard).host().shadowPad()
+                panel?.updateActionOutset(outset)
                 val width = bounds.width() + 2 * outset
                 val height = bounds.height() + 2 * outset
                 val left = bounds.left - outset
@@ -468,6 +470,17 @@ internal object TwitterPublishGlass {
             } catch (error: Throwable) {
                 fail("update failed", error)
             }
+        }
+
+        private fun publishBounds(bounds: Rect, density: Float): Rect {
+            val scale = GlassConfig.pubScale.takeIf { it.isFinite() }?.coerceIn(0.5f, 2f) ?: 1f
+            val width = (bounds.width() * scale).roundToInt().coerceIn(1, root.width)
+            val height = (bounds.height() * scale).roundToInt().coerceIn(1, root.height)
+            val right = (bounds.right - (GlassConfig.pubSideDp.coerceIn(0, 64) * density).roundToInt())
+                .coerceIn(width, root.width)
+            val bottom = (bounds.bottom - (GlassConfig.pubBottomDp.coerceIn(0, 48) * density).roundToInt())
+                .coerceIn(height, root.height)
+            return Rect(right - width, bottom - height, right, bottom)
         }
 
         private fun createLayer(candidate: Slot): FrameLayout {

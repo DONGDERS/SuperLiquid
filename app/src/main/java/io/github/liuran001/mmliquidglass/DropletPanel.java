@@ -286,6 +286,12 @@ final class DropletPanel extends View {
                 || tab.getWidth() <= 0 || tab.getHeight() <= 0) {
             return;
         }
+        if (LiquidGlassModule.app() == HostApp.DOUYIN && tab instanceof TextView label) {
+            // Like XHS, record the laid-out glyphs directly into the moving lens.
+            // Keep Douyin's own per-tab colour rather than applying a generic accent layer.
+            if (!drawTextTab(c, label, label.getCurrentTextColor())) tab.draw(c);
+            return;
+        }
         if (GlassConfig.selectedIconColor(0) != 0
                 || (tab instanceof TabIconTint.Source source && source.preservesNativeColor())) {
             tab.draw(c);

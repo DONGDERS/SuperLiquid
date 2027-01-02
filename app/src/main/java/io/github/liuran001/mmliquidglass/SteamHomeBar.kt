@@ -800,7 +800,8 @@ internal object SteamHomeBar {
                 canvas.scale(scale, scale)
                 val layer = if (appliedTint != 0)
                     canvas.saveLayer(0f, 0f, icon.width.toFloat(), icon.height.toFloat(), tintPaint) else canvas.save()
-                try { icon.draw(canvas) } finally { canvas.restoreToCount(layer) }
+                try { TabItemDisplay.drawPart(canvas, icon, GlassConfig.tabItemSizes.iconScale()) }
+                finally { canvas.restoreToCount(layer) }
             } finally { canvas.restoreToCount(save) }
         }
     }

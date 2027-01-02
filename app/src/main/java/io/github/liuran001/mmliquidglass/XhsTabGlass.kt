@@ -80,9 +80,11 @@ internal class XhsTabGlass(
                 ?: description?.substringBefore('，') ?: RuntimeTabCatalog.label(cell)
             GlasmioTabItem(cell, label, SfSymbol.House, description ?: label)
         }
-        if (items != nextItems) {
+        val structureChanged = cells != next
+        val itemsChanged = items != nextItems
+        items = nextItems
+        if (structureChanged || (!idlefish && itemsChanged)) {
             cells = next.toList()
-            items = nextItems
             if (idlefish) {
                 artwork.keys.retainAll(cells.toSet())
                 cells.forEach { cell -> artwork.getOrPut(cell) { TabArtwork(cell) } }
@@ -107,6 +109,10 @@ internal class XhsTabGlass(
                     val source = cells[index]
                     val tab = strip.getChildAt(index)
                     val isSelected = source === selected
+                    if (tab is NativeTab && tab.contentDescription != items[index].contentDescription) {
+                        // Update metadata without tearing down the drag handoff.
+                        tab.contentDescription = items[index].contentDescription
+                    }
                     if (tab is NativeTab && (redrawAnimation || tab.isSelected != isSelected || source.isDirty)) {
                         tab.invalidate()
                     }
@@ -221,23 +227,26 @@ internal class XhsTabGlass(
             try {
                 canvas.translate((width - source.width * scale) / 2f, (height - source.height * scale) / 2f)
                 canvas.scale(scale, scale)
+                val sizes = GlassConfig.tabItemSizes
                 val animation = animation()
                 val drawable = animation?.drawable
                 if (source !is ViewGroup || animation == null || animation.width <= 0 || animation.height <= 0) {
-                    source.draw(canvas)
+                    TabItemDisplay.drawSource(canvas, source, sizes)
                     return
                 }
                 val staticIcon = if (iconId != 0) source.findViewById<View>(iconId) as? ImageView else null
                 if (staticIcon?.parent !== animation.parent) {
-                    source.draw(canvas)
+                    TabItemDisplay.drawSource(canvas, source, sizes)
                     return
                 }
                 iconBounds.set(0, 0, animation.width, animation.height)
                 source.offsetDescendantRectToMyCoords(animation, iconBounds)
                 val cellSave = canvas.save()
-                canvas.clipOutRect(iconBounds)
-                source.draw(canvas)
-                canvas.restoreToCount(cellSave)
+                try {
+                    canvas.clipOutRect(iconBounds)
+                    TabItemDisplay.drawSource(canvas, source, TabItemSizes.of(0, 0, sizes.text()))
+                } finally { canvas.restoreToCount(cellSave) }
+                TabItemDisplay.scaleAt(canvas, sizes.iconScale(), iconBounds.exactCenterX(), iconBounds.exactCenterY())
                 canvas.clipRect(iconBounds)
                 val frame = animationFrame?.takeIf { it.width == animation.width && it.height == animation.height }
                     ?: Bitmap.createBitmap(animation.width, animation.height, Bitmap.Config.ARGB_8888).also { animationFrame = it }
@@ -276,6 +285,8 @@ internal class XhsTabGlass(
     }
 
     private inner class TabLabel(private val source: View, label: String, description: String) : TextView(root.context) {
+        private val defaultTextSize = textSize
+
         init {
             text = label
             contentDescription = description
@@ -292,10 +303,9 @@ internal class XhsTabGlass(
             val color = if (isSelected) GlassConfig.selectedIconColor(accent)
             else native?.currentTextColor ?: if (night) 0xFFF2F2F2.toInt() else 0xFF222222.toInt()
             if (currentTextColor != color) setTextColor(color)
-            if (native != null) {
-                if (textSize != native.textSize) setTextSize(TypedValue.COMPLEX_UNIT_PX, native.textSize)
-                if (typeface !== native.typeface) typeface = native.typeface
-            }
+            val size = (native?.textSize ?: defaultTextSize) * GlassConfig.tabItemSizes.textOnlyScale()
+            if (size > 0f && textSize != size) setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            if (native != null && typeface !== native.typeface) typeface = native.typeface
         }
     }
 }

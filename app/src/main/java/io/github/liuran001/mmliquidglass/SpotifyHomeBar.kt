@@ -392,10 +392,13 @@ internal object SpotifyHomeBar {
             return Geometry(Rect(navLeft, navBottom - navHeight, navLeft + navWidth, navBottom), action)
         }
 
-        private fun drawable(name: String): Drawable {
-            val id = root.resources.getIdentifier(name, "drawable", HostApp.SPOTIFY.pkg)
-            check(id != 0) { "missing Spotify navigation artwork: $name" }
-            return root.resources.getDrawable(id, root.context.theme).mutate()
+        private fun drawable(role: Role, active: Boolean = false): Drawable {
+            val resources = root.resources
+            val names = role.artworkNames(active)
+            val id = checkNotNull(names.firstNotNullOfOrNull { name ->
+                resources.getIdentifier(name, "drawable", HostApp.SPOTIFY.pkg).takeIf { it != 0 }
+            }) { "missing Spotify navigation artwork: ${names.joinToString()}" }
+            return resources.getDrawable(id, root.context.theme).mutate()
         }
 
         private fun create(target: Dock, live: SpotifyNavSemantics.Snapshot) {
@@ -417,7 +420,7 @@ internal object SpotifyHomeBar {
             }
             mount = container
             root.addView(container, FrameLayout.LayoutParams(-1, -1))
-            val art = drawable(Role.CREATE.icon)
+            val art = drawable(Role.CREATE)
             val click = Runnable { forward(Role.CREATE) }
             if (extreme) {
                 val failed: (Throwable) -> Unit = { error -> root.post {
@@ -492,7 +495,7 @@ internal object SpotifyHomeBar {
                     val role = next[index].first
                     val active = role == selected
                     icon.isSelected = active
-                    icon.setImageDrawable(drawable(if (active) role.selectedIcon else role.icon))
+                    icon.setImageDrawable(drawable(role, active))
                     icon.imageTintList = ColorStateList.valueOf(if (active) color else 0xffb3b3b3.toInt())
                     val size = icon.drawable.intrinsicWidth.coerceAtLeast(1)
                     if (extreme) {

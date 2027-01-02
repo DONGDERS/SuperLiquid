@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import io.github.liuran001.mmliquidglass.ConfigDefaults
+import io.github.liuran001.mmliquidglass.TabItemSizes
 import io.github.liuran001.mmliquidglass.R
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
@@ -77,6 +78,8 @@ private data class Target(val key: String, val label: String, val pkg: String)
 private enum class GlobalGlassSection(val title: Int) {
     Appearance(R.string.apps_glass_params),
     Color(R.string.apps_bar_color),
+    Geometry(R.string.apps_bar_geometry),
+    ItemDisplay(R.string.apps_item_display),
     Collapse(R.string.apps_bar_collapse),
 }
 
@@ -98,9 +101,15 @@ private val TARGETS = listOf(
     Target("twitter", "X", "com.twitter.android"),
     Target("youtube", "YouTube", "com.google.android.youtube"),
     Target("spotify", "Spotify", "com.spotify.music"),
+    Target("douyin", "抖音", "com.ss.android.ugc.aweme"),
 )
 
 private data class AppIdentity(val installed: Boolean, val label: String?, val icon: ImageBitmap?)
+
+private val itemSizesSaver = listSaver<TabItemSizes, Int>(
+    save = { listOf(it.item(), it.icon(), it.text()) },
+    restore = { TabItemSizes.of(it[0], it[1], it[2]) },
+)
 
 private val opticsSaver = listSaver<Config.GlassOptics, Float>(
     save = { listOf(it.blur.toFloat(), it.tint, it.saturation, it.gloss, it.border, it.clarity) },
@@ -148,13 +157,20 @@ fun AppsScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var globalExpanded by rememberSaveable { mutableStateOf(false) }
-    var globalApplySection by rememberSaveable { mutableStateOf<GlobalGlassSection?>(null) }
+    val globalMode = Config.performanceMode
+    var globalApplySection by rememberSaveable(globalMode) { mutableStateOf<GlobalGlassSection?>(null) }
     val lastApplied = Config.globalOptics
     val lastAppliedColor = Config.globalSelectedIconColor
-    var globalDraft by rememberSaveable(lastApplied, stateSaver = opticsSaver) { mutableStateOf(lastApplied) }
-    var globalColorDraft by rememberSaveable(lastAppliedColor) { mutableStateOf(lastAppliedColor) }
+    var globalDraft by rememberSaveable(globalMode, lastApplied, stateSaver = opticsSaver) { mutableStateOf(lastApplied) }
+    var globalColorDraft by rememberSaveable(globalMode, lastAppliedColor) { mutableStateOf(lastAppliedColor) }
+    val lastCapsuleSize = Config.globalCapsuleSize
+    val lastItemSizes = Config.globalItemSizes
+    var capsuleDraft by rememberSaveable(globalMode, lastCapsuleSize) { mutableStateOf(lastCapsuleSize) }
+    var itemSizeDraft by rememberSaveable(globalMode, lastItemSizes, stateSaver = itemSizesSaver) {
+        mutableStateOf(lastItemSizes)
+    }
     val lastAppliedCollapse = Config.globalCollapseOnScroll
-    var globalCollapseDraft by rememberSaveable(lastAppliedCollapse) { mutableStateOf(lastAppliedCollapse) }
+    var globalCollapseDraft by rememberSaveable(globalMode, lastAppliedCollapse) { mutableStateOf(lastAppliedCollapse) }
     val liquid = LocalUiMode.current == UiMode.LiquidGlass
     val identities = rememberAppIdentities()
     AppConfigConfirmationDialog(
@@ -168,6 +184,8 @@ fun AppsScreen(
             when (globalApplySection) {
                 GlobalGlassSection.Appearance -> Config.applyGlobalOptics(globalDraft)
                 GlobalGlassSection.Color -> Config.applyGlobalColor(globalColorDraft)
+                GlobalGlassSection.Geometry -> Config.applyGlobalCapsuleSize(capsuleDraft)
+                GlobalGlassSection.ItemDisplay -> Config.applyGlobalItemSizes(itemSizeDraft)
                 GlobalGlassSection.Collapse -> Config.applyGlobalScrollCollapse(globalCollapseDraft)
                 null -> Unit
             }
@@ -209,7 +227,7 @@ fun AppsScreen(
             AppGlassControls(
                 checked = cfg.enabled,
                 onCheckedChange = { enabled ->
-                    Config.setApp(t.key, Config.appConfig(t.key).copy(enabled = enabled))
+                    Config.setAppEnabled(t.key, enabled)
                 },
             )
             val tabs = RuntimeTabs.snapshot(t.key)
@@ -222,33 +240,41 @@ fun AppsScreen(
                     }, subtitle = true,
                 )
             }
-            AppParams(
-                appKey = t.key,
-                cfg = cfg,
-                set = { Config.setApp(t.key, it) },
-                // The Heybox pill overruns its frame at a width of 1.0.
-                widthRange = if (t.key == "heybox") 0.2f..0.9f else 0.5f..1.2f,
-                offsetLabel = if (t.key == "netease") R.string.apps_netease_bar_lift else R.string.apps_bar_offset,
-                onEditTabs = {
-                    tabDialogKey = t.key
-                    tabDialogVisible = true
-                },
-            )
+            key(Config.effectiveMode(t.key)) {
+                AppParams(
+                    appKey = t.key,
+                    cfg = cfg,
+                    set = { Config.setApp(t.key, it) },
+                    // The Heybox pill overruns its frame at a width of 1.0.
+                    widthRange = if (t.key == "heybox") 0.2f..0.9f else 0.5f..1.2f,
+                    offsetLabel = if (t.key == "netease") R.string.apps_netease_bar_lift else R.string.apps_bar_offset,
+                    onEditTabs = {
+                        tabDialogKey = t.key
+                        tabDialogVisible = true
+                    },
+                )
+            }
         }
         }
     }
     val globalCard: @Composable () -> Unit = {
-        GlobalGlassParams(
-            optics = globalDraft,
-            selectedIconColor = globalColorDraft,
-            collapseOnScroll = globalCollapseDraft,
-            expanded = globalExpanded,
-            onToggle = { globalExpanded = !globalExpanded },
-            onChange = { globalDraft = it },
-            onColorChange = { globalColorDraft = it },
-            onCollapseChange = { globalCollapseDraft = it },
-            onApply = { globalApplySection = it },
-        )
+        key(globalMode) {
+            GlobalGlassParams(
+                optics = globalDraft,
+                selectedIconColor = globalColorDraft,
+                capsuleSize = capsuleDraft,
+                itemSizes = itemSizeDraft,
+                collapseOnScroll = globalCollapseDraft,
+                expanded = globalExpanded,
+                onToggle = { globalExpanded = !globalExpanded },
+                onChange = { globalDraft = it },
+                onColorChange = { globalColorDraft = it },
+                onCapsuleSizeChange = { capsuleDraft = it },
+                onItemSizesChange = { itemSizeDraft = it },
+                onCollapseChange = { globalCollapseDraft = it },
+                onApply = { globalApplySection = it },
+            )
+        }
     }
     val emptyResults: @Composable () -> Unit = {
         if (targets.isEmpty()) {
@@ -427,17 +453,29 @@ private fun ExpandableConfigCard(
 private fun GlobalGlassParams(
     optics: Config.GlassOptics,
     selectedIconColor: Int,
+    capsuleSize: Int,
+    itemSizes: TabItemSizes,
     collapseOnScroll: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
     onChange: (Config.GlassOptics) -> Unit,
     onColorChange: (Int) -> Unit,
+    onCapsuleSizeChange: (Int) -> Unit,
+    onItemSizesChange: (TabItemSizes) -> Unit,
     onCollapseChange: (Boolean) -> Unit,
     onApply: (GlobalGlassSection) -> Unit,
 ) {
     val title = stringResourceCompat(R.string.apps_global_params)
     val summary = stringResourceCompat(R.string.apps_global_params_summary)
     ExpandableConfigCard(title, summary, expanded, onToggle, { AppIcon(null) }) {
+        CollapsibleGlassParams(GlobalGlassSection.Geometry.title) { grouped ->
+            SizePercentSlider("global", R.string.apps_capsule_size, capsuleSize, grouped, onCapsuleSizeChange)
+            GlobalGlassApplyButton(GlobalGlassSection.Geometry, onApply)
+        }
+        CollapsibleGlassParams(GlobalGlassSection.ItemDisplay.title) { grouped ->
+            ItemDisplaySliders("global", itemSizes, grouped, set = onItemSizesChange)
+            GlobalGlassApplyButton(GlobalGlassSection.ItemDisplay, onApply)
+        }
         CollapsibleGlassParams(GlobalGlassSection.Appearance.title) { grouped ->
             GlassOpticsSliders("global", optics, grouped, set = onChange)
             GlobalGlassApplyButton(GlobalGlassSection.Appearance, onApply)
@@ -446,7 +484,7 @@ private fun GlobalGlassParams(
             TabIconColorPreference(null, selectedIconColor, onColorChange)
             GlobalGlassApplyButton(GlobalGlassSection.Color, onApply)
         }
-        CollapsibleGlassParams(GlobalGlassSection.Collapse.title) {
+        if (Config.performanceMode == ModeProfiles.EXTREME) CollapsibleGlassParams(GlobalGlassSection.Collapse.title) {
             ScrollCollapsePreference(collapseOnScroll, onCollapseChange)
             GlobalGlassApplyButton(GlobalGlassSection.Collapse, onApply)
         }
@@ -515,9 +553,11 @@ private fun AppParams(
     val items = listOf(stringResourceCompat(R.string.performance_follow),
         stringResourceCompat(R.string.performance_standard), stringResourceCompat(R.string.performance_extreme))
     val title = stringResourceCompat(R.string.performance_title)
-    val summary = stringResourceCompat(R.string.performance_summary)
+    val effectiveMode = Config.effectiveMode(appKey)
+    val activeLabel = items[if (effectiveMode == ModeProfiles.EXTREME) 2 else 1]
+    val summary = stringResource(R.string.apps_active_glass_profile, activeLabel)
     val index = modes.indexOf(cfg.performance).coerceAtLeast(0)
-    val select: (Int) -> Unit = { set(cfg.copy(performance = modes[it])) }
+    val select: (Int) -> Unit = { Config.setAppPerformance(appKey, modes[it]) }
     val editTitle = stringResourceCompat(R.string.apps_tab_layout)
     val editSummary = stringResourceCompat(R.string.apps_tab_layout_summary)
     val iconColor: @Composable () -> Unit = {
@@ -525,7 +565,6 @@ private fun AppParams(
     }
     val performance: @Composable () -> Unit = {
         GlassConfigDropdown(title, summary, items, index, select)
-        val effectiveMode = if (cfg.performance == "follow") Config.performanceMode else cfg.performance
         AnimatedVisibility(visible = ConfigDefaults.supportsScrollCollapse(appKey) && effectiveMode == "extreme") {
             ScrollCollapsePreference(cfg.collapseOnScroll) { set(cfg.copy(collapseOnScroll = it)) }
         }
@@ -550,6 +589,9 @@ private fun AppParams(
             LSliderRow(appKey, R.string.apps_pill_scale, cfg.pillScale, 0.1f..3f, grouped = grouped) {
                 set(cfg.copy(pillScale = (it * 100).roundToInt() / 100f))
             }
+            SizePercentSlider(appKey, R.string.apps_capsule_size, cfg.capsuleSizePercent, grouped) {
+                set(cfg.copy(capsuleSizePercent = it))
+            }
             LSliderRow(appKey, offsetLabel, cfg.offsetDp.toFloat(), 0f..24f, steps = 23, grouped = grouped) {
                 set(cfg.copy(offsetDp = it.toInt()))
             }
@@ -558,20 +600,60 @@ private fun AppParams(
                 set(cfg.copy(offsetXdp = it.toInt()))
             }
         }
+        CollapsibleGlassParams(R.string.apps_item_display) { grouped ->
+            ItemDisplaySliders(
+                appKey, cfg.itemSizes, grouped,
+                showIcon = !ConfigDefaults.hasTextOnlyTabs(appKey),
+                showText = !ConfigDefaults.hasIconOnlyTabs(appKey),
+            ) {
+                set(cfg.copy(itemSizes = it))
+            }
+        }
         CollapsibleGlassParams(R.string.apps_glass_params) { grouped ->
             GlassOpticsSliders(appKey, cfg.optics, grouped) { set(it.applyTo(cfg)) }
         }
         AppLiftSection(appKey)
         when (appKey) {
-            "bili" -> PlusParams(appKey, Config.bili.plus) { Config.setBili(Config.bili.copy(plus = it)) }
+            "bili" -> PlusParams(appKey, Config.bili.plus, Config::setBiliPlus)
             "xhs" -> PlusParams(appKey, Config.xhsPlus, Config::setXhsPlus)
             "heybox" -> PlusParams(appKey, Config.heyboxPlus, Config::setHeyboxPlus)
             "idlefish" -> PlusParams(appKey, Config.idlefishPlus, Config::setIdlefishPlus)
             "youtube" -> PlusParams(appKey, Config.youtubePlus, Config::setYoutubePlus)
+            "twitter" -> PlusParams(appKey, Config.twitterPlus, Config::setTwitterPlus)
             "spotify" -> PlusParams(appKey, Config.spotifyPlus, Config::setSpotifyPlus)
+            "douyin" -> PlusParams(appKey, Config.douyinPlus, Config::setDouyinPlus)
             else -> Unit
         }
     }
+}
+
+@Composable
+private fun ItemDisplaySliders(
+    scope: String,
+    sizes: TabItemSizes,
+    grouped: Boolean,
+    showIcon: Boolean = true,
+    showText: Boolean = true,
+    set: (TabItemSizes) -> Unit,
+) {
+    SizePercentSlider(scope, R.string.apps_item_size, sizes.item(), grouped) {
+        set(TabItemSizes.of(it, sizes.icon(), sizes.text()))
+    }
+    if (showIcon) SizePercentSlider(scope, R.string.apps_item_icon_size, sizes.icon(), grouped) {
+        set(TabItemSizes.of(sizes.item(), it, sizes.text()))
+    }
+    if (showText) SizePercentSlider(scope, R.string.apps_item_text_size, sizes.text(), grouped) {
+        set(TabItemSizes.of(sizes.item(), sizes.icon(), it))
+    }
+}
+
+@Composable
+private fun SizePercentSlider(scope: String, title: Int, value: Int, grouped: Boolean, set: (Int) -> Unit) {
+    val range = ConfigDefaults.MIN_CAPSULE_SIZE_PERCENT.toFloat()..ConfigDefaults.MAX_CAPSULE_SIZE_PERCENT.toFloat()
+    LSliderRow(scope, title, value.toFloat(), range, grouped = grouped, wholeNumber = true, format = {
+        val percent = it.roundToInt()
+        if (percent == 0) "0" else "$percent%"
+    }) { set(ConfigDefaults.normalizeSizePercent(it.roundToInt())) }
 }
 
 @Composable
@@ -631,6 +713,11 @@ private fun GlassOpticsSliders(scope: String, optics: Config.GlassOptics, groupe
 @Composable
 private fun AppLiftSection(appKey: String) {
     val sliders: @Composable (Boolean) -> Unit = when (appKey) {
+        "taobao" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_taobao_banner_lift,
+                Config.taobaoBannerLiftDp, grouped, max = ConfigDefaults.MAX_TAOBAO_BANNER_LIFT_DP.toFloat(),
+                set = Config::setTaobaoBannerLiftDp)
+        }
         "railway" -> { grouped ->
             LiftSlider(appKey, R.string.apps_railway_notice_lift,
                 Config.railwayNoticeLiftDp, grouped, set = Config::setRailwayNoticeLiftDp)
@@ -656,6 +743,10 @@ private fun AppLiftSection(appKey: String) {
         "spotify" -> { grouped ->
             LiftSlider(appKey, R.string.apps_kugou_player_lift,
                 Config.spotifyPlayerLiftDp, grouped, set = Config::setSpotifyPlayerLiftDp)
+        }
+        "douyin" -> { grouped ->
+            LiftSlider(appKey, R.string.apps_qqmusic_video_lift,
+                Config.douyinVideoLiftDp, grouped, max = 96f, set = Config::setDouyinVideoLiftDp)
         }
         else -> return
     }

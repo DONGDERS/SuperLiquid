@@ -48,6 +48,8 @@ internal class StandardGlassAppearance(private val parent: FrameLayout, private 
         parent.post { if (probe === broken) close() }
     }
 
+    fun refreshBackdrop() { probe?.refreshBackdrop() }
+
     fun close() {
         probe?.let(parent::removeView)
         probe = null

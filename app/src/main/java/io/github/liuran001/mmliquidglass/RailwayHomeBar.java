@@ -303,7 +303,7 @@ final class RailwayHomeBar {
         @Override protected void onDraw(Canvas canvas) {
             int save = canvas.save();
             canvas.translate((getWidth() - source.getWidth()) * .5f, (getHeight() - source.getHeight()) * .5f);
-            source.draw(canvas);
+            TabItemDisplay.drawCombined(canvas, source);
             canvas.restoreToCount(save);
         }
     }

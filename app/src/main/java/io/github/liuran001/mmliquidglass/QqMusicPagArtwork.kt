@@ -71,6 +71,7 @@ internal class QqMusicPagArtwork(private val cell: View) {
         if (!fallback || bounds.isEmpty) return
         val save = canvas.save()
         try {
+            TabItemDisplay.scaleAt(canvas, GlassConfig.tabItemSizes.iconScale(), bounds.exactCenterX(), bounds.exactCenterY())
             canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
             if (image.drawable === art && image.width > 0 && image.height > 0) {
                 canvas.scale(bounds.width().toFloat() / image.width, bounds.height().toFloat() / image.height)

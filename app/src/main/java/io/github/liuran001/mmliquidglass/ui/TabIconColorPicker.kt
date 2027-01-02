@@ -41,7 +41,7 @@ internal fun tabIconHex(color: Int): String = String.format(Locale.ROOT, "#%06X"
 
 @Composable
 private fun effectiveTabIconColor(appKey: String?, configured: Int): Int {
-    val inherited = if (appKey != null && configured == 0) Config.globalSelectedIconColor else configured
+    val inherited = if (appKey != null && configured == 0) Config.globalSelectedIconColorForApp(appKey) else configured
     if (inherited != 0) return inherited or 0xFF000000.toInt()
     if (appKey == "bili") return GlassConfig.BILI_SELECTED_ICON_DEFAULT
     if (appKey != "twitter") return 0
@@ -80,7 +80,7 @@ internal fun TabIconColorPreference(appKey: String?, configured: Int, onSet: (In
     }
     val title = stringResource(if (appKey == null) R.string.apps_global_selected_icon_color else R.string.apps_selected_icon_color)
     val reset = stringResource(R.string.apps_icon_color_default)
-    val usesGlobal = appKey != null && configured == 0 && Config.globalSelectedIconColor != 0
+    val usesGlobal = appKey != null && configured == 0 && Config.globalSelectedIconColorForApp(appKey) != 0
     val summary = when {
         configured != 0 -> tabIconHex(configured)
         usesGlobal -> stringResource(R.string.apps_icon_color_inherited, tabIconHex(effective))

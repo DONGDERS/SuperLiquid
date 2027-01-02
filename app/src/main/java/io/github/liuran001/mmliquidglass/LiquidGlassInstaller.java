@@ -52,6 +52,10 @@ final class LiquidGlassInstaller {
         applyRuntimeGeometry(host);
     }
     static void refreshConfig() {
+        if (LiquidGlassModule.app() == HostApp.DOUYIN) {
+            DouyinHomeBar.refreshConfig();
+            return;
+        }
         if (LiquidGlassModule.app() == HostApp.YOUTUBE) {
             YoutubeHomeBar.refreshConfig();
             return;
@@ -153,6 +157,7 @@ final class LiquidGlassInstaller {
     private static float sDropletBaseY;
     /** Geometry the droplet's size and offset were last computed against. */
     private static int sDropletGeometryKey;
+    private static int sAppliedCapsuleSizePercent;
     private static boolean sDropletLogged;
 
     private LiquidGlassInstaller() {
@@ -296,6 +301,7 @@ final class LiquidGlassInstaller {
 
     private static void resetState() {
         TabIconTint.clear(sTabRowRef.get());
+        TabItemDisplay.clearStandard();
         QQ_PAGE_CHROME.clear();
         if (LiquidGlassModule.app() == HostApp.TAOBAO) {
             restoreTaobaoCartReserve();
@@ -321,6 +327,7 @@ final class LiquidGlassInstaller {
         sLastIndex = -1;
         sDropletBaseY = 0f;
         sDropletGeometryKey = 0;
+        sAppliedCapsuleSizePercent = 0;
         sDropletLogged = false;
         sPaddedScrollers.clear();
         sScrollerPad = 0;
@@ -517,6 +524,12 @@ final class LiquidGlassInstaller {
 
     private static void setupStandardHost(LiquidGlassHostLayout host, float density, boolean night) {
         host.setupShadow(density, night);
+        host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {}
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (host == sHostRef.get()) TabItemDisplay.clearStandard();
+            }
+        });
         host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             host.setPivotX((r - l) / 2f);
             host.setPivotY(b - t - host.shadowPad());
@@ -723,8 +736,8 @@ final class LiquidGlassInstaller {
         attachRenderer(ctx, host, backdrop, density);
         installSelectionWatcher(host);
         installSharedGlasmio(host, tabView, backdrop);
-        if (LiquidGlassModule.app() == HostApp.TAOBAO) {
-            watchTaobaoLayout(host, backdrop);
+        if (LiquidGlassModule.app() == HostApp.TAOBAO && tabView instanceof android.widget.TabHost tabs) {
+            watchTaobaoLayout(host, backdrop, tabs);
         }
         watchBottomInset(host, backdrop);
 
@@ -1578,6 +1591,11 @@ final class LiquidGlassInstaller {
                 }
                 continue;
             }
+            if (tab instanceof HeyboxHomeBar.TabCopy copy) {
+                // Snapshot width and padding stay valid even when the column is narrower.
+                leaf = Math.max(leaf, copy.contentWidth());
+                continue;
+            }
             if (tab instanceof PinduoduoHomeBar.TabCopy copy) {
                 // The laid-out mirror already includes the column padding.
                 // Use its intrinsic width on both install and rebind.
@@ -1842,9 +1860,6 @@ final class LiquidGlassInstaller {
             ViewGroup row = sTabRowRef.get();
             hideTaobaoTabChrome(sTabViewRef.get());
             NativeTabLayout.place(row);
-            if (rawParent instanceof FrameLayout && ((View) rawParent).getId() == 0x7f0a150c) {
-                NativeTabLayout.hideOrphanVideoPromotion(row, (ViewGroup) rawParent);
-            }
             centerTaobaoHomeIcon(row);
             ViewGroup pager = sPagerRef.get();
             if (pager != null) setMaterialOnly(host, pager, isTaobaoCartSelected());
@@ -2196,6 +2211,12 @@ final class LiquidGlassInstaller {
         ViewGroup tabRow = sTabRowRef.get();
         boolean positioned = sPositionedTabs != null;
         if (tabRow == null || (!positioned && scheduleTabStructureRefreshIfNeeded(host))) return;
+        if (host.usesExtremePanel()) {
+            TabItemDisplay.clearStandard();
+        } else if (TabItemDisplay.updateStandard(tabRow)) {
+            View droplet = sDropletRef.get();
+            if (droplet != null) droplet.invalidate();
+        }
         TabBarBridge.tracePagerState(sPagerRef.get());
         int sel = visibleTabSelection(tabRow);
         TabIconTint.update(tabRow, sel >= 0 ? TabBarBridge.tabAt(tabRow, sel) : null);
@@ -2210,7 +2231,8 @@ final class LiquidGlassInstaller {
             return;
         }
         boolean firstSelection = sLastIndex < 0;
-        if (firstSelection && (positioned || LiquidGlassModule.app() == HostApp.KUGOU)) {
+        if (firstSelection && (positioned || LiquidGlassModule.app() == HostApp.KUGOU
+                || LiquidGlassModule.app() == HostApp.PINDUODUO)) {
             View tab = TabBarBridge.tabAt(tabRow, sel);
             if (tab == null || host.isLayoutRequested() || tabRow.isLayoutRequested()
                     || tab.isLayoutRequested()) return;
@@ -2699,22 +2721,35 @@ final class LiquidGlassInstaller {
         return selected == null ? tabs.getCurrentTab() == index : tag.equals(selected);
     }
 
-    private static void watchTaobaoLayout(LiquidGlassHostLayout host, ViewGroup pager) {
+    private static void watchTaobaoLayout(LiquidGlassHostLayout host, ViewGroup pager,
+                                          android.widget.TabHost tabs) {
+        TaobaoHomeChrome chrome = new TaobaoHomeChrome();
         ViewTreeObserver observer = host.getViewTreeObserver();
         ViewTreeObserver.OnGlobalLayoutListener listener = () -> {
             if (host == sHostRef.get() && host.isAttachedToWindow()) {
                 updateTaobaoCartReserve(host, pager);
                 if (isTaobaoVideoSelected()) TaobaoVideoLayout.onLayout(host, pager);
+                chrome.layout(host, pager, tabs);
             }
         };
+        ViewTreeObserver.OnPreDrawListener preDraw = () -> {
+            if (host == sHostRef.get()) chrome.sync(host, tabs);
+            else chrome.clear();
+            return true;
+        };
         observer.addOnGlobalLayoutListener(listener);
+        observer.addOnPreDrawListener(preDraw);
         host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) { }
 
             @Override
             public void onViewDetachedFromWindow(View v) {
-                if (observer.isAlive()) observer.removeOnGlobalLayoutListener(listener);
+                if (observer.isAlive()) {
+                    observer.removeOnGlobalLayoutListener(listener);
+                    observer.removeOnPreDrawListener(preDraw);
+                }
+                chrome.clear();
                 v.removeOnAttachStateChangeListener(this);
                 if (host == sHostRef.get()) restoreTaobaoCartReserve();
             }
@@ -3305,43 +3340,50 @@ final class LiquidGlassInstaller {
                 return false;
             }
             float density = host.getResources().getDisplayMetrics().density;
-            // KernelSU sizes the droplet to the full tab column: width = tabWidth,
-            // height = bar height - 2 * 4dp padding.
-            int inset = Math.round(density * 4f);
-            int w = tab.getWidth();
-            // The column can measure taller than the pill — QQ lays its tabs out
-            // at the old docked height and lets the bar clip them — so the
-            // droplet is held inside the pill rather than hanging out of its
-            // bottom edge.
-            int slot = Math.min(tab.getHeight(), pillBottom - pillTop);
-            int h = slot - inset * 2;
-            if (w <= 0 || h <= 0) {
+            int tabWidth = tab.getWidth();
+            int pillHeight = pillBottom - pillTop;
+            boolean qq = host.qqTabWidth != null;
+            // QQ's row padding already accounts for the user's pill scale.
+            // Use the same inset vertically so the two end arcs share a centre.
+            int inset = qq ? tabRow.getPaddingLeft() : standardTabSideInset(density);
+            int slot = qq ? pillHeight : Math.min(tab.getHeight(), pillHeight);
+            int baseHeight = slot - inset * 2;
+            if (tabWidth <= 0 || baseHeight <= 0) {
                 return false;
             }
-            int top = sPos[1] + inset;
-            if (top + h > pillBottom) {
-                top = pillBottom - h;
-            }
-            if (top < pillTop) {
-                top = pillTop;
-            }
+            int top = qq ? pillTop + inset
+                    : Math.max(pillTop, Math.min(sPos[1] + inset, pillBottom - baseHeight));
+            int capsuleSizePercent = GlassConfig.capsuleSizePercent;
+            float scale = 1f + capsuleSizePercent / 100f;
+            int w = Math.max(1, Math.round(tabWidth * scale));
+            // Grow around the original centre without pushing the resting capsule above or below the bar.
+            int verticalRoom = baseHeight + 2 * Math.min(top - pillTop, pillBottom - top - baseHeight);
+            int h = Math.max(1, Math.min(verticalRoom, Math.round(baseHeight * scale)));
             ViewGroup.LayoutParams lp = droplet.getLayoutParams();
-            if (lp.width != w || lp.height != h) {
+            boolean widthChanged = lp.width != w;
+            if (widthChanged || lp.height != h) {
                 lp.width = w;
                 lp.height = h;
                 droplet.setLayoutParams(lp);
             }
-            sDropletBaseY = top - pillTop;
+            sDropletBaseY = top - pillTop + (baseHeight - h) * 0.5f;
             // A relayout during Taobao's show animation must carry the same
             // translation as the native row on this frame.
             View tabView = sTabViewRef.get();
             float nativeOffset = LiquidGlassModule.app() == HostApp.TAOBAO && tabView != null
                     ? tabView.getTranslationY() : 0f;
             droplet.setTranslationY(sDropletBaseY + nativeOffset);
+            if (sDrag != null) {
+                sDrag.setRestingTouchWidth(capsuleSizePercent == 0 ? 0 : tabWidth);
+                if (widthChanged && (capsuleSizePercent != 0 || sAppliedCapsuleSizePercent != 0)) {
+                    sDrag.refreshPosition();
+                }
+            }
+            sAppliedCapsuleSizePercent = capsuleSizePercent;
             if (LiquidGlassModule.app() != HostApp.KUGOU || sLastIndex >= 0) {
                 droplet.setVisibility(View.VISIBLE);
             }
-            sDropletGeometryKey = dropletGeometryKey(host, tab);
+            sDropletGeometryKey = dropletGeometryKey(host, tabRow, tab);
             if (!sDropletLogged) {
                 sDropletLogged = true;
                 LiquidGlassModule.log(android.util.Log.INFO,
@@ -3360,11 +3402,17 @@ final class LiquidGlassInstaller {
     }
 
     /** Fingerprint of the bar geometry the droplet was last sized against. */
-    private static int dropletGeometryKey(LiquidGlassHostLayout host, View tab) {
+    private static int dropletGeometryKey(LiquidGlassHostLayout host, ViewGroup tabRow, View tab) {
         int key = tab.getWidth();
         key = key * 131 + tab.getHeight();
         key = key * 131 + sPos[1];
         key = key * 131 + host.getHeight();
+        key = key * 131 + GlassConfig.capsuleSizePercent;
+        if (host.qqTabWidth != null) {
+            key = key * 131 + tabRow.getPaddingLeft();
+            key = key * 131 + host.getPaddingTop();
+            key = key * 131 + host.getPaddingBottom();
+        }
         return key;
     }
 
@@ -3390,7 +3438,7 @@ final class LiquidGlassInstaller {
         if (tab == null || !ViewGeom.positionIn(tab, host, sPos)) {
             return;
         }
-        if (dropletGeometryKey(host, tab) == sDropletGeometryKey) {
+        if (dropletGeometryKey(host, tabRow, tab) == sDropletGeometryKey) {
             return;
         }
         syncDropletSize(sLastIndex);

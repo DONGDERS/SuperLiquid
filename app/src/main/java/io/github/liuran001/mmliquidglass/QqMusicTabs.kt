@@ -37,7 +37,7 @@ internal class QqMusicTab(
         try {
             canvas.translate((width - w * scale) / 2f, (height - h * scale) / 2f)
             canvas.scale(scale, scale)
-            native.draw(canvas)
+            TabItemDisplay.drawSource(canvas, native)
             artwork?.drawFallback(canvas)
         } finally { canvas.restoreToCount(save) }
     }

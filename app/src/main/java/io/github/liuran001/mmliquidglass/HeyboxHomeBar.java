@@ -123,7 +123,7 @@ final class HeyboxHomeBar {
             bm.eraseColor(android.graphics.Color.TRANSPARENT);
             android.graphics.Canvas c = new android.graphics.Canvas(bm);
             c.scale(k, k);
-            rb.draw(c);
+            TabItemDisplay.drawCombined(c, rb);
             return bm;
         } catch (Throwable t) {
             return null;
@@ -663,6 +663,20 @@ final class HeyboxHomeBar {
         return out;
     }
 
+    static final class TabCopy extends LinearLayout {
+        private final int snapshotWidth;
+
+        TabCopy(Activity activity, ImageView icon, LayoutParams iconLp) {
+            super(activity);
+            snapshotWidth = iconLp.width;
+            addView(icon, iconLp);
+        }
+
+        int contentWidth() {
+            return snapshotWidth + getPaddingLeft() + getPaddingRight();
+        }
+    }
+
     private static LinearLayout buildRow(Activity act, int[] slots) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -670,14 +684,6 @@ final class HeyboxHomeBar {
         float d = act.getResources().getDisplayMetrics().density;
         for (int pos = 0; pos < slots.length; pos++) {
             final int i = slots[pos];
-            LinearLayout tab = new LinearLayout(act);
-            tab.setOrientation(LinearLayout.VERTICAL);
-            tab.setGravity(Gravity.CENTER);
-            // bili buildRow paddings, verbatim.
-            int padH = Math.round(5 * d);
-            int padV = Math.round(5 * d);
-            tab.setPadding(padH, padV, padH, padV);
-
             // Snapshot tab (r10): the whole native RadioButton — animated icon
             // frames + label, in the app's own colours — captured into a
             // bitmap. The server-rebound bar plays its icons through a
@@ -694,7 +700,12 @@ final class HeyboxHomeBar {
                     bm != null ? bm.getWidth() : Math.round(24 * d),
                     bm != null ? bm.getHeight() : Math.round(32 * d));
             iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-            tab.addView(icon, iconLp);
+            TabCopy tab = new TabCopy(act, icon, iconLp);
+            tab.setOrientation(LinearLayout.VERTICAL);
+            tab.setGravity(Gravity.CENTER);
+            // Same 5dp padding as the Bilibili mirror.
+            int padding = Math.round(5 * d);
+            tab.setPadding(padding, padding, padding, padding);
             sIcons[i] = icon;
 
             final int slot = i;

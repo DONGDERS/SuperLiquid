@@ -4,11 +4,14 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -16,10 +19,10 @@ import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -56,8 +59,29 @@ internal object YoutubeHomeBar {
     private data class Cell(val view: View, val icon: ImageView, val avatar: Boolean)
     private data class Dock(val container: ViewGroup, val pivot: HorizontalScrollView, val page: ViewGroup,
         val tabs: List<Cell>, val action: Cell)
+    private data class Artwork(val bitmap: Bitmap, val neutralLight: Boolean?)
+
+    internal interface ThemedArtwork {
+        fun drawThemed(canvas: Canvas, dark: Boolean)
+    }
 
     private fun ViewGroup.children() = (0 until childCount).map(::getChildAt)
+
+    private fun iconColor(dark: Boolean) = if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
+    private val lightIconFilter = PorterDuffColorFilter(iconColor(true), PorterDuff.Mode.SRC_IN)
+    private val darkIconFilter = PorterDuffColorFilter(iconColor(false), PorterDuff.Mode.SRC_IN)
+
+    private fun neutralLight(color: Int): Boolean? {
+        val red = Color.red(color)
+        val green = Color.green(color)
+        val blue = Color.blue(color)
+        if (Color.alpha(color) < 128 || maxOf(red, green, blue) - minOf(red, green, blue) > 18) return null
+        return when ((red + green + blue) / 3) {
+            in 190..255 -> true
+            in 0..85 -> false
+            else -> null
+        }
+    }
 
     private class Binding(val root: FrameLayout) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
         private val density = root.resources.displayMetrics.density
@@ -71,22 +95,14 @@ internal object YoutubeHomeBar {
         private val shortsRecyclerId = id("reel_recycler")
         private val homeBrowseId = id("browse_fragment_layout_coordinator_layout")
         private val homeTabsId = id("home_tabs_bar_host")
-        private val homeResultsId = id("results")
         private val iconId = id("image")
         private val avatarId = id("pivot_bar_thumbnail")
         private val origin = IntArray(2)
         private val position = IntArray(2)
         private val shortsBounds = Rect()
         private val feedBounds = Rect()
-        private val homeScrollThreshold = ViewConfiguration.get(root.context).scaledTouchSlop
-        private val verticalScrollOffset by lazy(LazyThreadSafetyMode.NONE) {
-            runCatching { View::class.java.getDeclaredMethod("computeVerticalScrollOffset").apply { isAccessible = true } }
-                .getOrNull()
-        }
         private var homeBrowse: View? = null
-        private var homeFeed: View? = null
-        private var homeScrollAnchor = 0
-        private var homeCompact = false
+        private var homeScroll: PageScrollCollapse? = null
         private var holdingHomeDock = false
         private var homeFootprint: HomeFootprint? = null
         private val tracePosition = IntArray(2)
@@ -96,7 +112,7 @@ internal object YoutubeHomeBar {
         private var shortsBackdrop = false
         private val shortsLayout = YoutubeShortsLayout(root, ::trace)
         private var openingShorts = false
-        private var videoBackdrop: YoutubeVideoBackdrop? = null
+        private var videoBackdrop: SurfaceVideoBackdrop? = null
         private var observer = root.viewTreeObserver
         private var disposed = false
         private var dock: Dock? = null
@@ -105,14 +121,17 @@ internal object YoutubeHomeBar {
         private var mount: FrameLayout? = null
         private var row: LinearLayout? = null
         private var standard: LiquidGlassInstaller.StandardTabBinding? = null
+        private var standardAppearance: StandardGlassAppearance? = null
         private var extremeNav: GlasmioPanel? = null
         private var standardAction: PublishGlassButton? = null
         private var standardActionFilter: Pair<Int, PorterDuffColorFilter>? = null
         private var extremeAction: GlasmioPanel? = null
         private var copies = emptyList<IconTab>()
-        private val tabArtwork = mutableMapOf<String, Bitmap>()
+        private val tabArtwork = mutableMapOf<String, Artwork>()
         private val pendingArtwork = mutableSetOf<String>()
         private var artworkPage: String? = null
+        private var artworkNight: Boolean? = null
+        private var hostNight: Boolean? = null
         private var artworkRetryAt = 0L
         private var tabItems = emptyList<GlasmioTabItem<View>>()
         private var selected: Cell? = null
@@ -208,7 +227,10 @@ internal object YoutubeHomeBar {
             val nativeDock = findDock(page)
             val previous = dock?.takeIf { nativeDock == it || (nativeDock == null && stillOwnsDock(it, page)) }
             val browse = findHomeBrowse(nativeDock ?: previous, shortsRoot)
-            updateHomeScroll(browse, if (GlassConfig.collapseOnScroll) browse?.let(::findHomeFeed) else null)
+            if (homeBrowse !== browse) {
+                homeBrowse = browse
+                homeFootprint = null
+            }
             val nativeMetrics = nativeDock?.let(::dockMetrics)
             val bottomInset = root.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
             val homeMetrics = homeFootprint?.takeIf {
@@ -226,6 +248,7 @@ internal object YoutubeHomeBar {
                 dock = target
                 catalog = null
                 selected = null
+                artworkPage = null
                 retryAt = 0L
             }
             if (target == null) return
@@ -237,18 +260,21 @@ internal object YoutubeHomeBar {
                 RuntimeTabCatalog.publish(root.context, known)
                 catalogAt = now + 3000L
             }
-            selected = target.tabs.singleOrNull { it.view.isSelected || it.icon.isSelected } ?: selected
+            val confirmedSelection = target.tabs.singleOrNull { it.view.isSelected || it.icon.isSelected }
+            selected = confirmedSelection ?: selected
             val active = selected ?: return
-            refreshArtwork(target, known.keys, active, nativeDock == target, now)
+            val night = resolveHostNight(target, shorts != null || openingShorts)
+            val nativeReady = nativeMetrics != null && confirmedSelection != null && root.hasWindowFocus()
+            refreshArtwork(target, known.keys, active, nativeReady, night, now)
             if (mount != null && extreme != GlassConfig.extremePerformance) clearRenderer("mode_changed")
             if (now < retryAt) return
             extreme = GlassConfig.extremePerformance
-            val dark = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val adaptive = shorts != null
             val geometry = (homeMetrics ?: nativeMetrics)?.let { geometry(target, it) }
                 ?: run { clearRenderer("invalid_dock_geometry"); return }
             if (mount == null) {
                 if (nativeMetrics == null || !root.hasWindowFocus()) return
-                createRenderer(target, dark)
+                createRenderer(target, night)
                 deadline = now + DRAW_TIMEOUT_MS
             }
             val hasConfig = GlassConfig.matchesTabCatalog(known.keys)
@@ -277,8 +303,7 @@ internal object YoutubeHomeBar {
             }
             if (artworkChanged) extremeNav?.refreshTabContent()
             updateShortsBackdrop(shortsRoot)
-            extremeNav?.setNativeCompact(browse != null && homeCompact)
-            layout(geometry, active, dark || shortsBackdrop)
+            layout(geometry, active, night, adaptive)
             if (standard?.isFailed() == true) error("standard navigation unavailable")
             val iconsReady = copies.isNotEmpty() && copies.all { it.key in tabArtwork }
             if ((takenOver || iconsReady) && rendererReady()) {
@@ -286,6 +311,8 @@ internal object YoutubeHomeBar {
                 if (nativeMetrics != null && browse != null && homeMetrics == null) {
                     homeFootprint = HomeFootprint(browse, root.width, root.height, bottomInset, nativeMetrics)
                 }
+                val scrollPage = (browse as? ViewGroup)?.takeIf { GlassConfig.collapseOnScroll }
+                if (scrollPage != null) homeScroll?.bind(scrollPage) else homeScroll?.unbind()
                 val navTop = if (extreme) extremeNav?.navigationTopInWindow() else standard?.topInWindow()
                 val actionTop = BottomClearance.edge(root, geometry.action.top)
                 shortsLayout.sync(target.page, shorts, target.container, navTop?.let { minOf(it, actionTop) })
@@ -294,12 +321,74 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun refreshArtwork(target: Dock, keys: List<String>, active: Cell, nativeReady: Boolean, now: Long) {
+        private fun resolveHostNight(target: Dock, inShorts: Boolean): Boolean {
+            val configured = root.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+            if (inShorts || !root.hasWindowFocus()) return hostNight ?: configured
+            val dockNight = solidBackgroundNight(target.pivot) ?: solidBackgroundNight(target.container)
+            val nativeNight = if (dockNight == null) nativeInkNight(target) else null
+            val barsNight = if (dockNight == null && nativeNight == null &&
+                root.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) == true) {
+                root.windowInsetsController?.systemBarsAppearance?.let {
+                    it and WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS == 0
+                }
+            } else null
+            val night = dockNight ?: nativeNight ?: barsNight ?: configured
+            if (hostNight != night) {
+                hostNight = night
+                val source = when {
+                    dockNight != null -> "native_dock"
+                    nativeNight != null -> "native_ink"
+                    barsNight != null -> "status_bar"
+                    else -> "ui_mode"
+                }
+                trace("host_night=$night source=$source")
+            }
+            return night
+        }
+
+        private fun nativeInkNight(target: Dock): Boolean? {
+            var light = 0
+            var dark = 0
+            for (cell in target.tabs) {
+                if (cell.avatar || cell.view.isSelected || cell.icon.isSelected ||
+                    cell.view.visibility != View.VISIBLE || cell.icon.visibility != View.VISIBLE) continue
+                val tint = cell.icon.imageTintList ?: continue
+                when (neutralLight(tint.getColorForState(cell.icon.drawableState, tint.defaultColor))) {
+                    true -> light++
+                    false -> dark++
+                    null -> Unit
+                }
+            }
+            return when {
+                light >= 2 && dark == 0 -> true
+                dark >= 2 && light == 0 -> false
+                else -> null
+            }
+        }
+
+        private fun solidBackgroundNight(view: View): Boolean? {
+            val background = view.background as? ColorDrawable ?: return null
+            if (Color.alpha(background.color) != 255) return null
+            val tint = view.backgroundTintList
+            val color = tint?.getColorForState(view.drawableState, tint.defaultColor) ?: background.color
+            if (Color.alpha(color) != 255) return null
+            val luminance = Color.luminance(color)
+            return when {
+                luminance <= .35f -> true
+                luminance >= .65f -> false
+                else -> null
+            }
+        }
+
+        private fun refreshArtwork(target: Dock, keys: List<String>, active: Cell, nativeReady: Boolean,
+                                   night: Boolean, now: Long) {
             val index = target.tabs.indexOf(active)
             if (index < 0) return
             val pageKey = keys[index]
-            if (artworkPage != pageKey) {
+            if (artworkPage != pageKey || artworkNight != night) {
                 artworkPage = pageKey
+                artworkNight = night
                 pendingArtwork.clear()
                 pendingArtwork.addAll(keys)
                 artworkRetryAt = 0L
@@ -311,7 +400,7 @@ internal object YoutubeHomeBar {
                 if (key !in pendingArtwork && key in tabArtwork) return@forEachIndexed
                 val cell = target.tabs[tabIndex]
                 if (cell.view.visibility != View.VISIBLE) return@forEachIndexed
-                val snapshot = captureIcon(cell.icon) ?: return@forEachIndexed
+                val snapshot = captureIcon(cell) ?: return@forEachIndexed
                 tabArtwork[key] = snapshot
                 pendingArtwork.remove(key)
             }
@@ -333,64 +422,16 @@ internal object YoutubeHomeBar {
 
         private fun findHomeBrowse(target: Dock?, shorts: View?): View? {
             if (target == null || shorts != null || openingShorts || homeBrowseId == 0 ||
-                homeTabsId == 0 || homeResultsId == 0 || !root.hasWindowFocus() ||
+                homeTabsId == 0 || !root.hasWindowFocus() ||
                 root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return null
             val picked = target.tabs.filter { it.view.isSelected || it.icon.isSelected }
-            val active = when (picked.size) {
-                0 -> selected?.takeIf { target == dock && homeFootprint != null }
-                1 -> picked[0]
-                else -> null
-            } ?: return null
+            val active = picked.singleOrNull()
+                ?: selected?.takeIf { target == dock && homeFootprint != null }
+                ?: return null
             val label = TabCatalogRules.accessibilityTitle(active.view.contentDescription?.toString())
             if (homeLabels.none { it.equals(label, ignoreCase = true) }) return null
             val browse = target.page.findViewById<View>(homeBrowseId) ?: return null
             return browse.takeIf { it.isShown && it.findViewById<View>(homeTabsId) != null && it.getGlobalVisibleRect(feedBounds) }
-        }
-
-        private fun findHomeFeed(browse: View): View? {
-            fun result(view: View): View? {
-                if (view.visibility != View.VISIBLE) return null
-                if (view.id == homeResultsId && view.getGlobalVisibleRect(feedBounds) &&
-                    feedBounds.width() > browse.width / 2) return view
-                if (view is ViewGroup) {
-                    for (index in 0 until view.childCount) result(view.getChildAt(index))?.let { return it }
-                }
-                return null
-            }
-            return result(browse)
-        }
-
-        private fun updateHomeScroll(browse: View?, feed: View?) {
-            if (homeBrowse !== browse) {
-                homeBrowse = browse
-                homeFeed = null
-                homeCompact = false
-                homeFootprint = null
-            }
-            if (feed == null) {
-                homeFeed = null
-                homeCompact = false
-                return
-            }
-            val offset = runCatching { verticalScrollOffset?.invoke(feed) as? Int }.getOrNull() ?: return
-            val canScrollBack = feed.canScrollVertically(-1)
-            if (homeFeed !== feed) {
-                homeFeed = feed
-                homeScrollAnchor = offset
-                if (!canScrollBack) homeCompact = false
-                return
-            }
-            val next = if (homeCompact) {
-                homeScrollAnchor = maxOf(homeScrollAnchor, offset)
-                canScrollBack && homeScrollAnchor - offset < homeScrollThreshold
-            } else {
-                homeScrollAnchor = minOf(homeScrollAnchor, offset)
-                offset - homeScrollAnchor >= homeScrollThreshold
-            }
-            if (homeCompact == next) return
-            homeCompact = next
-            homeScrollAnchor = offset
-            trace("home_compact=$next")
         }
 
         private fun dockMetrics(target: Dock): DockMetrics? {
@@ -441,8 +482,9 @@ internal object YoutubeHomeBar {
             }
             mount = container
             Backdrop.setCaptureTrace(target.page, true)
-            videoBackdrop = YoutubeVideoBackdrop(root) {
+            videoBackdrop = SurfaceVideoBackdrop(root) {
                 standard?.refreshBackdrop()
+                standardAppearance?.refreshBackdrop()
                 standardAction?.panel()?.invalidate()
                 extremeNav?.refreshBackdrop()
                 extremeAction?.refreshBackdrop()
@@ -460,11 +502,12 @@ internal object YoutubeHomeBar {
             val nativeClick = Runnable { forward(target.action) }
             val longClick = View.OnLongClickListener { target.action.view.performLongClick() }
                 .takeIf { target.action.view.isLongClickable }
-            val iconColor = if (night) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
             if (extreme) {
                 val failed: (Throwable) -> Unit = { error -> root.post { if (mount === container) fail(error) } }
                 extremeNav = GlasmioPanel(root.context, target.page, night, { (it as IconTab).performClick() }, failed,
-                    captureSource = BackdropCaptureSource.GLASMIO_TAB)
+                    captureSource = BackdropCaptureSource.GLASMIO_TAB).also { panel ->
+                    homeScroll = PageScrollCollapse(panel, panel::setNativeCompact)
+                }
                 extremeAction = GlasmioPanel(root.context, target.page, night, {}, failed, onAdd = nativeClick,
                     actionLabel = label,
                     captureSource = BackdropCaptureSource.GLASMIO_PLUS).apply {
@@ -475,8 +518,9 @@ internal object YoutubeHomeBar {
                 val strip = LinearLayout(root.context).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
                 row = strip
                 standard = checkNotNull(LiquidGlassInstaller.installStandardTabs(container, strip, target.page))
+                standardAppearance = StandardGlassAppearance(container, target.page)
                 standardAction = checkNotNull(PublishGlassButton.createStandard(root.context, target.page, night,
-                    iconColor, artwork, label, { nativeClick.run() }, longClick)).also {
+                    iconColor(night), artwork, label, { nativeClick.run() }, longClick)).also {
                     check(it.panel()?.isRenderingSupported == true)
                 }
             }
@@ -492,14 +536,16 @@ internal object YoutubeHomeBar {
             }
         }
 
-        private fun layout(geometry: Geometry, active: Cell, dark: Boolean) {
+        private fun layout(geometry: Geometry, active: Cell, dark: Boolean, adaptive: Boolean) {
             val nav = geometry.nav
             val action = geometry.action
-            standard?.layout(nav.left, nav.top, nav.width(), nav.height(), dark)
+            val standardNight = standardAppearance?.resolve(nav.left, nav.top, nav.width(), nav.height(), dark, adaptive) ?: dark
+            if (standard != null) copies.forEach { it.setTheme(standardNight) }
+            standard?.layout(nav.left, nav.top, nav.width(), nav.height(), standardNight)
             standardAction?.let { button ->
-                button.host().syncExternalTheme(dark)
+                button.host().syncExternalTheme(standardNight)
                 val icon = button.icon()
-                val tint = GlassConfig.selectedIconColor(if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt())
+                val tint = GlassConfig.selectedIconColor(iconColor(standardNight))
                 val filter = standardActionFilter?.takeIf { it.first == tint } ?: run {
                     (tint to PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_ATOP)).also { standardActionFilter = it }
                 }
@@ -510,12 +556,14 @@ internal object YoutubeHomeBar {
                 val outset = PublishGlassButton.dragOutset(root.context, minOf(nav.width(), nav.height()))
                 copies.forEach(IconTab::measureIcon)
                 panel.updateNavigationGeometry(nav.height(), outset)
+                panel.setAdaptiveAppearance(adaptive)
                 panel.update(tabItems, copies.firstOrNull { it.cell == active }, dark, null, null)
                 place(panel, nav, outset)
             }
             extremeAction?.let { panel ->
                 val outset = PublishGlassButton.dragOutset(root.context, action.width())
                 panel.updateActionOutset(outset)
+                panel.setAdaptiveAppearance(adaptive)
                 panel.updateButton(dark)
                 place(panel, action, outset)
             }
@@ -679,6 +727,10 @@ internal object YoutubeHomeBar {
             takenOver = false
             holdingHomeDock = false
             homeFootprint = null
+            homeScroll?.unbind()
+            homeScroll = null
+            standardAppearance?.close()
+            standardAppearance = null
             standard?.close()
             standard = null
             extremeNav = null
@@ -713,7 +765,8 @@ internal object YoutubeHomeBar {
         }
     }
 
-    private fun captureIcon(icon: ImageView): Bitmap? {
+    private fun captureIcon(cell: Cell): Artwork? {
+        val icon = cell.icon
         val drawable = icon.drawable ?: return null
         if (icon.visibility != View.VISIBLE || icon.alpha <= 0f || icon.width <= 0 || icon.height <= 0) return null
         val bitmap = Bitmap.createBitmap(icon.width, icon.height, Bitmap.Config.ARGB_8888)
@@ -741,15 +794,37 @@ internal object YoutubeHomeBar {
         }
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        if (pixels.any { it ushr 24 != 0 }) return bitmap
-        bitmap.recycle()
-        return null
+        if (pixels.none { Color.alpha(it) != 0 }) {
+            bitmap.recycle()
+            return null
+        }
+        var solid = 0
+        var light = 0
+        var dark = 0
+        if (!cell.avatar) for (pixel in pixels) {
+            if (Color.alpha(pixel) < 128) continue
+            solid++
+            when (neutralLight(pixel)) {
+                true -> light++
+                false -> dark++
+                null -> Unit
+            }
+        }
+        val polarity = when {
+            solid == 0 -> null
+            light * 10 >= solid * 9 -> true
+            dark * 10 >= solid * 9 -> false
+            else -> null
+        }
+        return Artwork(bitmap, polarity)
     }
 
     private class IconTab(val key: String, val cell: Cell, val label: String, click: (Cell) -> Unit) :
-        View(cell.view.context), TabIconTint.Source {
-        private var artwork: Bitmap? = null
+        View(cell.view.context), TabIconTint.Source, ThemedArtwork {
+        private var artwork: Artwork? = null
         private var tint = 0
+        private var night = false
+        private var customFilter: ColorFilter? = null
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         init {
@@ -763,35 +838,48 @@ internal object YoutubeHomeBar {
 
         override fun handlesOwnTint(): Boolean = true
 
-        fun updateArtwork(snapshot: Bitmap?, picked: Boolean): Boolean {
+        fun updateArtwork(snapshot: Artwork?, picked: Boolean): Boolean {
             val color = if (picked && !cell.avatar) GlassConfig.selectedIconColor(0) else 0
             if (artwork === snapshot && isSelected == picked && tint == color) return false
             val filterChanged = artwork !== snapshot || tint != color
             artwork = snapshot
             isSelected = picked
             tint = color
-            if (filterChanged) paint.colorFilter = if (color != 0 && snapshot != null)
-                TabIconTint.artworkFilter(BitmapDrawable(resources, snapshot), resources, color) else null
+            if (filterChanged) customFilter = if (color != 0 && snapshot != null)
+                TabIconTint.artworkFilter(BitmapDrawable(resources, snapshot.bitmap), resources, color) else null
             invalidate()
             return true
         }
 
+        fun setTheme(dark: Boolean) {
+            if (night == dark) return
+            night = dark
+            invalidate()
+        }
+
         fun measureIcon() {
-            val iconWidth = artwork?.width ?: cell.icon.width
-            val iconHeight = artwork?.height ?: cell.icon.height
+            val iconWidth = artwork?.bitmap?.width ?: cell.icon.width
+            val iconHeight = artwork?.bitmap?.height ?: cell.icon.height
             if (width == iconWidth && height == iconHeight) return
             measure(MeasureSpec.makeMeasureSpec(iconWidth, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(iconHeight, MeasureSpec.EXACTLY))
             layout(0, 0, iconWidth, iconHeight)
         }
 
-        override fun onDraw(canvas: Canvas) {
-            val icon = artwork ?: return
+        override fun onDraw(canvas: Canvas) = drawThemed(canvas, night)
+
+        override fun drawThemed(canvas: Canvas, dark: Boolean) {
+            val snapshot = artwork ?: return
+            val icon = snapshot.bitmap
+            paint.colorFilter = customFilter ?: if (snapshot.neutralLight != null && snapshot.neutralLight != dark) {
+                if (dark) lightIconFilter else darkIconFilter
+            } else null
             val scale = minOf(1f, width.toFloat() / icon.width, height.toFloat() / icon.height)
             val save = canvas.save()
             try {
                 canvas.translate((width - icon.width * scale) / 2f, (height - icon.height * scale) / 2f)
                 canvas.scale(scale, scale)
+                TabItemDisplay.scaleAt(canvas, GlassConfig.tabItemSizes.iconScale(), icon.width / 2f, icon.height / 2f)
                 canvas.drawBitmap(icon, 0f, 0f, paint)
             } finally {
                 canvas.restoreToCount(save)

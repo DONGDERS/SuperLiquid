@@ -1116,7 +1116,7 @@ internal object TwitterHomeBar {
             private val ownerActivity = owner.activity
             private val context = root.context
             private val density = context.resources.displayMetrics.density
-            private val overlay = TwitterGlassOverlay(ownerActivity, root, owner::isInteractive)
+            private val overlay = HostGlassOverlay(ownerActivity, root, owner::isInteractive, "X")
             val extreme = GlassConfig.extremePerformance
             private var interactive = false
             private val mount = object : FrameLayout(context) {
@@ -1337,7 +1337,11 @@ internal object TwitterHomeBar {
             val centerX = width / 2
             val centerY = height / 2
             glyph.setBounds(centerX - half, centerY - half, centerX + half, centerY + half)
-            glyph.draw(canvas)
+            val save = canvas.save()
+            try {
+                TabItemDisplay.scaleAt(canvas, GlassConfig.tabItemSizes.iconScale(), centerX.toFloat(), centerY.toFloat())
+                glyph.draw(canvas)
+            } finally { canvas.restoreToCount(save) }
             if (badge <= 0) return
             val text = if (badge > 99) "99+" else badge.toString()
             val x = centerX + 10f * density

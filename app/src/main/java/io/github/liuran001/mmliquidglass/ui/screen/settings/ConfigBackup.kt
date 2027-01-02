@@ -1,303 +1,150 @@
 package io.github.liuran001.mmliquidglass.ui.screen.settings
 
 import io.github.liuran001.mmliquidglass.BuildConfig
-import io.github.liuran001.mmliquidglass.ConfigDefaults
 import io.github.liuran001.mmliquidglass.ui.Config
+import io.github.liuran001.mmliquidglass.ui.ModeProfiles
 import io.github.liuran001.mmliquidglass.ui.theme.CustomBackground
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Config backup: export the full manager state as one JSON file, import it
- * back with per-field tolerance — a bad or missing field keeps the current
- * value instead of failing the whole import (10-10 lesson: one bad entry
- * must never blank the table).
- *
- * Fields must mirror Config's prefs keys (keep in sync with GlassConfig).
- */
 object ConfigBackup {
+    private val appKeys: List<String> get() = Config.profileDefaults.keys
+        .filter { it.endsWith("_enabled") }.map { it.removeSuffix("_enabled") }
 
-    /** Everything the manager persists, in one document. */
-    fun buildJson(): String {
-        val root = JSONObject()
-        root.put("app", "superliquid")
-        root.put("schema", 1)
-        root.put("performanceMode", Config.performanceMode)
-        root.put("globalCollapseOnScroll", Config.globalCollapseOnScroll)
-        root.put("version", BuildConfig.VERSION_NAME)
-
-        fun appCfg(c: Config.AppCfg) = JSONObject().apply {
-            put("widthScale", c.widthScale.toDouble())
-            put("offsetDp", c.offsetDp)
-            put("offsetXdp", c.offsetXdp)
-            put("blur", c.blur)
-            put("tint", c.tint.toDouble())
-            put("pillScale", c.pillScale.toDouble())
-            put("saturation", c.saturation.toDouble())
-            put("gloss", c.gloss.toDouble())
-            put("border", c.border.toDouble())
-            put("performance", c.performance)
-            put("collapseOnScroll", c.collapseOnScroll)
-            put("selectedIconColor", c.selectedIconColor)
-        }
-        root.put("mm", appCfg(Config.mm))
-        root.put("qq", appCfg(Config.qq))
-        for (key in listOf("pinduoduo", "taobao", "alipay")) root.put(key, appCfg(Config.appConfig(key)))
-        root.put("steam", appCfg(Config.steam))
-        root.put("twitter", appCfg(Config.appConfig("twitter")).apply {
-            put("grokLiftDp", Config.twitterGrokLiftDp)
+    fun buildJson(): String = JSONObject().apply {
+        put("app", "superliquid")
+        put("schema", 2)
+        put("version", BuildConfig.VERSION_NAME)
+        put("shared", JSONObject(Config.exportSharedSettings()))
+        put("modeProfiles", JSONObject().apply {
+            for (mode in ModeProfiles.modes) put(mode, JSONObject(Config.exportModeProfile(mode)))
         })
-        root.put("xhs", appCfg(Config.xhs).apply {
-            writePlus(Config.xhsPlus)
-        })
-        root.put("idlefish", appCfg(Config.appConfig("idlefish")).apply {
-            writePlus(Config.idlefishPlus)
-        })
-        root.put("railway", appCfg(Config.railway).apply {
-            put("noticeLiftDp", Config.railwayNoticeLiftDp)
-        })
-        root.put("kugou", appCfg(Config.kugou).apply {
-            put("playerLiftDp", Config.kugouPlayerLiftDp)
-        })
-        root.put("netease", appCfg(Config.netease).apply {
-            put("playerLiftDp", Config.neteasePlayerLiftDp)
-        })
-        root.put("spotify", appCfg(Config.appConfig("spotify")).apply {
-            writePlus(Config.spotifyPlus)
-            put("playerLiftDp", Config.spotifyPlayerLiftDp)
-        })
-        root.put("youtube", appCfg(Config.appConfig("youtube")).apply {
-            writePlus(Config.youtubePlus)
-        })
-        root.put("qqmusic", appCfg(Config.qqmusic).apply {
-            put("playerLiftDp", Config.qqMusicPlayerLiftDp)
-            put("videoLiftDp", Config.qqMusicVideoLiftDp)
-        })
-        root.put("heybox", appCfg(Config.heybox).apply {
-            writePlus(Config.heyboxPlus)
-        })
-        root.put("bili", appCfg(Config.bili.base).apply {
-            writePlus(Config.bili.plus)
-        })
-        root.put("tabLayout", JSONObject().apply {
-            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter", "spotify")) {
+        put("tabLayout", JSONObject().apply {
+            for (key in appKeys) {
                 val t = Config.tabLayout(key)
-                if (!t.isDefault) put(key, JSONObject().apply {
-                    put("order", JSONArray(t.order))
-                    put("hidden", JSONArray(t.hidden))
-                    put("catalogToken", t.catalogToken)
-                    put("labels", JSONObject(t.labels))
+                put(key, JSONObject().apply {
+                    if (t.isDefault) {
+                        put("default", true)
+                    } else {
+                        put("order", JSONArray(t.order))
+                        put("hidden", JSONArray(t.hidden))
+                        put("catalogToken", t.catalogToken)
+                        put("labels", JSONObject(t.labels))
+                    }
                 })
             }
         })
-        root.put("ui", JSONObject().apply {
-            put("globalSelectedIconColor", Config.globalSelectedIconColor)
+        put("ui", JSONObject().apply {
             put("uiMode", Config.uiMode)
             put("colorMode", Config.colorMode)
             put("interfaceTransparency", CustomBackground.transparency)
             put("customBackgroundBlur", CustomBackground.blurRadius)
         })
-        return root.toString(2)
-    }
+    }.toString(2)
 
-    /**
-     * Tolerant merge: every field individually guarded; anything unreadable
-     * or absent is skipped. Returns the number of applied sections.
-     */
+    /** Missing or invalid fields do not overwrite existing settings. */
     fun applyJson(text: String): Int {
-        val root = JSONObject(text) // whole-file garbage → throws → 0 applied
-        var applied = 0
-        if (root.optString("performanceMode") in listOf("standard", "extreme")) {
-            Config.setPerformanceMode(root.getString("performanceMode"))
-            applied++
+        val root = JSONObject(text)
+        if (root.has("app") && root.optString("app") != "superliquid") return 0
+        val schema = if (root.has("schema")) {
+            readValue(root, "schema", 1) as? Int ?: return 0
+        } else {
+            1
         }
+        val (shared, profiles) = when (schema) {
+            1 -> legacyProfiles(root)
+            2 -> {
+                val stored = root.optJSONObject("modeProfiles")
+                readValues(root.optJSONObject("shared"), scoped = false) to ModeProfiles.modes.associateWith {
+                    readValues(stored?.optJSONObject(it), scoped = true)
+                }
+            }
+            else -> return 0
+        }
+        val names = shared.keys + profiles.values.flatMap { it.keys }
+        val sections = names.map { name ->
+            name.substringBefore('_').takeIf { it in appKeys } ?: "global"
+        }.toSet()
+        var applied = sections.size
+        if (names.isNotEmpty()) Config.importProfiles(shared, profiles)
 
-        runCatching { root.getBoolean("globalCollapseOnScroll") }.getOrNull()?.let(Config::saveGlobalScrollCollapse)
-
-        fun app(key: String): Config.AppCfg? {
-            val o = root.optJSONObject(key) ?: return null
-            val cur = when (key) {
-                "mm" -> Config.mm; "qq" -> Config.qq
-                "heybox" -> Config.heybox; "bili" -> Config.bili.base
-                "kugou" -> Config.kugou
-                "qqmusic" -> Config.qqmusic
-                "netease" -> Config.netease
-                "xhs" -> Config.xhs
-                "idlefish" -> Config.appConfig("idlefish")
-                "steam" -> Config.steam
-                "twitter" -> Config.appConfig("twitter")
-                "railway" -> Config.railway
-                "pinduoduo", "taobao", "alipay", "youtube", "spotify" -> Config.appConfig(key)
-                else -> return null
-            }
-            var c = cur
-            for (f in listOf(
-                "widthScale", "tint", "pillScale", "saturation", "gloss", "border"
-            )) {
-                runCatching { c = setF(c, f, o.getDouble(f).toFloat()) }
-            }
-            for (f in listOf("offsetDp", "offsetXdp", "blur")) {
-                runCatching { c = setI(c, f, o.getInt(f)) }
-            }
-            return c.copy(
-                performance = readPerformance(o, c.performance),
-                collapseOnScroll = ConfigDefaults.supportsScrollCollapse(key) &&
-                    o.optBoolean("collapseOnScroll", c.collapseOnScroll),
-                selectedIconColor = o.optInt("selectedIconColor", c.selectedIconColor),
-            )
-        }
-        app("mm")?.let { Config.setApp("mm", it); applied++ }
-        app("qq")?.let { Config.setApp("qq", it); applied++ }
-        for (key in listOf("pinduoduo", "taobao", "alipay")) {
-            app(key)?.let { Config.setApp(key, it); applied++ }
-        }
-        app("steam")?.let { Config.setApp("steam", it); applied++ }
-        app("twitter")?.let {
-            Config.setApp("twitter", it)
-            runCatching { root.getJSONObject("twitter").getInt("grokLiftDp") }
-                .getOrNull()?.let(Config::setTwitterGrokLiftDp)
-            applied++
-        }
-        app("xhs")?.let {
-            Config.setApp("xhs", it)
-            Config.setXhsPlus(root.getJSONObject("xhs").readPlus(Config.xhsPlus))
-            applied++
-        }
-        app("idlefish")?.let {
-            Config.setApp("idlefish", it)
-            Config.setIdlefishPlus(root.getJSONObject("idlefish").readPlus(Config.idlefishPlus))
-            applied++
-        }
-        app("railway")?.let { cfg ->
-            Config.setApp("railway", cfg)
-            runCatching { root.getJSONObject("railway").getInt("noticeLiftDp") }
-                .getOrNull()?.let(Config::setRailwayNoticeLiftDp)
-            applied++
-        }
-        app("kugou")?.let { cfg ->
-            Config.setApp("kugou", cfg)
-            runCatching { root.getJSONObject("kugou").getInt("playerLiftDp") }
-                .getOrNull()?.let(Config::setKugouPlayerLiftDp)
-            applied++
-        }
-        app("netease")?.let { cfg ->
-            Config.setApp("netease", cfg)
-            runCatching { root.getJSONObject("netease").getInt("playerLiftDp") }
-                .getOrNull()?.let(Config::setNeteasePlayerLiftDp)
-            applied++
-        }
-        app("spotify")?.let { cfg ->
-            Config.setApp("spotify", cfg)
-            val settings = root.getJSONObject("spotify")
-            Config.setSpotifyPlus(settings.readPlus(Config.spotifyPlus))
-            runCatching { settings.getInt("playerLiftDp") }.getOrNull()?.let(Config::setSpotifyPlayerLiftDp)
-            applied++
-        }
-        app("youtube")?.let { cfg ->
-            Config.setApp("youtube", cfg)
-            Config.setYoutubePlus(root.getJSONObject("youtube").readPlus(Config.youtubePlus))
-            applied++
-        }
-        app("qqmusic")?.let { cfg ->
-            Config.setApp("qqmusic", cfg)
-            runCatching { root.getJSONObject("qqmusic").getInt("playerLiftDp") }
-                .getOrNull()?.let(Config::setQqMusicPlayerLiftDp)
-            runCatching { root.getJSONObject("qqmusic").getInt("videoLiftDp") }
-                .getOrNull()?.let(Config::setQqMusicVideoLiftDp)
-            applied++
-        }
-        app("heybox")?.let {
-            Config.setApp("heybox", it)
-            Config.setHeyboxPlus(root.getJSONObject("heybox").readPlus(Config.heyboxPlus))
-            applied++
-        }
-
-        runCatching {
-            val o = root.getJSONObject("bili")
-            val b = Config.bili
-            var base = b.base
-            for (f in listOf("widthScale", "tint", "pillScale", "saturation", "gloss", "border")) {
-                runCatching { base = setF(base, f, o.getDouble(f).toFloat()) }
-            }
-            for (f in listOf("offsetDp", "offsetXdp", "blur")) {
-                runCatching { base = setI(base, f, o.getInt(f)) }
-            }
-            Config.setBili(Config.BiliCfg(
-                base = base.copy(performance = readPerformance(o, base.performance),
-                    collapseOnScroll = o.optBoolean("collapseOnScroll", base.collapseOnScroll),
-                    selectedIconColor = o.optInt("selectedIconColor", base.selectedIconColor)),
-                plus = o.readPlus(b.plus),
-            ))
-            applied++
-        }
-
-        runCatching {
-            val t = root.getJSONObject("tabLayout")
-            fun arr(o: JSONObject, k: String): List<String> = runCatching {
-                val a = o.getJSONArray(k)
-                (0 until a.length()).mapNotNull { runCatching { a.getString(it) }.getOrNull() }
-            }.getOrDefault(emptyList())
-            for (key in listOf("mm", "qq", "bili", "xhs", "idlefish", "heybox", "kugou", "qqmusic", "netease", "steam", "twitter", "spotify")) {
-                runCatching {
-                    val o = t.getJSONObject(key)
-                    val token = o.optString("catalogToken")
-                    if (token.isNotEmpty()) {
-                        val labels = o.optJSONObject("labels")?.let { values ->
-                            values.keys().asSequence().associateWith { values.getString(it) }
-                        }.orEmpty()
-                        Config.setTabLayout(key, Config.TabLayout(
-                            order = arr(o, "order"), hidden = arr(o, "hidden"),
-                            catalogToken = token, labels = labels))
-                    }
-                } // per-app tolerance: a bad entry skips only that app
+        root.optJSONObject("tabLayout")?.let { tabs ->
+            fun arr(o: JSONObject, key: String): List<String> = o.optJSONArray(key)?.let { a ->
+                (0 until a.length()).mapNotNull { a.opt(it) as? String }
+            }.orEmpty()
+            for (key in appKeys) {
+                val o = tabs.optJSONObject(key) ?: continue
+                if (schema == 2 && o.opt("default") == true) {
+                    Config.setTabLayout(key, Config.TabLayout())
+                    continue
+                }
+                val token = (o.opt("catalogToken") as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                val labels = o.optJSONObject("labels")?.let { values ->
+                    values.keys().asSequence().mapNotNull { id -> (values.opt(id) as? String)?.let { id to it } }.toMap()
+                }.orEmpty()
+                Config.setTabLayout(key, Config.TabLayout(arr(o, "order"), arr(o, "hidden"), token, labels))
             }
             applied++
         }
-
-        runCatching {
-            val u = root.getJSONObject("ui")
-            u.optString("uiMode").takeIf { it.isNotEmpty() }?.let { Config.setUiMode(it) }
-            u.optInt("colorMode", Config.colorMode).let { Config.setColorMode(it) }
-            u.optInt("interfaceTransparency", CustomBackground.transparency).let(CustomBackground::updateTransparency)
-            u.optInt("customBackgroundBlur", CustomBackground.blurRadius).let(CustomBackground::updateBlur)
-            u.optInt("globalSelectedIconColor", Config.globalSelectedIconColor).let(Config::setGlobalSelectedIconColor)
+        root.optJSONObject("ui")?.let { u ->
+            u.optString("uiMode").takeIf { it.isNotEmpty() }?.let(Config::setUiMode)
+            (readValue(u, "colorMode", 0) as? Int)?.let(Config::setColorMode)
+            (readValue(u, "interfaceTransparency", 0) as? Int)?.let(CustomBackground::updateTransparency)
+            (readValue(u, "customBackgroundBlur", 0) as? Int)?.let(CustomBackground::updateBlur)
             applied++
         }
         return applied
     }
 
-    private fun JSONObject.writePlus(plus: Config.PlusCfg) {
-        put("pubScale", plus.scale.toDouble())
-        put("pubBottomDp", plus.bottomDp)
-        put("pubSideDp", plus.sideDp)
+    private fun readValues(o: JSONObject?, scoped: Boolean): Map<String, Any> = buildMap {
+        if (o == null) return@buildMap
+        for ((key, fallback) in Config.profileDefaults) {
+            if (ModeProfiles.isScoped(key) != scoped || key.contains("_tab_")) continue
+            val value = readValue(o, key, fallback) ?: continue
+            if (key == ModeProfiles.GLOBAL_MODE && (value as? String) !in ModeProfiles.modes) continue
+            if (key.endsWith("_performance") && (value as? String) !in ModeProfiles.modes && value != "follow") continue
+            put(key, value)
+        }
     }
 
-    private fun JSONObject.readPlus(defaults: Config.PlusCfg) = Config.PlusCfg(
-        scale = optDouble("pubScale", defaults.scale.toDouble()).toFloat().takeIf { it.isFinite() } ?: defaults.scale,
-        bottomDp = optInt("pubBottomDp", defaults.bottomDp),
-        sideDp = optInt("pubSideDp", defaults.sideDp),
-    )
-
-    // AppCfg is a data class — set via copy() keyed by field name.
-    private fun readPerformance(o: JSONObject, fallback: String): String =
-        o.optString("performance").takeIf { it in listOf("follow", "standard", "extreme") }
-            ?: fallback
-
-
-    private fun setF(c: Config.AppCfg, f: String, v: Float) = when (f) {
-        "widthScale" -> c.copy(widthScale = v)
-        "tint" -> c.copy(tint = v)
-        "pillScale" -> c.copy(pillScale = v)
-        "saturation" -> c.copy(saturation = v)
-        "gloss" -> c.copy(gloss = v)
-        "border" -> c.copy(border = v)
-        else -> c
+    private fun readValue(o: JSONObject, key: String, fallback: Any): Any? = when (fallback) {
+        is Boolean -> runCatching { o.getBoolean(key) }.getOrNull()
+        is String -> o.opt(key) as? String
+        is Float, is Double -> o.optDouble(key).toFloat().takeIf { it.isFinite() }
+        is Number -> o.optDouble(key).takeIf { it >= Int.MIN_VALUE && it <= Int.MAX_VALUE &&
+            it == it.toInt().toDouble() }?.toInt()
+        else -> null
     }
 
-    private fun setI(c: Config.AppCfg, f: String, v: Int) = when (f) {
-        "offsetDp" -> c.copy(offsetDp = v)
-        "offsetXdp" -> c.copy(offsetXdp = v)
-        "blur" -> c.copy(blur = v)
-        else -> c
+    /** A schema-1 backup has one profile; merge its supplied values into both new profiles. */
+    private fun legacyProfiles(root: JSONObject): Pair<Map<String, Any>, Map<String, Map<String, Any>>> {
+        val shared = mutableMapOf<String, Any>()
+        val scoped = mutableMapOf<String, Any>()
+        val defaults = Config.profileDefaults
+        fun read(o: JSONObject, oldKey: String, flatKey: String) {
+            val fallback = defaults[flatKey] ?: return
+            val value = readValue(o, oldKey, fallback) ?: return
+            if (flatKey == ModeProfiles.GLOBAL_MODE && (value as? String) !in ModeProfiles.modes) return
+            if (flatKey.endsWith("_performance") && (value as? String) !in ModeProfiles.modes && value != "follow") return
+            (if (ModeProfiles.isScoped(flatKey)) scoped else shared)[flatKey] = value
+        }
+        read(root, "performanceMode", ModeProfiles.GLOBAL_MODE)
+        read(root, "globalCollapseOnScroll", "global_scroll_collapse")
+        root.optJSONObject("ui")?.let { read(it, "globalSelectedIconColor", ModeProfiles.GLOBAL_COLOR) }
+        val appFields = mapOf(
+            "enabled" to "enabled", "widthScale" to "width_scale", "offsetDp" to "offset_dp",
+            "offsetXdp" to "offsetx_dp", "blur" to "blur", "tint" to "tint", "pillScale" to "pill_scale",
+            "saturation" to "saturation", "gloss" to "gloss", "border" to "border", "clarity" to "clarity",
+            "performance" to "performance", "collapseOnScroll" to "collapse_on_scroll",
+            "selectedIconColor" to "selected_icon_color", "pubScale" to "pub_scale",
+            "pubBottomDp" to "pub_bottom_dp", "pubSideDp" to "pub_side_dp",
+            "playerLiftDp" to "player_lift_dp", "videoLiftDp" to "video_lift_dp",
+            "noticeLiftDp" to "notice_lift_dp", "grokLiftDp" to "grok_lift_dp",
+        )
+        for (key in appKeys) {
+            val o = root.optJSONObject(key) ?: continue
+            for ((old, field) in appFields) read(o, old, "${key}_$field")
+        }
+        return shared to ModeProfiles.modes.associateWith { scoped }
     }
 }

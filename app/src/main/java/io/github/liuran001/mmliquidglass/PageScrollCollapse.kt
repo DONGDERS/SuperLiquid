@@ -1,6 +1,5 @@
 package io.github.liuran001.mmliquidglass
 
-import android.graphics.Point
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
@@ -34,7 +33,6 @@ internal class PageScrollCollapse(private val bar: View, private val setCompact:
 
     private val touchSlop = ViewConfiguration.get(bar.context).scaledTouchSlop
     private val bounds = Rect()
-    private val origin = Point()
     private val screen = IntArray(2)
     private var root: View? = null
     private var page: ViewGroup? = null
@@ -44,6 +42,9 @@ internal class PageScrollCollapse(private val bar: View, private val setCompact:
     private var downX = 0f
     private var downY = 0f
     private var anchorY = 0f
+    private var rootDownX = 0f
+    private var rootDownY = 0f
+    private var scrollDirectionsAtDown = 0
 
     fun bind(page: ViewGroup) {
         val root = bar.rootView
@@ -68,18 +69,22 @@ internal class PageScrollCollapse(private val bar: View, private val setCompact:
         setCompact(false)
     }
 
-    private fun hit(view: View, rawX: Float, rawY: Float): Boolean {
-        if (view.visibility != View.VISIBLE || view.alpha <= 0f || !view.getGlobalVisibleRect(bounds, origin)) return false
-        view.getLocationOnScreen(screen)
-        bounds.offset(screen[0] - origin.x, screen[1] - origin.y)
-        return bounds.contains(rawX.toInt(), rawY.toInt())
+    private fun hit(view: View): Boolean {
+        if (view.visibility != View.VISIBLE || view.alpha <= 0f || !view.getGlobalVisibleRect(bounds)) return false
+        return rootDownX >= bounds.left && rootDownX < bounds.right &&
+            rootDownY >= bounds.top && rootDownY < bounds.bottom
     }
 
     private fun canScrollAt(view: View, direction: Int): Boolean {
-        if (!hit(view, downX, downY)) return false
+        if (!hit(view)) return false
         if (view.canScrollVertically(direction)) return true
         return view is ViewGroup && (view.childCount - 1 downTo 0).any { canScrollAt(view.getChildAt(it), direction) }
     }
+
+    private fun scrollDirectionBit(direction: Int) = if (direction > 0) 1 else 2
+
+    private fun canScrollDuringGesture(view: View, direction: Int): Boolean =
+        (scrollDirectionsAtDown and scrollDirectionBit(direction)) != 0 || canScrollAt(view, direction)
 
     private fun onTouch(event: MotionEvent) {
         val activePage = page ?: return
@@ -93,8 +98,22 @@ internal class PageScrollCollapse(private val bar: View, private val setCompact:
                 downY = event.rawY
                 anchorY = downY
                 vertical = false
+                val eventRoot = root ?: return
+                // Android already clips the visible rect in root coordinates. Its optional
+                // per-view offset includes that view's own scroll, so do not use it here.
+                eventRoot.getLocationOnScreen(screen)
+                rootDownX = downX - screen[0]
+                rootDownY = downY - screen[1]
                 bar.getLocationOnScreen(screen)
-                tracking = downY < screen[1] && hit(activePage, downX, downY)
+                tracking = downY < screen[1] && hit(activePage)
+                // Dispatch observes MOVE after the list may have recycled children or hit an edge.
+                scrollDirectionsAtDown = 0
+                if (tracking) {
+                    if (canScrollAt(activePage, 1)) scrollDirectionsAtDown = scrollDirectionBit(1)
+                    if (canScrollAt(activePage, -1)) {
+                        scrollDirectionsAtDown = scrollDirectionsAtDown or scrollDirectionBit(-1)
+                    }
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!tracking || event.pointerCount != 1) return
@@ -111,7 +130,8 @@ internal class PageScrollCollapse(private val bar: View, private val setCompact:
                 val delta = y - anchorY
                 if (if (compact) delta <= touchSlop else delta >= -touchSlop) return
                 val direction = if (compact) -1 else 1
-                if (!canScrollAt(activePage, direction) && !(compact && canScrollAt(activePage, 1))) return
+                if (!canScrollDuringGesture(activePage, direction) &&
+                    !(compact && canScrollDuringGesture(activePage, 1))) return
                 compact = !compact
                 anchorY = y
                 setCompact(compact)

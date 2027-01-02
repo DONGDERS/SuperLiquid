@@ -50,7 +50,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,6 +123,8 @@ internal class GlasmioPanel(
     fun setAdaptiveAppearance(enabled: Boolean) { adaptive = enabled }
     private var blur by mutableStateOf(configuredBlur())
     private var clarity by mutableStateOf(GlassConfig.clarity)
+    private var capsuleSizePercent by androidx.compose.runtime.mutableIntStateOf(GlassConfig.capsuleSizePercent)
+    private var itemSizes by mutableStateOf(GlassConfig.tabItemSizes)
     private var surfaceHeightPx by androidx.compose.runtime.mutableIntStateOf(0)
     private var navigationOutsetPx by androidx.compose.runtime.mutableIntStateOf(0)
     fun updateSurfaceHeight(px: Int) { surfaceHeightPx = px }
@@ -131,6 +135,23 @@ internal class GlasmioPanel(
     fun layoutNavigationWidthPx(): Int = (width - 2 * navigationOutsetPx).coerceAtLeast(0)
     fun navigationTopInWindow(): Float? = if (hasDrawnNavigation && isShown && isLaidOut && alpha > 0f)
         BottomClearance.edge(this, navigationOutsetPx) else null
+    private val nativeArtworkPositions = WeakHashMap<View, LayoutCoordinates>()
+    private val recordNativeArtworkPosition: ((View, LayoutCoordinates) -> Unit)? =
+        if (LiquidGlassModule.app() == HostApp.TAOBAO) ::recordArtworkPosition else null
+
+    private fun recordArtworkPosition(tab: View, coordinates: LayoutCoordinates) {
+        nativeArtworkPositions[tab] = coordinates
+    }
+
+    fun copyArtworkCenterInWindow(tab: View, out: FloatArray): Boolean {
+        val coordinates = nativeArtworkPositions[tab]?.takeIf { it.isAttached } ?: return false
+        val center = coordinates.localToWindow(Offset(coordinates.size.width / 2f, coordinates.size.height / 2f))
+        if (!center.x.isFinite() || !center.y.isFinite()) return false
+        out[0] = center.x
+        out[1] = center.y
+        return true
+    }
+
     private fun configuredBlur() = (5f * GlassConfig.blurRadius.coerceIn(1, 8) / 3f).dp
     fun updateButton(night: Boolean) {
         blur = configuredBlur()
@@ -197,6 +218,8 @@ internal class GlasmioPanel(
             expandedByTap = false
         }
         selected = key
+        capsuleSizePercent = GlassConfig.capsuleSizePercent
+        itemSizes = GlassConfig.tabItemSizes
         this.accent = selectedAccent
         contentColor = content
         updateButton(night)
@@ -280,8 +303,9 @@ internal class GlasmioPanel(
                                 }) {
                                 val artwork = actionArtwork
                                 if (artwork != null) {
+                                    val artworkDark = if (adaptive) rememberGlassMaterialContext().isDark else dark
                                     val artworkColor = customIconColor.takeIf { it != 0 }
-                                        ?: if (dark) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
+                                        ?: if (artworkDark) 0xffeff3f4.toInt() else 0xff0f1419.toInt()
                                     val artworkFilter = remember(artwork, artworkColor) {
                                         TabIconTint.artworkFilter(artwork, resources, artworkColor)
                                     }
@@ -306,7 +330,10 @@ internal class GlasmioPanel(
                 val compact = compactRequested && !expandedByTap
                 val compactProgress = animateFloatAsState(
                     targetValue = if (compact) 1f else 0f,
-                    animationSpec = spring(dampingRatio = .8f, stiffness = 438.64908f),
+                    animationSpec = spring(
+                        dampingRatio = if (LiquidGlassModule.app() == HostApp.YOUTUBE) 1f else .8f,
+                        stiffness = 438.64908f,
+                    ),
                     label = "Navigation compact progress",
                 )
                 val paired = pairedCollapse
@@ -327,9 +354,12 @@ internal class GlasmioPanel(
                 )
                 GlasmioTheme(isDark = dark, colorScheme = scheme, colors = colors, appearance = appearance) {
                     val drawCell: @androidx.compose.runtime.Composable (Any?) -> Unit = { key ->
+                        val themedDark = if (key is YoutubeHomeBar.ThemedArtwork && adaptive)
+                            rememberGlassMaterialContext().isDark else dark
                         if (key is View) ComposeCanvas(Modifier.fillMaxSize()) {
                             // Read in the draw phase to invalidate every recorded tab on selection changes.
                             contentRevision.intValue
+                            val sizes = itemSizes
                             (key as? QqMusicTab)?.observeArtwork()
                             val width = key.width
                             val height = key.height
@@ -346,7 +376,7 @@ internal class GlasmioPanel(
                                 }
                                 val snapshot = (key as? ViewGroup)?.getChildAt(0)
                                 if (app == HostApp.BILIBILI && key is ViewGroup &&
-                                    drawBiliTab(canvas, key, size.width, size.height)) return@ComposeCanvas
+                                    drawBiliTab(canvas, key, size.width, size.height, sizes)) return@ComposeCanvas
                                 val heybox = app == HostApp.HEYBOX && snapshot is android.widget.ImageView &&
                                     snapshot.width > 0 && snapshot.height > 0
                                 val art = if (heybox) snapshot!! else key
@@ -357,7 +387,12 @@ internal class GlasmioPanel(
                                     canvas.translate((size.width - scale * art.width) / 2,
                                         (size.height - scale * art.height) / 2)
                                     canvas.scale(scale, scale)
-                                    art.draw(canvas)
+                                    when {
+                                        art is YoutubeHomeBar.ThemedArtwork -> art.drawThemed(canvas, themedDark)
+                                        // The snapshot already contains both adjusted parts.
+                                        heybox -> TabItemDisplay.drawUnbound(canvas, art)
+                                        else -> TabItemDisplay.drawSource(canvas, art, sizes)
+                                    }
                                 } finally { canvas.restoreToCount(save) }
                             }
                         }
@@ -399,6 +434,9 @@ internal class GlasmioPanel(
                                 morphBackdrop = morphBackdrop,
                                 blurRadius = blur,
                                 fitCapsuleToSurface = LiquidGlassModule.app() == HostApp.QQ,
+                                capsuleSizePercent = capsuleSizePercent,
+                                itemSizes = itemSizes,
+                                onItemArtworkPositioned = recordNativeArtworkPosition,
                                 surfaceHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
                                     surfaceHeightPx.takeIf { it > 0 }?.toDp()
                                         ?: io.github.liuran001.mmliquidglass.glasmionav.NavigationBarSurfaceHeight
@@ -430,6 +468,7 @@ internal class GlasmioPanel(
     override fun onDetachedFromWindow() {
         scrollCollapse?.unbind()
         TabIconTint.clear(this)
+        nativeArtworkPositions.clear()
         if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(beforeDraw)
         super.onDetachedFromWindow()
         owner?.stop()
@@ -486,7 +525,7 @@ private class GlasmioResourceContext(
 }
 
 /** Fit the glyph and label as one visual unit, excluding the source cell padding. */
-private fun drawBiliTab(canvas: Canvas, cell: ViewGroup, width: Float, height: Float): Boolean {
+private fun drawBiliTab(canvas: Canvas, cell: ViewGroup, width: Float, height: Float, sizes: TabItemSizes): Boolean {
     val icon = cell.getChildAt(0) as? ImageView ?: return false
     val label = cell.getChildAt(1) as? TextView ?: return false
     if (icon.visibility != View.VISIBLE || icon.width <= 0 || icon.height <= 0) return false
@@ -503,11 +542,11 @@ private fun drawBiliTab(canvas: Canvas, cell: ViewGroup, width: Float, height: F
         val iconSave = canvas.save()
         try {
             canvas.translate((artWidth - icon.width) / 2f, 0f)
-            icon.draw(canvas)
+            TabItemDisplay.drawPart(canvas, icon, sizes.iconScale())
         } finally { canvas.restoreToCount(iconSave) }
         if (hasLabel) {
             canvas.translate((artWidth - label.width) / 2f, labelTop.toFloat())
-            label.draw(canvas)
+            TabItemDisplay.drawPart(canvas, label, sizes.textScale())
         }
     } finally { canvas.restoreToCount(save) }
     return true

@@ -6,12 +6,21 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 
 internal class SpotifyNavSemantics(private val nav: ViewGroup) {
-    enum class Role(val titleResources: List<String>, val icon: String, val selectedIcon: String = icon) {
-        HOME(listOf("home"), "encore_icon_home_24", "encore_icon_home_active_24"),
+    enum class Role(
+        val titleResources: List<String>,
+        private val icon: String,
+        private val selectedIcon: String = icon,
+        private val inactiveFallback: String? = null,
+    ) {
+        HOME(listOf("home"), "encore_icon_home_24", "encore_icon_home_active_24", inactiveFallback = "ic_eis_home"),
         SEARCH(listOf("search"), "encore_icon_search_24", "encore_icon_search_active_24"),
         LIBRARY(listOf("library", "yourlibrary"), "ic_eis_your_library", "encore_icon_collection_active_24"),
         PREMIUM(emptyList(), "encore_icon_spotify_logo_24"),
-        CREATE(listOf("create"), "encore_icon_plus_24"),
+        CREATE(listOf("create"), "encore_icon_plus_24");
+
+        // Spotify 9.2.10.3040 no longer exposes the old inactive Home drawable.
+        fun artworkNames(active: Boolean): List<String> =
+            if (active) listOf(selectedIcon) else listOfNotNull(icon, inactiveFallback)
     }
 
     data class Item(val role: Role, val label: String, val node: AccessibilityNodeInfo)

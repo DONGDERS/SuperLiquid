@@ -194,19 +194,30 @@ final class KugouHomeBar implements ViewTreeObserver.OnGlobalLayoutListener,
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         if (playerGlass == null) {
             playerGlass = new GlassBackdropSurface(frame, playerPage, extreme, night);
-            frame.addView(playerGlass, frame.indexOfChild(menu), new RelativeLayout.LayoutParams(1, 1));
+            int layoutSize = extreme ? 1 : 0;
+            frame.addView(playerGlass, frame.indexOfChild(menu),
+                    new RelativeLayout.LayoutParams(layoutSize, layoutSize));
         }
         if (!placedPlayerBounds.equals(playerBounds)) {
             placedPlayerBounds.set(playerBounds);
             playerGlassDeadline = SystemClock.uptimeMillis() + 1800;
         }
-        playerGlass.place(playerBounds.left - frame.getPaddingLeft(), playerBounds.top - frame.getPaddingTop(),
-                playerBounds.width(), playerBounds.height(), night);
+        boolean drawn;
+        if (extreme) {
+            playerGlass.place(playerBounds.left - frame.getPaddingLeft(), playerBounds.top - frame.getPaddingTop(),
+                    playerBounds.width(), playerBounds.height(), night);
+            drawn = playerGlass.drawn();
+        } else {
+            // Like Spotify, size the standard surface after layout, in parent coordinates.
+            drawn = playerGlass.placeAfterLayout(playerBounds.left, playerBounds.top,
+                    playerBounds.width(), playerBounds.height(), night);
+        }
         if (hiddenMenuBackground != menuBackground) restoreMenuBackground();
         if (hiddenPlayerUnderlay != underlay) restorePlayerUnderlay();
-        boolean drawn = playerGlass.drawn();
         if (playerGlass.failed() || (!drawn && playerGlassDeadline != 0
                 && SystemClock.uptimeMillis() > playerGlassDeadline)) {
+            LiquidGlassModule.log(Log.INFO, "KugouPlayer glass not ready; keeping native background, mode="
+                    + (extreme ? "extreme" : "standard"));
             closePlayerGlass();
             playerGlassFailed = true;
         } else if (drawn) {

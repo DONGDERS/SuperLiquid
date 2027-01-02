@@ -57,6 +57,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private boolean mUseLayoutScale;
     private int mFrameCount = 0;
     private final WeakReference<View> mDropletRef;
+    private int mRestingTouchWidth;
     private WeakReference<ViewGroup> mTabRowRef;
     private final int mTouchSlop;
     private final float mDensity;
@@ -132,6 +133,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     void useLayoutScale() { mUseLayoutScale = true; }
 
     void refreshPosition() { apply(); }
+
+    void setRestingTouchWidth(int width) { mRestingTouchWidth = width; }
 
     DropletDragController(View droplet, ViewGroup tabRow, float density, boolean night) {
         mDropletRef = new WeakReference<>(droplet);
@@ -322,7 +325,10 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         float left = droplet.getLeft() + droplet.getTranslationX();
         ViewGroup.LayoutParams lp = droplet.getLayoutParams();
         float width = lp != null && lp.width > 0 ? lp.width : droplet.getWidth();
-        return x >= left && x <= left + width;
+        // Keep the original press target centred on the capsule as it resizes.
+        float touchWidth = mRestingTouchWidth > 0 ? mRestingTouchWidth : width;
+        float touchLeft = left + (width - touchWidth) * 0.5f;
+        return x >= touchLeft && x <= touchLeft + touchWidth;
     }
 
     /* ---------------- press / release ---------------- */

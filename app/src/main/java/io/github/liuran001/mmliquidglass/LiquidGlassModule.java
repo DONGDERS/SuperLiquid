@@ -109,6 +109,7 @@ public class LiquidGlassModule extends XposedModule {
             hookAfter(callOnPause, chain -> {
                 if (chain.getArg(0) instanceof Activity activity) {
                     if (app == HostApp.SPOTIFY) SpotifyHomeBar.onPause(activity);
+                    if (app == HostApp.DOUYIN) DouyinHomeBar.onPause(activity);
                     if (!GlassConfig.enabled) return;
                     GlassConfig.onPause(activity);
                     if (app == HostApp.TWITTER) TwitterHomeBar.onPause(activity);
@@ -117,13 +118,14 @@ public class LiquidGlassModule extends XposedModule {
         } catch (Throwable t) {
             logErr("install glass preview pause hook failed", t);
         }
-        if (app == HostApp.TWITTER || app == HostApp.SPOTIFY) {
+        if (app == HostApp.TWITTER || app == HostApp.SPOTIFY || app == HostApp.DOUYIN) {
             try {
                 Method callOnDestroy = Instrumentation.class.getMethod(
                         "callActivityOnDestroy", Activity.class);
                 hookAfter(callOnDestroy, chain -> {
                     if (chain.getArg(0) instanceof Activity activity) {
                         if (app == HostApp.SPOTIFY) SpotifyHomeBar.onDestroy(activity);
+                        if (app == HostApp.DOUYIN) DouyinHomeBar.onDestroy(activity);
                         if (app == HostApp.TWITTER && GlassConfig.enabled) TwitterHomeBar.onDestroy(activity);
                     }
                 });
@@ -162,6 +164,8 @@ public class LiquidGlassModule extends XposedModule {
                                 // Both Pinduoduo activities can host the same native tab bar.
                                 if (app == HostApp.NETEASE || app.launcherActivity.equals(name)
                                         || (app == HostApp.SPOTIFY && "com.spotify.music.MainActivity".equals(name))
+                                        || (app == HostApp.DOUYIN
+                                        && "com.ss.android.ugc.aweme.splash.SplashActivity".equals(name))
                                         || (app == HostApp.YOUTUBE
                                         && "com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(name))
                                         || (app == HostApp.PINDUODUO
@@ -186,6 +190,10 @@ public class LiquidGlassModule extends XposedModule {
                                     }
                                     if (app == HostApp.SPOTIFY) {
                                         SpotifyHomeBar.onHomeResume(activity);
+                                        return result;
+                                    }
+                                    if (app == HostApp.DOUYIN) {
+                                        DouyinHomeBar.onHomeResume(activity);
                                         return result;
                                     }
                                     if (app == HostApp.STEAM) {
@@ -295,7 +303,8 @@ public class LiquidGlassModule extends XposedModule {
             }
         } else if (app != HostApp.KUGOU && app != HostApp.QQMUSIC && app != HostApp.PINDUODUO && app != HostApp.ALIPAY
                 && app != HostApp.RAILWAY && app != HostApp.XHS && app != HostApp.IDLEFISH
-                && app != HostApp.STEAM && app != HostApp.NETEASE && app != HostApp.YOUTUBE && app != HostApp.SPOTIFY) {
+                && app != HostApp.STEAM && app != HostApp.NETEASE && app != HostApp.YOUTUBE
+                && app != HostApp.SPOTIFY && app != HostApp.DOUYIN) {
             TabBarBridge.install(app, param.getDefaultClassLoader());
         }
     }

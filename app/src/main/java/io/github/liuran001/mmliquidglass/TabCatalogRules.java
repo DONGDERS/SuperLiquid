@@ -20,6 +20,7 @@ public final class TabCatalogRules {
         PACKAGES.put("twitter", "com.twitter.android");
         PACKAGES.put("youtube", "com.google.android.youtube");
         PACKAGES.put("spotify", "com.spotify.music");
+        PACKAGES.put("douyin", "com.ss.android.ugc.aweme");
         PACKAGES.put("heybox", "com.max.xiaoheihe");
         PACKAGES.put("kugou", "com.kugou.android");
         PACKAGES.put("qqmusic", "com.tencent.qqmusic");

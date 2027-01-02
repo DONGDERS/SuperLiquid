@@ -6,8 +6,9 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
@@ -287,6 +288,7 @@ final class PinduoduoHomeBar {
             View copy = new TabCopy(tab);
             row.addView(copy, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tab.getHeight()));
         }
+        syncTabs(row, selectedTab(row));
         RuntimeTabCatalog.watch(row, "pinduoduo");
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -320,12 +322,14 @@ final class PinduoduoHomeBar {
                     });
                     return true;
                 }
-                boolean visible = bar.isShown();
+                TabCopy selected = selectedTab(row);
+                boolean nativeVisible = bar.isShown();
+                boolean visible = nativeVisible || keepsHomeBarAfterNativeSlide(frame, backdrop, bar, selected);
                 live.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
-                if (visible && bar.getAlpha() != 0f) bar.setAlpha(0f);
-                View divider = visible ? findDivider(frame, bar, tabs) : null;
+                if (nativeVisible && bar.getAlpha() != 0f) bar.setAlpha(0f);
+                View divider = nativeVisible ? findDivider(frame, bar, tabs) : null;
                 dockDivider.sync(divider);
-                if (visible && divider != null) {
+                if (divider != null) {
                     contentReserve.remove(frame, backdrop, bar, divider);
                 } else {
                     contentReserve.restore(backdrop);
@@ -334,12 +338,14 @@ final class PinduoduoHomeBar {
                 View loginBanner = glassTop != null ? findLoginBanner(findPage(frame, bar)) : null;
                 loginBannerLift.sync(loginBanner, glassTop);
                 LiquidGlassInstaller.setMaterialOnly(live, backdrop, needsMaterialOnly(backdrop));
-                for (int i = 0; i < row.getChildCount(); i++) ((TabCopy) row.getChildAt(i)).sync();
+                // This listener follows the shared watcher. Request another pass
+                // when the host's selection first reaches the mirror.
+                if (syncTabs(row, selected)) live.postInvalidateOnAnimation();
                 return true;
             };
             observer.addOnPreDrawListener(sync);
-            // The native bar remains laid out but its invalidations do not dirty
-            // the copies' display lists. Refresh live icons and badges when visible.
+            // Native tab invalidations do not dirty the copies' display lists.
+            // Refresh live icons and badges while the mirror is visible.
             Runnable refreshArt = new Runnable() {
                 @Override public void run() {
                     if (!live.isAttachedToWindow()) return;
@@ -380,10 +386,48 @@ final class PinduoduoHomeBar {
         }
     }
 
+    private static boolean keepsHomeBarAfterNativeSlide(ViewGroup frame, ViewGroup page,
+            ViewGroup bar, TabCopy selected) {
+        // The native hide animation slides the dock down before setting GONE.
+        // Its cells stay attached and can still supply the home mirror's artwork and clicks.
+        if (bar.getVisibility() != View.GONE || bar.getTranslationY() <= 0f
+                || selected == null || !selected.homeEntry
+                || bar.getParent() != frame || page.getParent() != frame || !page.isShown()
+                || !frame.hasWindowFocus() || frame.getWindowVisibility() != View.VISIBLE) return false;
+        WindowInsets insets = frame.getRootWindowInsets();
+        return insets == null || !insets.isVisible(WindowInsets.Type.ime());
+    }
+
+    private static TabCopy uniqueSelection(LinearLayout row, boolean fromTitle) {
+        TabCopy result = null;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            TabCopy copy = (TabCopy) row.getChildAt(i);
+            if (!(fromTitle ? copy.title : copy.source).isSelected()) continue;
+            if (result != null) return null;
+            result = copy;
+        }
+        return result;
+    }
+
+    private static TabCopy selectedTab(LinearLayout row) {
+        TabCopy selected = uniqueSelection(row, true);
+        return selected != null ? selected : uniqueSelection(row, false);
+    }
+
+    private static boolean syncTabs(LinearLayout row, TabCopy selected) {
+        boolean changed = false;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            TabCopy copy = (TabCopy) row.getChildAt(i);
+            changed |= copy.sync(copy == selected);
+        }
+        return changed;
+    }
+
     static final class TabCopy extends View implements TabIconTint.Source {
         final View source;
         private final int naturalWidth;
         final TextView title;
+        final boolean homeEntry;
 
         @Override public View tintSource() { return source; }
 
@@ -391,6 +435,11 @@ final class PinduoduoHomeBar {
             super(source.getContext());
             this.source = source;
             title = titleView(source);
+            // The selected tab's text can change while scrolling. Identify it at binding time.
+            CharSequence description = source.getContentDescription();
+            homeEntry = TabCatalogRules.homeTitle("pinduoduo", layoutTitle())
+                    || (description != null && TabCatalogRules.homeTitle("pinduoduo",
+                            TabCatalogRules.accessibilityTitle(description.toString())));
             naturalWidth = Math.round(44f * getResources().getDisplayMetrics().density);
             setOnClickListener(v -> {
                 if (!source.performClick() && source instanceof ViewGroup) {
@@ -403,22 +452,22 @@ final class PinduoduoHomeBar {
                     }
                 }
             });
-            sync();
         }
 
         String layoutTitle() {
             return title.getText().toString().trim();
         }
 
-        void sync() {
-            if (isSelected() != title.isSelected()) setSelected(title.isSelected());
+        boolean sync(boolean selected) {
+            boolean changed = isSelected() != selected;
+            if (changed) setSelected(selected);
             CharSequence label = source.getContentDescription() != null
                     ? source.getContentDescription() : title.getText();
             if (!android.text.TextUtils.equals(getContentDescription(), label)) {
                 setContentDescription(label);
             }
-            if (title.isSelected()) HostApp.PINDUODUO.accentOverride = title.getCurrentTextColor();
-
+            if (selected) HostApp.PINDUODUO.accentOverride = title.getCurrentTextColor();
+            return changed;
         }
 
         int contentWidth() {
@@ -434,7 +483,7 @@ final class PinduoduoHomeBar {
             int save = canvas.save();
             canvas.translate((getWidth() - source.getWidth()) * 0.5f,
                     (getHeight() - source.getHeight()) * 0.5f);
-            source.draw(canvas);
+            TabItemDisplay.drawSource(canvas, source);
             canvas.restoreToCount(save);
         }
     }
